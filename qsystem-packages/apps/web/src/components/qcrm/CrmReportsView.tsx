@@ -2,7 +2,27 @@
 
 import * as React from 'react';
 import { Download } from 'lucide-react';
-import { Select, toast, type SelectOption } from '@qsystem/ui';
+import { Avatar } from '@astryxdesign/core/Avatar';
+import { Badge, type BadgeVariant } from '@astryxdesign/core/Badge';
+import { Button } from '@astryxdesign/core/Button';
+import { Card } from '@astryxdesign/core/Card';
+import { Heading } from '@astryxdesign/core/Heading';
+import { HStack } from '@astryxdesign/core/HStack';
+import { ProgressBar } from '@astryxdesign/core/ProgressBar';
+import { Selector, type SelectorProps } from '@astryxdesign/core/Selector';
+import { StatusDot } from '@astryxdesign/core/StatusDot';
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHeader,
+  TableHeaderCell,
+  TableRow,
+} from '@astryxdesign/core/Table';
+import { Text } from '@astryxdesign/core/Text';
+import { VStack } from '@astryxdesign/core/VStack';
+import * as stylex from '@stylexjs/stylex';
+import { EmptyState, KpiGrid, PageHeader, toast } from '../ui';
 import {
   formatCrmDate,
   formatViCount,
@@ -12,8 +32,6 @@ import {
   isIsoWithinRange,
   isOpportunityInPeriod,
   OPEN_OPPORTUNITY_STAGES,
-  OPPORTUNITY_STAGE_BADGE,
-  OPPORTUNITY_STAGE_BAR_TONE,
   OPPORTUNITY_STAGES,
   ownerInitialsOf,
   REPORT_PERIOD_OPTIONS,
@@ -22,15 +40,38 @@ import {
   type ContactRow,
   type CustomerRow,
   type OpportunityRow,
+  type OpportunityStage,
   type ReportPeriod,
 } from './crm.storage';
+import { qcrmStyles } from './qcrm.styles';
 
-const PERIOD_SELECT_OPTIONS: readonly SelectOption<ReportPeriod>[] = REPORT_PERIOD_OPTIONS.map(
-  (opt) => ({
-    value: opt.value,
-    label: opt.label,
-  }),
-);
+type SelectorOptionItem = SelectorProps['options'][number];
+
+const PERIOD_SELECT_OPTIONS: SelectorOptionItem[] = REPORT_PERIOD_OPTIONS.map((opt) => ({
+  value: opt.value,
+  label: opt.label,
+}));
+
+const OPPORTUNITY_STAGE_BADGE_VARIANT: Record<OpportunityStage, BadgeVariant> = {
+  'Tiếp cận': 'neutral',
+  'Khảo sát': 'info',
+  'Báo giá': 'warning',
+  'Đàm phán': 'info',
+  'Chốt thành công': 'success',
+  'Thất bại': 'error',
+};
+
+const OPPORTUNITY_STAGE_PROGRESS_VARIANT: Record<
+  OpportunityStage,
+  'accent' | 'success' | 'warning' | 'error' | 'neutral'
+> = {
+  'Tiếp cận': 'accent',
+  'Khảo sát': 'accent',
+  'Báo giá': 'warning',
+  'Đàm phán': 'accent',
+  'Chốt thành công': 'success',
+  'Thất bại': 'error',
+};
 
 export interface CrmReportsViewProps {
   customers: CustomerRow[];
@@ -48,7 +89,7 @@ export function CrmReportsView({
   const [period, setPeriod] = React.useState<ReportPeriod>('this-month');
   const [ownerFilter, setOwnerFilter] = React.useState<string>('all');
 
-  const ownerFilterOptions = React.useMemo<SelectOption<string>[]>(() => {
+  const ownerFilterOptions = React.useMemo<SelectorOptionItem[]>(() => {
     const names = new Set<string>(ownerNames);
     for (const o of opportunities) names.add(o.ownerName);
     for (const c of contacts) names.add(c.ownerName);
@@ -90,9 +131,12 @@ export function CrmReportsView({
       ? Math.round(totalScopedAmountVnd / scopedOpportunities.length)
       : 0;
   const safeTotalVnd = Math.max(1, totalScopedAmountVnd);
-  const openSharePct = totalScopedAmountVnd > 0 ? Math.round((openPipelineVnd / safeTotalVnd) * 100) : 0;
-  const wonSharePct = totalScopedAmountVnd > 0 ? Math.round((wonRevenueVnd / safeTotalVnd) * 100) : 0;
-  const lostSharePct = totalScopedAmountVnd > 0 ? Math.max(0, 100 - openSharePct - wonSharePct) : 0;
+  const openSharePct =
+    totalScopedAmountVnd > 0 ? Math.round((openPipelineVnd / safeTotalVnd) * 100) : 0;
+  const wonSharePct =
+    totalScopedAmountVnd > 0 ? Math.round((wonRevenueVnd / safeTotalVnd) * 100) : 0;
+  const lostSharePct =
+    totalScopedAmountVnd > 0 ? Math.max(0, 100 - openSharePct - wonSharePct) : 0;
 
   const interactionCount = React.useMemo(() => {
     let count = 0;
@@ -131,9 +175,7 @@ export function CrmReportsView({
   }, [scopedOpportunities, totalScopedAmountVnd]);
 
   const ownerPerformance = React.useMemo(() => {
-    const allOwners = new Set<string>(
-      ownerFilter === 'all' ? ownerNames : [ownerFilter],
-    );
+    const allOwners = new Set<string>(ownerFilter === 'all' ? ownerNames : [ownerFilter]);
     if (ownerFilter === 'all') {
       for (const opp of scopedOpportunities) allOwners.add(opp.ownerName);
       for (const ct of scopedContacts) allOwners.add(ct.ownerName);
@@ -202,7 +244,11 @@ export function CrmReportsView({
     lines.push(['Giá trị trung bình mỗi cơ hội', formatVnd(avgDealValueVnd)].map(sanitizeCsvCell).join(','));
     lines.push(['Số lượt tương tác đầu mối', formatViCount(interactionCount)].map(sanitizeCsvCell).join(','));
     lines.push('');
-    lines.push(['Giai đoạn bán hàng', 'Số cơ hội', 'Tổng giá trị (VNĐ)', 'Tỷ trọng (%)'].map(sanitizeCsvCell).join(','));
+    lines.push(
+      ['Giai đoạn bán hàng', 'Số cơ hội', 'Tổng giá trị (VNĐ)', 'Tỷ trọng (%)']
+        .map(sanitizeCsvCell)
+        .join(','),
+    );
     for (const row of stageBreakdown) {
       lines.push(
         [row.stage, row.count, formatVnd(row.valueVnd), `${row.sharePct}%`]
@@ -258,229 +304,302 @@ export function CrmReportsView({
   }
 
   return (
-    <section className="qx-page crm-page" aria-label="Báo cáo">
-      <header className="qx-page-head">
-        <div>
-          <h1>Báo cáo kinh doanh</h1>
-          <p>
+    <section aria-label="Báo cáo" {...stylex.props(qcrmStyles.page)}>
+      <PageHeader
+        title="Báo cáo kinh doanh"
+        subtitle={
+          <>
             Tổng hợp giá trị pipeline, doanh thu chốt, tỷ lệ thắng và tương tác đầu mối theo{' '}
-            <span className="crm-num">
-              {periodRange.label} ({formatCrmDate(periodRange.startIso)} –{' '}
-              {formatCrmDate(periodRange.endIso)})
-            </span>
-          </p>
-        </div>
-        <div className="qx-actions">
-          <div className="crm-report-filter">
-            <label htmlFor="report-period" className="crm-sr-only">
-              Kỳ lọc báo cáo
-            </label>
-            <Select<ReportPeriod>
-              id="report-period"
-              value={period}
-              onValueChange={setPeriod}
-              options={PERIOD_SELECT_OPTIONS}
-              aria-label="Kỳ lọc"
-            />
-          </div>
-          <div className="crm-report-filter">
-            <label htmlFor="report-owner" className="crm-sr-only">
-              Lọc theo nhân viên phụ trách
-            </label>
-            <Select<string>
-              id="report-owner"
-              value={ownerFilter}
-              onValueChange={setOwnerFilter}
-              options={ownerFilterOptions}
-              aria-label="Nhân viên phụ trách"
-            />
-          </div>
-          <button type="button" className="qx-btn qx-btn--primary" onClick={handleExportCsv}>
-            <Download size={16} strokeWidth={1.5} aria-hidden="true" />
-            Xuất báo cáo CSV
-          </button>
-        </div>
-      </header>
-
-      <div className="crm-report-stats" aria-label="Chỉ số báo cáo theo kỳ">
-        <article className="qx-stat">
-          <div className="qx-stat__label">Giá trị pipeline đang mở</div>
-          <div className="qx-stat__value crm-stat-value--compact">
-            {formatVndCompact(openPipelineVnd)}
-          </div>
-          <div className="qx-stat__note crm-num">
-            {formatViCount(openOpps.length)} cơ hội đang mở · {formatVnd(openPipelineVnd)}
-          </div>
-        </article>
-
-        <article className="qx-stat">
-          <div className="qx-stat__label">Doanh thu đã chốt thành công</div>
-          <div className="qx-stat__value crm-stat-value--compact">
-            {formatVndCompact(wonRevenueVnd)}
-          </div>
-          <div className="qx-stat__note crm-num">
-            {formatViCount(wonOpps.length)} cơ hội chốt · {formatVnd(wonRevenueVnd)}
-          </div>
-        </article>
-
-        <article className="qx-stat">
-          <div className="qx-stat__label">Tỷ lệ thắng cơ hội</div>
-          <div className="qx-stat__value">{winRatePct}%</div>
-          <div className="qx-stat__note crm-num">
-            {formatViCount(wonOpps.length)} thắng / {formatViCount(closedCount)} đã đóng
-          </div>
-        </article>
-
-        <article className="qx-stat">
-          <div className="qx-stat__label">Giá trị trung bình mỗi cơ hội</div>
-          <div className="qx-stat__value crm-stat-value--compact">
-            {formatVndCompact(avgDealValueVnd)}
-          </div>
-          <div className="qx-stat__note crm-num">
-            Trên {formatViCount(scopedOpportunities.length)} cơ hội trong kỳ
-          </div>
-        </article>
-
-        <article className="qx-stat">
-          <div className="qx-stat__label">Số lượt tương tác đầu mối</div>
-          <div className="qx-stat__value">{formatViCount(interactionCount)}</div>
-          <div className="qx-stat__note crm-num">
-            Trên {formatViCount(scopedContacts.length)} đầu mối theo dõi
-          </div>
-        </article>
-      </div>
-
-      <div className="crm-report-grid">
-        <article className="qx-card crm-report-card crm-pipeline-moment">
-          <div className="qx-card__head">
-            <div>
-              <h2 className="qx-card__title">Hiệu suất theo giai đoạn bán hàng</h2>
-              <p className="crm-card-sub">
-                Phân bổ số cơ hội, tổng giá trị dự kiến và tỷ trọng trong {periodRange.label.toLowerCase()}
-              </p>
+            <Text type="supporting" color="secondary" hasTabularNumbers>
+              {`${periodRange.label} (${formatCrmDate(periodRange.startIso)} – ${formatCrmDate(periodRange.endIso)})`}
+            </Text>
+          </>
+        }
+        actions={
+          <>
+            <div {...stylex.props(qcrmStyles.reportFilterItem)}>
+              <Selector
+                id="report-period"
+                label="Kỳ lọc"
+                isLabelHidden
+                size="sm"
+                width="100%"
+                value={period}
+                onChange={(val) => {
+                  if (val) setPeriod(val as ReportPeriod);
+                }}
+                options={PERIOD_SELECT_OPTIONS}
+              />
             </div>
-          </div>
+            <div {...stylex.props(qcrmStyles.reportFilterItem)}>
+              <Selector
+                id="report-owner"
+                label="Nhân viên phụ trách"
+                isLabelHidden
+                size="sm"
+                width="100%"
+                value={ownerFilter}
+                onChange={(val) => {
+                  if (val) setOwnerFilter(val);
+                }}
+                options={ownerFilterOptions}
+              />
+            </div>
+            <Button
+              variant="primary"
+              label="Xuất báo cáo CSV"
+              icon={<Download size={16} strokeWidth={1.5} aria-hidden="true" />}
+              onClick={handleExportCsv}
+            />
+          </>
+        }
+      />
 
-          <div className="crm-report-moment-bar">
-            <div className="crm-pipeline-stacked" aria-hidden="true">
+      <KpiGrid
+        ariaLabel="Chỉ số báo cáo theo kỳ"
+        columns={{ minWidth: 190, max: 5 }}
+        items={[
+          {
+            id: 'report-open-pipeline',
+            label: 'Giá trị pipeline đang mở',
+            value: formatVndCompact(openPipelineVnd),
+            note: (
+              <Text type="supporting" color="secondary" hasTabularNumbers>
+                {`${formatViCount(openOpps.length)} cơ hội đang mở · ${formatVnd(openPipelineVnd)}`}
+              </Text>
+            ),
+            tone: 'info',
+          },
+          {
+            id: 'report-won-revenue',
+            label: 'Doanh thu đã chốt thành công',
+            value: formatVndCompact(wonRevenueVnd),
+            note: (
+              <Text type="supporting" color="secondary" hasTabularNumbers>
+                {`${formatViCount(wonOpps.length)} cơ hội chốt · ${formatVnd(wonRevenueVnd)}`}
+              </Text>
+            ),
+            tone: 'success',
+          },
+          {
+            id: 'report-win-rate',
+            label: 'Tỷ lệ thắng cơ hội',
+            value: `${winRatePct}%`,
+            note: (
+              <Text type="supporting" color="secondary" hasTabularNumbers>
+                {`${formatViCount(wonOpps.length)} thắng / ${formatViCount(closedCount)} đã đóng`}
+              </Text>
+            ),
+          },
+          {
+            id: 'report-avg-deal',
+            label: 'Giá trị trung bình mỗi cơ hội',
+            value: formatVndCompact(avgDealValueVnd),
+            note: (
+              <Text type="supporting" color="secondary" hasTabularNumbers>
+                {`Trên ${formatViCount(scopedOpportunities.length)} cơ hội trong kỳ`}
+              </Text>
+            ),
+          },
+          {
+            id: 'report-interactions',
+            label: 'Số lượt tương tác đầu mối',
+            value: formatViCount(interactionCount),
+            note: (
+              <Text type="supporting" color="secondary" hasTabularNumbers>
+                {`Trên ${formatViCount(scopedContacts.length)} đầu mối theo dõi`}
+              </Text>
+            ),
+          },
+        ]}
+      />
+
+      <Card padding={0} xstyle={qcrmStyles.sectionCard}>
+        <div {...stylex.props(qcrmStyles.cardHeadBar)}>
+          <div>
+            <Heading level={2}>Hiệu suất theo giai đoạn bán hàng</Heading>
+            <Text as="p" type="supporting" color="secondary" xstyle={qcrmStyles.cardSub}>
+              {`Phân bổ số cơ hội, tổng giá trị dự kiến và tỷ trọng trong ${periodRange.label.toLowerCase()}`}
+            </Text>
+          </div>
+        </div>
+
+        <div {...stylex.props(qcrmStyles.reportMomentPad)}>
+          <VStack gap={3}>
+            <div {...stylex.props(qcrmStyles.stackedBar)} aria-hidden="true">
               <div
-                className="crm-pipeline-stacked__seg crm-funnel__fill--brand"
+                {...stylex.props(qcrmStyles.stackedSeg, qcrmStyles.stackedSegBrand)}
                 style={{ width: `${openSharePct}%` }}
               />
               <div
-                className="crm-pipeline-stacked__seg crm-funnel__fill--won"
+                {...stylex.props(qcrmStyles.stackedSeg, qcrmStyles.stackedSegWon)}
                 style={{ width: `${wonSharePct}%` }}
               />
               <div
-                className="crm-pipeline-stacked__seg crm-funnel__fill--lost"
+                {...stylex.props(qcrmStyles.stackedSeg, qcrmStyles.stackedSegLost)}
                 style={{ width: `${lostSharePct}%` }}
               />
             </div>
-            <div className="crm-pipeline-legend">
-              <span className="crm-pipeline-legend__item">
-                <span className="crm-legend-dot crm-funnel__fill--brand" aria-hidden="true" />
-                <span>Pipeline mở: {formatVndCompact(openPipelineVnd)} ({openSharePct}%)</span>
-              </span>
-              <span className="crm-pipeline-legend__item">
-                <span className="crm-legend-dot crm-funnel__fill--won" aria-hidden="true" />
-                <span>Đã chốt thắng: {formatVndCompact(wonRevenueVnd)} ({wonSharePct}%)</span>
-              </span>
-              <span className="crm-pipeline-legend__item">
-                <span className="crm-legend-dot crm-funnel__fill--lost" aria-hidden="true" />
-                <span>Thất bại: {formatVndCompact(lostValueVnd)} ({lostSharePct}%)</span>
-              </span>
+            <div {...stylex.props(qcrmStyles.reportLegendRow)}>
+              <HStack gap={1.5} vAlign="center">
+                <StatusDot variant="accent" label="Pipeline mở" />
+                <Text type="supporting" color="secondary" hasTabularNumbers>
+                  {`Pipeline mở: ${formatVndCompact(openPipelineVnd)} (${openSharePct}%)`}
+                </Text>
+              </HStack>
+              <HStack gap={1.5} vAlign="center">
+                <StatusDot variant="success" label="Đã chốt thắng" />
+                <Text type="supporting" color="secondary" hasTabularNumbers>
+                  {`Đã chốt thắng: ${formatVndCompact(wonRevenueVnd)} (${wonSharePct}%)`}
+                </Text>
+              </HStack>
+              <HStack gap={1.5} vAlign="center">
+                <StatusDot variant="error" label="Thất bại" />
+                <Text type="supporting" color="secondary" hasTabularNumbers>
+                  {`Thất bại: ${formatVndCompact(lostValueVnd)} (${lostSharePct}%)`}
+                </Text>
+              </HStack>
             </div>
-          </div>
+          </VStack>
+        </div>
 
-          <div className="crm-table-wrap">
-            <table className="qx-table" aria-label="Hiệu suất theo giai đoạn bán hàng">
-              <thead>
-                <tr>
-                  <th scope="col">Giai đoạn</th>
-                  <th scope="col">Số cơ hội</th>
-                  <th scope="col">Tổng giá trị</th>
-                  <th scope="col">Tỷ trọng</th>
-                </tr>
-              </thead>
-              <tbody>
-                {stageBreakdown.map((item) => (
-                  <tr key={item.stage}>
-                    <td>
-                      <span className={`qx-badge ${OPPORTUNITY_STAGE_BADGE[item.stage]}`}>
-                        {item.stage}
-                      </span>
-                    </td>
-                    <td className="crm-num">{formatViCount(item.count)}</td>
-                    <td className="crm-num qx-table__strong">{formatVnd(item.valueVnd)}</td>
-                    <td>
-                      <div className="crm-share-cell">
-                        <div className="crm-funnel__track" aria-hidden="true">
-                          <div
-                            className={`crm-funnel__fill crm-funnel__fill--${OPPORTUNITY_STAGE_BAR_TONE[item.stage]}`}
-                            style={{ width: `${item.sharePct}%` }}
-                          />
-                        </div>
-                        <span className="crm-num crm-share-pct">{item.sharePct}%</span>
+        <div {...stylex.props(qcrmStyles.tableScroll)}>
+          <Table density="balanced" dividers="rows" aria-label="Hiệu suất theo giai đoạn bán hàng">
+            <TableHeader>
+              <TableRow isHeaderRow>
+                <TableHeaderCell>Giai đoạn</TableHeaderCell>
+                <TableHeaderCell>Số cơ hội</TableHeaderCell>
+                <TableHeaderCell>Tổng giá trị</TableHeaderCell>
+                <TableHeaderCell>Tỷ trọng</TableHeaderCell>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {stageBreakdown.map((item) => (
+                <TableRow key={item.stage}>
+                  <TableCell>
+                    <Badge
+                      variant={OPPORTUNITY_STAGE_BADGE_VARIANT[item.stage]}
+                      label={item.stage}
+                    />
+                  </TableCell>
+                  <TableCell>
+                    <Text size="sm" hasTabularNumbers>
+                      {formatViCount(item.count)}
+                    </Text>
+                  </TableCell>
+                  <TableCell>
+                    <Text size="sm" weight="semibold" hasTabularNumbers>
+                      {formatVnd(item.valueVnd)}
+                    </Text>
+                  </TableCell>
+                  <TableCell>
+                    <div {...stylex.props(qcrmStyles.shareCell)}>
+                      <div {...stylex.props(qcrmStyles.shareBarWrap)}>
+                        <ProgressBar
+                          label={`Tỷ trọng ${item.stage}`}
+                          isLabelHidden
+                          value={item.sharePct}
+                          max={100}
+                          variant={OPPORTUNITY_STAGE_PROGRESS_VARIANT[item.stage]}
+                        />
                       </div>
-                    </td>
-                  </tr>
+                      <Text
+                        type="supporting"
+                        weight="semibold"
+                        hasTabularNumbers
+                        xstyle={qcrmStyles.sharePct}
+                      >
+                        {`${item.sharePct}%`}
+                      </Text>
+                    </div>
+                  </TableCell>
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
+        </div>
+      </Card>
+
+      <Card padding={0} xstyle={qcrmStyles.sectionCard}>
+        <div {...stylex.props(qcrmStyles.cardHeadBar)}>
+          <div>
+            <Heading level={2}>Hiệu suất theo nhân viên phụ trách</Heading>
+            <Text as="p" type="supporting" color="secondary" xstyle={qcrmStyles.cardSub}>
+              Đối chiếu kết quả chốt doanh thu, pipeline mở và tần suất chăm sóc đầu mối
+            </Text>
+          </div>
+        </div>
+
+        {ownerPerformance.length === 0 ? (
+          <div {...stylex.props(qcrmStyles.emptyPad)}>
+            <EmptyState title="Chưa có dữ liệu hiệu suất trong kỳ lọc đã chọn" />
+          </div>
+        ) : (
+          <div {...stylex.props(qcrmStyles.tableScroll)}>
+            <Table
+              density="balanced"
+              dividers="rows"
+              aria-label="Hiệu suất theo nhân viên phụ trách"
+            >
+              <TableHeader>
+                <TableRow isHeaderRow>
+                  <TableHeaderCell>Nhân viên phụ trách</TableHeaderCell>
+                  <TableHeaderCell>Cơ hội mở</TableHeaderCell>
+                  <TableHeaderCell>Đã chốt</TableHeaderCell>
+                  <TableHeaderCell>Doanh thu chốt</TableHeaderCell>
+                  <TableHeaderCell>Pipeline mở</TableHeaderCell>
+                  <TableHeaderCell>Tỷ lệ thắng</TableHeaderCell>
+                  <TableHeaderCell>Tương tác</TableHeaderCell>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {ownerPerformance.map((row) => (
+                  <TableRow key={row.name}>
+                    <TableCell>
+                      <HStack gap={2} vAlign="center">
+                        <Avatar name={row.name} size="sm" tooltip={false} />
+                        <Text size="sm" weight="semibold">
+                          {row.name}
+                        </Text>
+                      </HStack>
+                    </TableCell>
+                    <TableCell>
+                      <Text size="sm" hasTabularNumbers>
+                        {formatViCount(row.openCount)}
+                      </Text>
+                    </TableCell>
+                    <TableCell>
+                      <Text size="sm" hasTabularNumbers>
+                        {formatViCount(row.wonCount)}
+                      </Text>
+                    </TableCell>
+                    <TableCell>
+                      <Text size="sm" weight="semibold" hasTabularNumbers>
+                        {formatVnd(row.wonVnd)}
+                      </Text>
+                    </TableCell>
+                    <TableCell>
+                      <Text size="sm" hasTabularNumbers>
+                        {formatVnd(row.pipelineVnd)}
+                      </Text>
+                    </TableCell>
+                    <TableCell>
+                      <Text size="sm" hasTabularNumbers>
+                        {`${row.winRatePct}%`}
+                      </Text>
+                    </TableCell>
+                    <TableCell>
+                      <Text size="sm" hasTabularNumbers>
+                        {formatViCount(row.interactions)}
+                      </Text>
+                    </TableCell>
+                  </TableRow>
                 ))}
-              </tbody>
-            </table>
+              </TableBody>
+            </Table>
           </div>
-        </article>
-
-        <article className="qx-card crm-report-card">
-          <div className="qx-card__head">
-            <div>
-              <h2 className="qx-card__title">Hiệu suất theo nhân viên phụ trách</h2>
-              <p className="crm-card-sub">
-                Đối chiếu kết quả chốt doanh thu, pipeline mở và tần suất chăm sóc đầu mối
-              </p>
-            </div>
-          </div>
-
-          <div className="crm-table-wrap">
-            {ownerPerformance.length === 0 ? (
-              <div className="crm-empty">Chưa có dữ liệu hiệu suất trong kỳ lọc đã chọn</div>
-            ) : (
-              <table className="qx-table" aria-label="Hiệu suất theo nhân viên phụ trách">
-                <thead>
-                  <tr>
-                    <th scope="col">Nhân viên phụ trách</th>
-                    <th scope="col">Cơ hội mở</th>
-                    <th scope="col">Đã chốt</th>
-                    <th scope="col">Doanh thu chốt</th>
-                    <th scope="col">Pipeline mở</th>
-                    <th scope="col">Tỷ lệ thắng</th>
-                    <th scope="col">Tương tác</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {ownerPerformance.map((row) => (
-                    <tr key={row.name}>
-                      <td>
-                        <span className="qx-person crm-owner">
-                          <span className="qx-avatar qx-avatar--sm" aria-hidden="true">
-                            {row.initials}
-                          </span>
-                          <span className="qx-table__strong">{row.name}</span>
-                        </span>
-                      </td>
-                      <td className="crm-num">{formatViCount(row.openCount)}</td>
-                      <td className="crm-num">{formatViCount(row.wonCount)}</td>
-                      <td className="crm-num qx-table__strong">{formatVnd(row.wonVnd)}</td>
-                      <td className="crm-num">{formatVnd(row.pipelineVnd)}</td>
-                      <td className="crm-num">{row.winRatePct}%</td>
-                      <td className="crm-num">{formatViCount(row.interactions)}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            )}
-          </div>
-        </article>
-      </div>
+        )}
+      </Card>
     </section>
   );
 }

@@ -1,20 +1,35 @@
 'use client';
 
 import * as React from 'react';
-import { createPortal } from 'react-dom';
+import { Plus, Search } from 'lucide-react';
+import { Avatar } from '@astryxdesign/core/Avatar';
+import { Badge, type BadgeVariant } from '@astryxdesign/core/Badge';
+import { Button } from '@astryxdesign/core/Button';
+import type { ISODateString } from '@astryxdesign/core/Calendar';
+import { Card } from '@astryxdesign/core/Card';
+import { DateInput } from '@astryxdesign/core/DateInput';
+import { Dialog, DialogHeader } from '@astryxdesign/core/Dialog';
+import type { DropdownMenuOption } from '@astryxdesign/core/DropdownMenu';
+import { Heading } from '@astryxdesign/core/Heading';
+import { HStack } from '@astryxdesign/core/HStack';
+import { Layout, LayoutContent, LayoutFooter } from '@astryxdesign/core/Layout';
+import { MetadataList, MetadataListItem } from '@astryxdesign/core/MetadataList';
+import { Selector, type SelectorProps } from '@astryxdesign/core/Selector';
+import { Tab, TabList } from '@astryxdesign/core/TabList';
 import {
-  Plus,
-  Search,
-  X,
-} from 'lucide-react';
-import {
-  ResponsiveDetailDrawer,
-  Select,
-  toast,
-  useFloatingLayer,
-  type SelectOption,
-} from '@qsystem/ui';
+  Table,
+  TableBody,
+  TableCell,
+  TableHeader,
+  TableHeaderCell,
+  TableRow,
+} from '@astryxdesign/core/Table';
+import { Text } from '@astryxdesign/core/Text';
+import { TextArea } from '@astryxdesign/core/TextArea';
+import { TextInput } from '@astryxdesign/core/TextInput';
+import * as stylex from '@stylexjs/stylex';
 import { addLocalDaysIso, getLocalDateIso } from '../../lib/date';
+import { ConfirmDialog, DetailDrawer, EmptyState, KpiGrid, PageHeader, toast } from '../ui';
 import { CrmRowMenu } from './CrmRowMenu';
 import {
   formatCrmDate,
@@ -25,7 +40,6 @@ import {
   getIsoDaysDiff,
   nextOpportunityCode,
   OPEN_OPPORTUNITY_STAGES,
-  OPPORTUNITY_STAGE_BADGE,
   OPPORTUNITY_STAGE_PROBABILITY,
   OPPORTUNITY_STAGES,
   ownerInitialsOf,
@@ -35,10 +49,21 @@ import {
   type OpportunityRow,
   type OpportunityStage,
 } from './crm.storage';
+import { qcrmStyles } from './qcrm.styles';
 
+type SelectorOptionItem = SelectorProps['options'][number];
 type StageTabFilter = 'all' | OpportunityStage;
 
-const STAGE_OPTIONS: readonly SelectOption<OpportunityStage>[] = OPPORTUNITY_STAGES.map((stage) => ({
+const OPPORTUNITY_STAGE_BADGE_VARIANT: Record<OpportunityStage, BadgeVariant> = {
+  'Tiếp cận': 'neutral',
+  'Khảo sát': 'info',
+  'Báo giá': 'warning',
+  'Đàm phán': 'info',
+  'Chốt thành công': 'success',
+  'Thất bại': 'error',
+};
+
+const STAGE_OPTIONS: SelectorOptionItem[] = OPPORTUNITY_STAGES.map((stage) => ({
   value: stage,
   label: stage,
 }));
@@ -65,15 +90,24 @@ function CreateOpportunityModal({
   existingOpportunities: readonly OpportunityRow[];
   onCreated: (opp: OpportunityRow) => void;
 }) {
-  if (!open) return null;
   return (
-    <CreateOpportunityDialog
+    <Dialog
+      isOpen={open}
       onOpenChange={onOpenChange}
-      customers={customers}
-      ownerNames={ownerNames}
-      existingOpportunities={existingOpportunities}
-      onCreated={onCreated}
-    />
+      width={560}
+      padding={0}
+      purpose="form"
+    >
+      {open ? (
+        <CreateOpportunityDialog
+          onOpenChange={onOpenChange}
+          customers={customers}
+          ownerNames={ownerNames}
+          existingOpportunities={existingOpportunities}
+          onCreated={onCreated}
+        />
+      ) : null}
+    </Dialog>
   );
 }
 
@@ -112,18 +146,20 @@ function CreateOpportunityDialog({
     probability?: string;
   }>({});
 
-  const modalRef = React.useRef<HTMLDivElement>(null);
-  const titleId = React.useId();
-  const descId = React.useId();
-  const close = React.useCallback(() => onOpenChange(false), [onOpenChange]);
-  useFloatingLayer(true, close, true, { root: modalRef });
+  const nameRef = React.useRef<HTMLInputElement>(null);
+  const customerRef = React.useRef<HTMLButtonElement>(null);
+  const amountRef = React.useRef<HTMLInputElement>(null);
+  const closeDateRef = React.useRef<HTMLInputElement>(null);
+  const probabilityRef = React.useRef<HTMLInputElement>(null);
 
-  const customerOptions = React.useMemo<SelectOption<string>[]>(
+  const close = React.useCallback(() => onOpenChange(false), [onOpenChange]);
+
+  const customerOptions = React.useMemo<SelectorOptionItem[]>(
     () => customers.map((c) => ({ value: c.id, label: c.name, description: c.industry })),
     [customers],
   );
 
-  const ownerOptions = React.useMemo<SelectOption<string>[]>(
+  const ownerOptions = React.useMemo<SelectorOptionItem[]>(
     () => ownerNames.map((o) => ({ value: o, label: o })),
     [ownerNames],
   );
@@ -139,7 +175,7 @@ function CreateOpportunityDialog({
     event.preventDefault();
     const trimmedName = sanitizeCrmCell(name);
     const parsedAmount = Number(amountInput.replace(/[^\d]/g, ''));
-    const parsedProb = Number(probabilityInput);
+    const parsedProb = probabilityInput.trim() === '' ? Number.NaN : Number(probabilityInput);
     const nextErrors: typeof errors = {};
 
     if (!trimmedName) nextErrors.name = 'Vui lòng nhập tên cơ hội.';
@@ -155,7 +191,14 @@ function CreateOpportunityDialog({
     }
 
     setErrors(nextErrors);
-    if (Object.keys(nextErrors).length > 0) return;
+    if (Object.keys(nextErrors).length > 0) {
+      if (nextErrors.name) nameRef.current?.focus();
+      else if (nextErrors.customerId) customerRef.current?.focus();
+      else if (nextErrors.amount) amountRef.current?.focus();
+      else if (nextErrors.expectedCloseIso) closeDateRef.current?.focus();
+      else if (nextErrors.probability) probabilityRef.current?.focus();
+      return;
+    }
 
     const customer = customers.find((c) => c.id === customerId);
     const todayIso = getLocalDateIso();
@@ -183,172 +226,186 @@ function CreateOpportunityDialog({
     onOpenChange(false);
   }
 
-  const dialog = (
-    <div
-      className="crm-overlay"
-      onMouseDown={(event) => {
-        if (event.target === event.currentTarget) close();
+  return (
+    <form
+      onSubmit={handleSubmit}
+      onKeyDown={(event) => {
+        if (event.key === 'Enter' && (event.nativeEvent.isComposing || event.keyCode === 229)) {
+          event.preventDefault();
+        }
       }}
+      noValidate
+      {...stylex.props(qcrmStyles.formColumn)}
     >
-      <div
-        ref={modalRef}
-        className="crm-modal"
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby={titleId}
-        aria-describedby={descId}
-        tabIndex={-1}
-      >
-        <div className="crm-modal__head">
-          <h2 id={titleId}>Thêm cơ hội bán hàng</h2>
-          <p id={descId}>Ghi nhận cơ hội mới kèm giá trị dự kiến, ngày chốt và giai đoạn</p>
-          <button type="button" className="crm-modal__close" aria-label="Đóng hộp thoại" onClick={close}>
-            <X size={16} strokeWidth={1.5} aria-hidden="true" />
-          </button>
-        </div>
+      <Layout
+        height="auto"
+        header={
+          <DialogHeader
+            title="Thêm cơ hội bán hàng"
+            subtitle="Ghi nhận cơ hội mới kèm giá trị dự kiến, ngày chốt và giai đoạn"
+            onOpenChange={(nextOpen) => {
+              if (!nextOpen) close();
+            }}
+            hasDivider
+          />
+        }
+        content={
+          <LayoutContent padding={5}>
+            <div {...stylex.props(qcrmStyles.modalGrid)}>
+              <div {...stylex.props(qcrmStyles.modalFullSpan)}>
+                <TextInput
+                  ref={nameRef}
+                  id="opp-name"
+                  label="Tên cơ hội"
+                  isRequired
+                  width="100%"
+                  value={name}
+                  onChange={(val) => {
+                    setName(val);
+                    if (errors.name) setErrors((prev) => ({ ...prev, name: undefined }));
+                  }}
+                  placeholder="Triển khai gói quản trị doanh nghiệp"
+                  status={errors.name ? { type: 'error', message: errors.name } : undefined}
+                />
+              </div>
 
-        <form onSubmit={handleSubmit} noValidate>
-          <div className="crm-modal__body">
-            <div className="crm-field crm-field--full">
-              <label htmlFor="opp-name">Tên cơ hội *</label>
-              <input
-                id="opp-name"
-                className="crm-input"
-                value={name}
-                onChange={(e) => setName(e.target.value)}
-                placeholder="Triển khai gói quản trị doanh nghiệp"
-              />
-              {errors.name ? (
-                <p className="crm-error" role="alert">
-                  {errors.name}
-                </p>
-              ) : null}
+              <div {...stylex.props(qcrmStyles.modalField)}>
+                <Selector
+                  ref={customerRef}
+                  id="opp-customer"
+                  label="Khách hàng"
+                  isRequired
+                  width="100%"
+                  value={customerId || undefined}
+                  onChange={(val) => {
+                    setCustomerId(val ?? '');
+                    if (errors.customerId) setErrors((prev) => ({ ...prev, customerId: undefined }));
+                  }}
+                  options={customerOptions}
+                  placeholder="Chọn khách hàng"
+                  status={
+                    errors.customerId ? { type: 'error', message: errors.customerId } : undefined
+                  }
+                />
+              </div>
+
+              <div {...stylex.props(qcrmStyles.modalField)}>
+                <TextInput
+                  ref={amountRef}
+                  id="opp-amount"
+                  label="Giá trị dự kiến (VNĐ)"
+                  isRequired
+                  inputMode="numeric"
+                  width="100%"
+                  value={amountInput}
+                  onChange={(val) => {
+                    setAmountInput(val);
+                    if (errors.amount) setErrors((prev) => ({ ...prev, amount: undefined }));
+                  }}
+                  status={errors.amount ? { type: 'error', message: errors.amount } : undefined}
+                />
+              </div>
+
+              <div {...stylex.props(qcrmStyles.modalField)}>
+                <DateInput
+                  ref={closeDateRef}
+                  id="opp-close-date"
+                  label="Ngày dự kiến chốt"
+                  isRequired
+                  width="100%"
+                  format="system_date"
+                  value={(expectedCloseIso || undefined) as ISODateString | undefined}
+                  onChange={(val) => {
+                    setExpectedCloseIso(val ?? '');
+                    if (errors.expectedCloseIso) {
+                      setErrors((prev) => ({ ...prev, expectedCloseIso: undefined }));
+                    }
+                  }}
+                  status={
+                    errors.expectedCloseIso
+                      ? { type: 'error', message: errors.expectedCloseIso }
+                      : undefined
+                  }
+                />
+              </div>
+
+              <div {...stylex.props(qcrmStyles.modalField)}>
+                <Selector
+                  id="opp-stage"
+                  label="Giai đoạn"
+                  width="100%"
+                  value={stage}
+                  onChange={(val) => {
+                    if (val) handleStageChange(val as OpportunityStage);
+                  }}
+                  options={STAGE_OPTIONS}
+                />
+              </div>
+
+              <div {...stylex.props(qcrmStyles.modalField)}>
+                <TextInput
+                  ref={probabilityRef}
+                  id="opp-prob"
+                  label="Xác suất (%)"
+                  inputMode="numeric"
+                  width="100%"
+                  value={probabilityInput}
+                  onChange={(val) => {
+                    setProbabilityTouched(true);
+                    setProbabilityInput(val);
+                    if (errors.probability) {
+                      setErrors((prev) => ({ ...prev, probability: undefined }));
+                    }
+                  }}
+                  status={
+                    errors.probability ? { type: 'error', message: errors.probability } : undefined
+                  }
+                />
+              </div>
+
+              <div {...stylex.props(qcrmStyles.modalField)}>
+                <Selector
+                  id="opp-owner"
+                  label="Phụ trách"
+                  width="100%"
+                  value={ownerName}
+                  onChange={(val) => {
+                    if (val) setOwnerName(val);
+                  }}
+                  options={ownerOptions}
+                />
+              </div>
+
+              <div {...stylex.props(qcrmStyles.modalFullSpan)}>
+                <TextArea
+                  id="opp-notes"
+                  label="Ghi chú"
+                  rows={3}
+                  width="100%"
+                  value={notes}
+                  onChange={setNotes}
+                  placeholder="Bối cảnh nhu cầu, hạng mục trọng tâm hoặc bước tiếp theo"
+                />
+              </div>
             </div>
-
-            <div className="crm-field">
-              <label htmlFor="opp-customer">Khách hàng *</label>
-              <Select<string>
-                id="opp-customer"
-                value={customerId}
-                onValueChange={setCustomerId}
-                options={customerOptions}
-                placeholder="Chọn khách hàng"
-                error={Boolean(errors.customerId)}
-                aria-label="Khách hàng"
-              />
-              {errors.customerId ? (
-                <p className="crm-error" role="alert">
-                  {errors.customerId}
-                </p>
-              ) : null}
-            </div>
-
-            <div className="crm-field">
-              <label htmlFor="opp-amount">Giá trị dự kiến (VNĐ) *</label>
-              <input
-                id="opp-amount"
-                type="number"
-                min={0}
-                step={1000000}
-                className="crm-input crm-num"
-                value={amountInput}
-                onChange={(e) => setAmountInput(e.target.value)}
-              />
-              {errors.amount ? (
-                <p className="crm-error" role="alert">
-                  {errors.amount}
-                </p>
-              ) : null}
-            </div>
-
-            <div className="crm-field">
-              <label htmlFor="opp-close-date">Ngày dự kiến chốt *</label>
-              <input
-                id="opp-close-date"
-                type="date"
-                className="crm-input crm-num"
-                value={expectedCloseIso}
-                onChange={(e) => setExpectedCloseIso(e.target.value)}
-              />
-              {errors.expectedCloseIso ? (
-                <p className="crm-error" role="alert">
-                  {errors.expectedCloseIso}
-                </p>
-              ) : null}
-            </div>
-
-            <div className="crm-field">
-              <label htmlFor="opp-stage">Giai đoạn</label>
-              <Select<OpportunityStage>
-                id="opp-stage"
-                value={stage}
-                onValueChange={handleStageChange}
-                options={STAGE_OPTIONS}
-                aria-label="Giai đoạn"
+          </LayoutContent>
+        }
+        footer={
+          <LayoutFooter padding={4} hasDivider>
+            <div {...stylex.props(qcrmStyles.modalFooterBar)}>
+              <Button variant="secondary" label="Hủy" onClick={close} />
+              <Button
+                type="submit"
+                variant="primary"
+                label="Lưu cơ hội"
+                icon={<Plus size={16} strokeWidth={1.5} aria-hidden="true" />}
               />
             </div>
-
-            <div className="crm-field">
-              <label htmlFor="opp-prob">Xác suất (%)</label>
-              <input
-                id="opp-prob"
-                type="number"
-                min={0}
-                max={100}
-                className="crm-input crm-num"
-                value={probabilityInput}
-                onChange={(e) => {
-                  setProbabilityTouched(true);
-                  setProbabilityInput(e.target.value);
-                }}
-              />
-              {errors.probability ? (
-                <p className="crm-error" role="alert">
-                  {errors.probability}
-                </p>
-              ) : null}
-            </div>
-
-            <div className="crm-field">
-              <label htmlFor="opp-owner">Phụ trách</label>
-              <Select<string>
-                id="opp-owner"
-                value={ownerName}
-                onValueChange={setOwnerName}
-                options={ownerOptions}
-                aria-label="Phụ trách"
-              />
-            </div>
-
-            <div className="crm-field crm-field--full">
-              <label htmlFor="opp-notes">Ghi chú</label>
-              <textarea
-                id="opp-notes"
-                rows={3}
-                className="crm-textarea"
-                value={notes}
-                onChange={(e) => setNotes(e.target.value)}
-                placeholder="Bối cảnh nhu cầu, hạng mục trọng tâm hoặc bước tiếp theo"
-              />
-            </div>
-          </div>
-
-          <div className="crm-modal__foot">
-            <button type="button" className="qx-btn" onClick={close}>
-              Hủy
-            </button>
-            <button type="submit" className="qx-btn qx-btn--primary">
-              <Plus size={16} strokeWidth={1.5} aria-hidden="true" />
-              Lưu cơ hội
-            </button>
-          </div>
-        </form>
-      </div>
-    </div>
+          </LayoutFooter>
+        }
+      />
+    </form>
   );
-
-  if (typeof document === 'undefined') return null;
-  return createPortal(dialog, document.body);
 }
 
 function OpportunityDetailContent({
@@ -358,7 +415,7 @@ function OpportunityDetailContent({
   onAdvanceStage,
 }: {
   opportunity: OpportunityRow;
-  ownerOptions: readonly SelectOption<string>[];
+  ownerOptions: SelectorOptionItem[];
   onSave: (patch: Partial<OpportunityRow>) => void;
   onAdvanceStage: () => void;
 }) {
@@ -368,6 +425,10 @@ function OpportunityDetailContent({
   const [probabilityInput, setProbabilityInput] = React.useState(String(opportunity.probability));
   const [ownerName, setOwnerName] = React.useState(opportunity.ownerName);
   const [notes, setNotes] = React.useState(opportunity.notes);
+  const [errors, setErrors] = React.useState<{
+    amount?: string;
+    expectedCloseIso?: string;
+  }>({});
 
   React.useEffect(() => {
     setStage(opportunity.stage);
@@ -376,6 +437,7 @@ function OpportunityDetailContent({
     setProbabilityInput(String(opportunity.probability));
     setOwnerName(opportunity.ownerName);
     setNotes(opportunity.notes);
+    setErrors({});
   }, [opportunity]);
 
   const nextStage = NEXT_OPEN_STAGE[opportunity.stage];
@@ -397,13 +459,18 @@ function OpportunityDetailContent({
     const parsedAmount = Number(amountInput.replace(/[^\d]/g, ''));
     const parsedProb = Math.max(0, Math.min(100, Number(probabilityInput) || 0));
     if (!Number.isFinite(parsedAmount) || parsedAmount <= 0) {
-      toast.error('Giá trị dự kiến phải lớn hơn 0 VNĐ.');
+      const msg = 'Giá trị dự kiến phải lớn hơn 0 VNĐ.';
+      setErrors({ amount: msg });
+      toast.error(msg);
       return;
     }
     if (!/^\d{4}-\d{2}-\d{2}$/.test(expectedCloseIso)) {
-      toast.error('Ngày dự kiến chốt chưa hợp lệ.');
+      const msg = 'Ngày dự kiến chốt chưa hợp lệ.';
+      setErrors({ expectedCloseIso: msg });
+      toast.error(msg);
       return;
     }
+    setErrors({});
     const todayIso = getLocalDateIso();
     const isClosed = stage === 'Chốt thành công' || stage === 'Thất bại';
     onSave({
@@ -420,108 +487,117 @@ function OpportunityDetailContent({
   }
 
   return (
-    <form className="crm-drawer-stack" onSubmit={handleSaveDetails}>
-      <dl className="qs-attribute-list">
-        <div className="qs-attribute-list__row">
-          <dt className="qs-attribute-list__label">Mã cơ hội</dt>
-          <dd className="qs-attribute-list__value crm-num">{opportunity.code}</dd>
-        </div>
-        <div className="qs-attribute-list__row">
-          <dt className="qs-attribute-list__label">Khách hàng</dt>
-          <dd className="qs-attribute-list__value">{opportunity.customerName}</dd>
-        </div>
-        <div className="qs-attribute-list__row">
-          <dt className="qs-attribute-list__label">Ngày tạo</dt>
-          <dd className="qs-attribute-list__value crm-num">
+    <form
+      onSubmit={handleSaveDetails}
+      onKeyDown={(event) => {
+        if (event.key === 'Enter' && (event.nativeEvent.isComposing || event.keyCode === 229)) {
+          event.preventDefault();
+        }
+      }}
+      noValidate
+      {...stylex.props(qcrmStyles.drawerStack)}
+    >
+      <MetadataList>
+        <MetadataListItem label="Mã cơ hội">
+          <Text type="code" size="sm" hasTabularNumbers>
+            {opportunity.code}
+          </Text>
+        </MetadataListItem>
+        <MetadataListItem label="Khách hàng">{opportunity.customerName}</MetadataListItem>
+        <MetadataListItem label="Ngày tạo">
+          <Text size="sm" hasTabularNumbers>
             {formatCrmDate(opportunity.createdAtIso)}
-          </dd>
-        </div>
-      </dl>
+          </Text>
+        </MetadataListItem>
+      </MetadataList>
 
-      <div className="crm-field">
-        <label htmlFor="opp-detail-stage">Giai đoạn bán hàng</label>
-        <Select<OpportunityStage>
-          id="opp-detail-stage"
-          value={stage}
-          onValueChange={handleStageChange}
-          options={STAGE_OPTIONS}
-          aria-label="Giai đoạn bán hàng"
+      <Selector
+        id="opp-detail-stage"
+        label="Giai đoạn bán hàng"
+        width="100%"
+        value={stage}
+        onChange={(val) => {
+          if (val) handleStageChange(val as OpportunityStage);
+        }}
+        options={STAGE_OPTIONS}
+      />
+
+      <div {...stylex.props(qcrmStyles.drawerGrid2)}>
+        <TextInput
+          id="opp-detail-amount"
+          label="Giá trị dự kiến (VNĐ)"
+          inputMode="numeric"
+          width="100%"
+          value={amountInput}
+          onChange={(val) => {
+            setAmountInput(val);
+            if (errors.amount) setErrors((prev) => ({ ...prev, amount: undefined }));
+          }}
+          status={errors.amount ? { type: 'error', message: errors.amount } : undefined}
+        />
+
+        <TextInput
+          id="opp-detail-prob"
+          label="Xác suất (%)"
+          inputMode="numeric"
+          width="100%"
+          value={probabilityInput}
+          onChange={setProbabilityInput}
         />
       </div>
 
-      <div className="crm-drawer-grid">
-        <div className="crm-field">
-          <label htmlFor="opp-detail-amount">Giá trị dự kiến (VNĐ)</label>
-          <input
-            id="opp-detail-amount"
-            type="number"
-            min={0}
-            step={1000000}
-            className="crm-input crm-num"
-            value={amountInput}
-            onChange={(e) => setAmountInput(e.target.value)}
-          />
-        </div>
+      <div {...stylex.props(qcrmStyles.drawerGrid2)}>
+        <DateInput
+          id="opp-detail-close"
+          label="Ngày dự kiến chốt"
+          width="100%"
+          format="system_date"
+          value={(expectedCloseIso || undefined) as ISODateString | undefined}
+          onChange={(val) => {
+            setExpectedCloseIso(val ?? '');
+            if (errors.expectedCloseIso) {
+              setErrors((prev) => ({ ...prev, expectedCloseIso: undefined }));
+            }
+          }}
+          status={
+            errors.expectedCloseIso
+              ? { type: 'error', message: errors.expectedCloseIso }
+              : undefined
+          }
+        />
 
-        <div className="crm-field">
-          <label htmlFor="opp-detail-prob">Xác suất (%)</label>
-          <input
-            id="opp-detail-prob"
-            type="number"
-            min={0}
-            max={100}
-            className="crm-input crm-num"
-            value={probabilityInput}
-            onChange={(e) => setProbabilityInput(e.target.value)}
-          />
-        </div>
-      </div>
-
-      <div className="crm-drawer-grid">
-        <div className="crm-field">
-          <label htmlFor="opp-detail-close">Ngày dự kiến chốt</label>
-          <input
-            id="opp-detail-close"
-            type="date"
-            className="crm-input crm-num"
-            value={expectedCloseIso}
-            onChange={(e) => setExpectedCloseIso(e.target.value)}
-          />
-        </div>
-
-        <div className="crm-field">
-          <label htmlFor="opp-detail-owner">Phụ trách</label>
-          <Select<string>
-            id="opp-detail-owner"
-            value={ownerName}
-            onValueChange={setOwnerName}
-            options={ownerOptions}
-            aria-label="Phụ trách"
-          />
-        </div>
-      </div>
-
-      <div className="crm-field">
-        <label htmlFor="opp-detail-notes">Ghi chú trao đổi</label>
-        <textarea
-          id="opp-detail-notes"
-          rows={3}
-          className="crm-textarea"
-          value={notes}
-          onChange={(e) => setNotes(e.target.value)}
-          placeholder="Cập nhật diễn biến thương lượng"
+        <Selector
+          id="opp-detail-owner"
+          label="Phụ trách"
+          width="100%"
+          value={ownerName}
+          onChange={(val) => {
+            if (val) setOwnerName(val);
+          }}
+          options={ownerOptions}
         />
       </div>
 
-      <div className="crm-drawer-actions">
+      <TextArea
+        id="opp-detail-notes"
+        label="Ghi chú trao đổi"
+        rows={3}
+        width="100%"
+        value={notes}
+        onChange={setNotes}
+        placeholder="Cập nhật diễn biến thương lượng"
+      />
+
+      <div {...stylex.props(qcrmStyles.drawerActionsEnd)}>
         {nextStage ? (
-          <button type="button" className="qx-btn qx-btn--sm" onClick={onAdvanceStage}>
-            Chuyển sang {nextStage}
-          </button>
+          <Button
+            variant="secondary"
+            size="sm"
+            label={`Chuyển sang ${nextStage}`}
+            onClick={onAdvanceStage}
+          />
         ) : null}
-        <button type="submit" className="qx-btn qx-btn--sm">
-          Lưu thay đổi
-        </button>
+        <Button type="submit" variant="primary" size="sm" label="Lưu thay đổi" />
       </div>
     </form>
   );
@@ -547,30 +623,16 @@ export function CrmOpportunitiesView({
   const [search, setSearch] = React.useState('');
   const [creating, setCreating] = React.useState(false);
   const [detailOppId, setDetailOppId] = React.useState<string | null>(initialSelectedId);
-  const [openRowMenuId, setOpenRowMenuId] = React.useState<string | null>(null);
-  const pageRef = React.useRef<HTMLElement>(null);
+  const [deleteTarget, setDeleteTarget] = React.useState<OpportunityRow | null>(null);
+
+  const tabIdPrefix = React.useId();
+  const panelId = React.useId();
 
   React.useEffect(() => {
     if (initialSelectedId) setDetailOppId(initialSelectedId);
   }, [initialSelectedId]);
 
-  React.useEffect(() => {
-    if (!openRowMenuId) return;
-    function onDocClick(event: MouseEvent) {
-      if (!pageRef.current?.contains(event.target as Node)) setOpenRowMenuId(null);
-    }
-    function onKeyDown(event: KeyboardEvent) {
-      if (event.key === 'Escape') setOpenRowMenuId(null);
-    }
-    document.addEventListener('mousedown', onDocClick);
-    document.addEventListener('keydown', onKeyDown);
-    return () => {
-      document.removeEventListener('mousedown', onDocClick);
-      document.removeEventListener('keydown', onKeyDown);
-    };
-  }, [openRowMenuId]);
-
-  const ownerFilterOptions = React.useMemo<SelectOption<string>[]>(
+  const ownerFilterOptions = React.useMemo<SelectorOptionItem[]>(
     () => [
       { value: 'all', label: 'Tất cả phụ trách' },
       ...ownerNames.map((name) => ({ value: name, label: name })),
@@ -578,7 +640,7 @@ export function CrmOpportunitiesView({
     [ownerNames],
   );
 
-  const ownerSelectOptions = React.useMemo<SelectOption<string>[]>(
+  const ownerSelectOptions = React.useMemo<SelectorOptionItem[]>(
     () => ownerNames.map((name) => ({ value: name, label: name })),
     [ownerNames],
   );
@@ -625,241 +687,312 @@ export function CrmOpportunitiesView({
       },
       `Đã chuyển ${opp.code} sang ${nextStage}`,
     );
-    setOpenRowMenuId(null);
   }
 
   function deleteOpportunity(opp: OpportunityRow) {
     const next = opportunities.filter((item) => item.id !== opp.id);
     onUpdateOpportunities(next);
-    setOpenRowMenuId(null);
     if (detailOppId === opp.id) setDetailOppId(null);
+    setDeleteTarget(null);
     toast.success(`Đã xóa cơ hội ${opp.code}`);
+  }
+
+  function buildRowMenuItems(opp: OpportunityRow): DropdownMenuOption[] {
+    const nextStage = NEXT_OPEN_STAGE[opp.stage];
+    return [
+      {
+        id: 'detail',
+        label: 'Xem chi tiết cơ hội',
+        onClick: () => setDetailOppId(opp.id),
+      },
+      ...(nextStage
+        ? [
+            {
+              id: 'advance-stage',
+              label: `Chuyển sang ${nextStage}`,
+              onClick: () => advanceOpportunityStage(opp),
+            },
+          ]
+        : []),
+      { type: 'divider' },
+      {
+        id: 'delete',
+        label: 'Xóa cơ hội',
+        variant: 'destructive',
+        onClick: () => setDeleteTarget(opp),
+      },
+    ];
   }
 
   const detailOpportunity = detailOppId
     ? (opportunities.find((o) => o.id === detailOppId) ?? null)
     : null;
 
+  const stageTabs: Array<{ id: StageTabFilter; label: string; count: number }> = [
+    { id: 'all', label: 'Tất cả', count: opportunities.length },
+    ...OPPORTUNITY_STAGES.map((stageName) => ({
+      id: stageName,
+      label: stageName,
+      count: opportunities.filter((o) => o.stage === stageName).length,
+    })),
+  ];
+
   return (
-    <section className="qx-page crm-page" aria-label="Cơ hội bán hàng" ref={pageRef}>
-      <header className="qx-page-head">
-        <div>
-          <h1>Cơ hội bán hàng</h1>
-          <p>Theo dõi giá trị dự kiến, ngày chốt và xác suất qua từng giai đoạn bán hàng</p>
-        </div>
-        <div className="qx-actions">
-          <button
-            type="button"
-            className="qx-btn qx-btn--primary"
+    <section aria-label="Cơ hội bán hàng" {...stylex.props(qcrmStyles.page)}>
+      <PageHeader
+        title="Cơ hội bán hàng"
+        subtitle="Theo dõi giá trị dự kiến, ngày chốt và xác suất qua từng giai đoạn bán hàng"
+        actions={
+          <Button
+            variant="primary"
+            label="Thêm cơ hội"
+            icon={<Plus size={16} strokeWidth={1.5} aria-hidden="true" />}
             onClick={() => setCreating(true)}
-          >
-            <Plus size={16} strokeWidth={1.5} aria-hidden="true" />
-            Thêm cơ hội
-          </button>
-        </div>
-      </header>
+          />
+        }
+      />
 
-      <div className="qx-stats" aria-label="Thống kê cơ hội bán hàng">
-        <article className="qx-stat">
-          <div className="qx-stat__label">Cơ hội đang mở</div>
-          <div className="qx-stat__value">{formatViCount(openDeals.length)}</div>
-          <div className="qx-stat__note">Trên 4 giai đoạn đang xử lý</div>
-        </article>
+      <KpiGrid
+        ariaLabel="Thống kê cơ hội bán hàng"
+        items={[
+          {
+            id: 'open-deals',
+            label: 'Cơ hội đang mở',
+            value: formatViCount(openDeals.length),
+            note: 'Trên 4 giai đoạn đang xử lý',
+          },
+          {
+            id: 'open-pipeline',
+            label: 'Giá trị pipeline đang mở',
+            value: formatVndCompact(openPipelineVnd),
+            note: (
+              <Text type="supporting" color="secondary" hasTabularNumbers>
+                {formatVnd(openPipelineVnd)}
+              </Text>
+            ),
+            tone: 'info',
+          },
+          {
+            id: 'weighted-pipeline',
+            label: 'Giá trị theo xác suất',
+            value: formatVndCompact(weightedPipelineVnd),
+            note: (
+              <Text type="supporting" color="secondary" hasTabularNumbers>
+                {formatVnd(weightedPipelineVnd)}
+              </Text>
+            ),
+          },
+          {
+            id: 'won-deals',
+            label: 'Chốt thành công',
+            value: formatViCount(wonDeals.length),
+            note: (
+              <Text type="supporting" color="secondary" hasTabularNumbers>
+                {formatVndCompact(wonRevenueVnd)}
+              </Text>
+            ),
+            tone: 'success',
+          },
+        ]}
+      />
 
-        <article className="qx-stat">
-          <div className="qx-stat__label">Giá trị pipeline đang mở</div>
-          <div className="qx-stat__value crm-stat-value--compact">{formatVndCompact(openPipelineVnd)}</div>
-          <div className="qx-stat__note crm-num">{formatVnd(openPipelineVnd)}</div>
-        </article>
+      <div {...stylex.props(qcrmStyles.splitBody)}>
+        <div {...stylex.props(qcrmStyles.splitMain)}>
+          <Card padding={0} xstyle={qcrmStyles.sectionCard}>
+            <div {...stylex.props(qcrmStyles.cardHeadBar)}>
+              <div {...stylex.props(qcrmStyles.cardHeadMeta)}>
+                <Heading level={2}>Danh sách cơ hội</Heading>
+                <Badge variant="neutral" label={formatViCount(visibleOpportunities.length)} />
+              </div>
+              <div {...stylex.props(qcrmStyles.filterControls)}>
+                <div {...stylex.props(qcrmStyles.filterSelectItem)}>
+                  <Selector
+                    label="Lọc cơ hội theo phụ trách"
+                    isLabelHidden
+                    size="sm"
+                    width="100%"
+                    value={ownerFilter}
+                    onChange={(val) => {
+                      if (val) setOwnerFilter(val);
+                    }}
+                    options={ownerFilterOptions}
+                  />
+                </div>
+              </div>
+            </div>
 
-        <article className="qx-stat">
-          <div className="qx-stat__label">Giá trị theo xác suất</div>
-          <div className="qx-stat__value crm-stat-value--compact">{formatVndCompact(weightedPipelineVnd)}</div>
-          <div className="qx-stat__note crm-num">{formatVnd(weightedPipelineVnd)}</div>
-        </article>
+            <div {...stylex.props(qcrmStyles.toolbar)}>
+              <div {...stylex.props(qcrmStyles.tabStripWrap)}>
+                <TabList
+                  value={stageTab}
+                  onChange={(val) => setStageTab(val as StageTabFilter)}
+                  size="sm"
+                  role="tablist"
+                  aria-label="Giai đoạn cơ hội"
+                >
+                  {stageTabs.map((item) => (
+                    <Tab
+                      key={item.id}
+                      id={`${tabIdPrefix}-${item.id}`}
+                      value={item.id}
+                      label={item.label}
+                      endContent={<Badge variant="neutral" label={formatViCount(item.count)} />}
+                      panelId={panelId}
+                    />
+                  ))}
+                </TabList>
+              </div>
 
-        <article className="qx-stat">
-          <div className="qx-stat__label">Chốt thành công</div>
-          <div className="qx-stat__value">{formatViCount(wonDeals.length)}</div>
-          <div className="qx-stat__note crm-num">{formatVndCompact(wonRevenueVnd)}</div>
-        </article>
-      </div>
-
-      <div className="crm-split-layout">
-        <div className="qx-card crm-list crm-split-main">
-          <div className="qx-card__head">
-            <h2 className="qx-card__title">
-              Danh sách cơ hội
-              <span className="qx-count">{formatViCount(visibleOpportunities.length)}</span>
-            </h2>
-            <div className="crm-filter-controls">
-              <div className="crm-select-inline">
-                <Select<string>
-                  value={ownerFilter}
-                  onValueChange={setOwnerFilter}
-                  options={ownerFilterOptions}
-                  controlSize="sm"
-                  aria-label="Lọc cơ hội theo phụ trách"
+              <div {...stylex.props(qcrmStyles.toolbarSearch)}>
+                <TextInput
+                  type="search"
+                  label="Tìm cơ hội bán hàng"
+                  isLabelHidden
+                  size="sm"
+                  width="100%"
+                  hasClear
+                  startIcon={<Search size={15} strokeWidth={1.5} aria-hidden="true" />}
+                  value={search}
+                  onChange={setSearch}
+                  placeholder="Tìm mã, tên cơ hội, khách hàng"
                 />
               </div>
             </div>
-          </div>
 
-          <div className="crm-toolbar">
-            <div className="qx-tabs crm-tabs--scroll" role="tablist" aria-label="Giai đoạn cơ hội">
-              <button
-                type="button"
-                role="tab"
-                className="qx-tab"
-                aria-selected={stageTab === 'all'}
-                onClick={() => setStageTab('all')}
-              >
-                Tất cả ({formatViCount(opportunities.length)})
-              </button>
-              {OPPORTUNITY_STAGES.map((stageName) => {
-                const count = opportunities.filter((o) => o.stage === stageName).length;
-                return (
-                  <button
-                    key={stageName}
-                    type="button"
-                    role="tab"
-                    className="qx-tab"
-                    aria-selected={stageTab === stageName}
-                    onClick={() => setStageTab(stageName)}
+            <div id={panelId} role="tabpanel" aria-labelledby={`${tabIdPrefix}-${stageTab}`}>
+              {visibleOpportunities.length === 0 ? (
+                <div {...stylex.props(qcrmStyles.emptyPad)}>
+                  <EmptyState title="Chưa có cơ hội nào khớp với bộ lọc hiện tại" />
+                </div>
+              ) : (
+                <div {...stylex.props(qcrmStyles.tableScroll)}>
+                  <Table
+                    density="balanced"
+                    dividers="rows"
+                    hasHover
+                    aria-label="Danh sách cơ hội bán hàng"
                   >
-                    {stageName} ({formatViCount(count)})
-                  </button>
-                );
-              })}
-            </div>
-
-            <label className="qx-field-search">
-              <Search size={16} strokeWidth={1.5} aria-hidden="true" />
-              <input
-                type="search"
-                value={search}
-                onChange={(e) => setSearch(e.target.value)}
-                placeholder="Tìm mã, tên cơ hội, khách hàng"
-                aria-label="Tìm cơ hội bán hàng"
-              />
-            </label>
-          </div>
-
-          <div className="crm-table-wrap">
-            {visibleOpportunities.length === 0 ? (
-              <div className="crm-empty">Chưa có cơ hội nào khớp với bộ lọc hiện tại</div>
-            ) : (
-              <table className="qx-table" aria-label="Danh sách cơ hội bán hàng">
-                <thead>
-                  <tr>
-                    <th scope="col">Mã cơ hội</th>
-                    <th scope="col">Tên cơ hội</th>
-                    <th scope="col">Khách hàng</th>
-                    <th scope="col">Giá trị dự kiến</th>
-                    <th scope="col">Ngày dự kiến chốt</th>
-                    <th scope="col">Giai đoạn</th>
-                    <th scope="col">Xác suất (%)</th>
-                    <th scope="col">Phụ trách</th>
-                    <th scope="col" aria-label="Thao tác" />
-                  </tr>
-                </thead>
-                <tbody>
-                  {visibleOpportunities.map((opp) => {
-                    const isOpen = OPEN_OPPORTUNITY_STAGES.has(opp.stage);
-                    const daysLeft = getIsoDaysDiff(opp.expectedCloseIso);
-                    const overdueOpen = isOpen && Number.isFinite(daysLeft) && daysLeft < 0;
-                    const relativeText = formatCrmRelativeDate(opp.expectedCloseIso);
-                    const dateDisplay = formatCrmDate(opp.expectedCloseIso);
-                    return (
-                      <tr
-                        key={opp.id}
-                        className="is-clickable"
-                        aria-selected={detailOppId === opp.id ? 'true' : undefined}
-                        onClick={(event) => {
-                          if ((event.target as HTMLElement).closest('button, a, input, [role="menu"]')) {
-                            return;
-                          }
-                          setDetailOppId(opp.id);
-                        }}
-                      >
-                        <td className="crm-num crm-code">{opp.code}</td>
-                        <td>
-                          <span className="qx-table__strong">{opp.name}</span>
-                        </td>
-                        <td>{opp.customerName}</td>
-                        <td className="crm-num qx-table__strong">{formatVnd(opp.amountVnd)}</td>
-                        <td className="crm-num">
-                          <span className={overdueOpen ? 'crm-date--overdue' : undefined}>
-                            {dateDisplay}
-                          </span>
-                          {relativeText !== dateDisplay ? (
-                            <span className="crm-date-hint"> · {relativeText}</span>
-                          ) : null}
-                        </td>
-                        <td>
-                          <span className={`qx-badge ${OPPORTUNITY_STAGE_BADGE[opp.stage]}`}>
-                            {opp.stage}
-                          </span>
-                        </td>
-                        <td className="crm-num">{opp.probability}%</td>
-                        <td>
-                          <span className="qx-person crm-owner">
-                            <span className="qx-avatar qx-avatar--sm" aria-hidden="true">
-                              {opp.ownerInitials}
-                            </span>
-                            <span>{opp.ownerName}</span>
-                          </span>
-                        </td>
-                        <td className="crm-row-actions">
-                          <CrmRowMenu
-                            open={openRowMenuId === opp.id}
-                            onOpenChange={(nextOpen) => setOpenRowMenuId(nextOpen ? opp.id : null)}
-                            triggerLabel={`Thao tác với ${opp.code}`}
-                            menuLabel={`Thao tác ${opp.code}`}
+                    <TableHeader>
+                      <TableRow isHeaderRow>
+                        <TableHeaderCell>Mã cơ hội</TableHeaderCell>
+                        <TableHeaderCell>Tên cơ hội</TableHeaderCell>
+                        <TableHeaderCell>Khách hàng</TableHeaderCell>
+                        <TableHeaderCell>Giá trị dự kiến</TableHeaderCell>
+                        <TableHeaderCell>Ngày dự kiến chốt</TableHeaderCell>
+                        <TableHeaderCell>Giai đoạn</TableHeaderCell>
+                        <TableHeaderCell>Xác suất (%)</TableHeaderCell>
+                        <TableHeaderCell>Phụ trách</TableHeaderCell>
+                        <TableHeaderCell aria-label="Thao tác" />
+                      </TableRow>
+                    </TableHeader>
+                    <TableBody>
+                      {visibleOpportunities.map((opp) => {
+                        const selected = detailOppId === opp.id;
+                        const isOpen = OPEN_OPPORTUNITY_STAGES.has(opp.stage);
+                        const daysLeft = getIsoDaysDiff(opp.expectedCloseIso);
+                        const overdueOpen = isOpen && Number.isFinite(daysLeft) && daysLeft < 0;
+                        const relativeText = formatCrmRelativeDate(opp.expectedCloseIso);
+                        const dateDisplay = formatCrmDate(opp.expectedCloseIso);
+                        return (
+                          <TableRow
+                            key={opp.id}
+                            data-selected={selected ? 'true' : undefined}
+                            xstyle={
+                              selected
+                                ? [qcrmStyles.clickableRow, qcrmStyles.selectedRow]
+                                : [qcrmStyles.clickableRow]
+                            }
+                            onClick={(event) => {
+                              if ((event.target as HTMLElement).closest('button, a, input, [role="menu"]')) {
+                                return;
+                              }
+                              setDetailOppId(opp.id);
+                            }}
                           >
-                            <button
-                              type="button"
-                              role="menuitem"
-                              className="crm-row-menu__item"
-                              onClick={() => {
-                                setOpenRowMenuId(null);
-                                setDetailOppId(opp.id);
-                              }}
-                            >
-                              Xem chi tiết cơ hội
-                            </button>
-                            {NEXT_OPEN_STAGE[opp.stage] ? (
+                            <TableCell xstyle={qcrmStyles.nowrapCell}>
+                              <Text type="code" size="sm" weight="semibold" hasTabularNumbers>
+                                {opp.code}
+                              </Text>
+                            </TableCell>
+                            <TableCell>
                               <button
                                 type="button"
-                                role="menuitem"
-                                className="crm-row-menu__item"
-                                onClick={() => advanceOpportunityStage(opp)}
+                                aria-current={selected ? 'true' : undefined}
+                                onClick={(event) => {
+                                  event.stopPropagation();
+                                  setDetailOppId(opp.id);
+                                }}
+                                {...stylex.props(qcrmStyles.rowTriggerBtn)}
                               >
-                                Chuyển sang {NEXT_OPEN_STAGE[opp.stage]}
+                                {opp.name}
                               </button>
-                            ) : null}
-                            <button
-                              type="button"
-                              role="menuitem"
-                              className="crm-row-menu__item crm-row-menu__item--danger"
-                              onClick={() => deleteOpportunity(opp)}
-                            >
-                              Xóa cơ hội
-                            </button>
-                          </CrmRowMenu>
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            )}
-          </div>
+                            </TableCell>
+                            <TableCell>
+                              <Text size="sm">{opp.customerName}</Text>
+                            </TableCell>
+                            <TableCell xstyle={qcrmStyles.nowrapCell}>
+                              <Text size="sm" weight="semibold" hasTabularNumbers>
+                                {formatVnd(opp.amountVnd)}
+                              </Text>
+                            </TableCell>
+                            <TableCell xstyle={qcrmStyles.nowrapCell}>
+                              <Text
+                                size="sm"
+                                hasTabularNumbers
+                                xstyle={overdueOpen ? qcrmStyles.overdueDate : undefined}
+                              >
+                                {dateDisplay}
+                              </Text>
+                              {relativeText !== dateDisplay ? (
+                                <Text type="supporting" color="secondary" hasTabularNumbers>
+                                  {` · ${relativeText}`}
+                                </Text>
+                              ) : null}
+                            </TableCell>
+                            <TableCell>
+                              <Badge
+                                variant={OPPORTUNITY_STAGE_BADGE_VARIANT[opp.stage]}
+                                label={opp.stage}
+                              />
+                            </TableCell>
+                            <TableCell xstyle={qcrmStyles.nowrapCell}>
+                              <Text size="sm" hasTabularNumbers>
+                                {`${opp.probability}%`}
+                              </Text>
+                            </TableCell>
+                            <TableCell>
+                              <HStack gap={2} vAlign="center">
+                                <Avatar name={opp.ownerName} size="xsm" tooltip={false} />
+                                <Text size="sm">{opp.ownerName}</Text>
+                              </HStack>
+                            </TableCell>
+                            <TableCell xstyle={qcrmStyles.nowrapCell}>
+                              <div
+                                {...stylex.props(qcrmStyles.interactiveSlot)}
+                                onClick={(event) => event.stopPropagation()}
+                              >
+                                <CrmRowMenu
+                                  triggerLabel={`Thao tác với ${opp.code}`}
+                                  items={buildRowMenuItems(opp)}
+                                />
+                              </div>
+                            </TableCell>
+                          </TableRow>
+                        );
+                      })}
+                    </TableBody>
+                  </Table>
+                </div>
+              )}
+            </div>
+          </Card>
         </div>
 
-        <ResponsiveDetailDrawer
+        <DetailDrawer
           open={Boolean(detailOpportunity)}
-          onClose={() => setDetailOppId(null)}
+          onOpenChange={(nextOpen) => {
+            if (!nextOpen) setDetailOppId(null);
+          }}
           title={detailOpportunity?.name ?? ''}
           subtitle={
             detailOpportunity
@@ -881,7 +1014,7 @@ export function CrmOpportunitiesView({
               onAdvanceStage={() => advanceOpportunityStage(detailOpportunity)}
             />
           ) : null}
-        </ResponsiveDetailDrawer>
+        </DetailDrawer>
       </div>
 
       <CreateOpportunityModal
@@ -893,6 +1026,25 @@ export function CrmOpportunitiesView({
         onCreated={(created) => {
           onUpdateOpportunities([created, ...opportunities]);
           toast.success(`Đã thêm cơ hội ${created.code}`);
+        }}
+      />
+
+      <ConfirmDialog
+        open={Boolean(deleteTarget)}
+        onOpenChange={(nextOpen) => {
+          if (!nextOpen) setDeleteTarget(null);
+        }}
+        title="Xóa cơ hội bán hàng?"
+        description={
+          deleteTarget
+            ? `Bạn có chắc chắn muốn xóa cơ hội ${deleteTarget.code} (${deleteTarget.name})?`
+            : ''
+        }
+        confirmLabel="Xóa cơ hội"
+        onConfirm={() => {
+          if (deleteTarget) {
+            deleteOpportunity(deleteTarget);
+          }
         }}
       />
     </section>

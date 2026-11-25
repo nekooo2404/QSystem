@@ -1,9 +1,10 @@
-import { render, screen, within } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { ToastRegion } from '@qsystem/ui';
+import { ToastRegion, dismissToast } from '../src/components/ui';
 import { CrmWorkspace } from '../src/components/qcrm/CrmCustomers';
 import { formatDdMmYyyy, getLocalDateIso } from '../src/lib/date';
+import { ThemeProvider } from '../src/lib/theme';
 
 const FORBIDDEN_TERMS =
   /4W|WHO|PENDING|SENT|FAILED|DEAD|DIRECTOR|MANAGER|EMPLOYEE|Presign|Audit trail|Win rate/i;
@@ -73,10 +74,10 @@ let failCustomersApi = false;
 function renderCrm(muc?: string) {
   searchParams = new URLSearchParams(muc ? `muc=${muc}` : '');
   return render(
-    <>
+    <ThemeProvider>
       <CrmWorkspace />
       <ToastRegion position="bottom-right" />
-    </>,
+    </ThemeProvider>,
   );
 }
 
@@ -86,7 +87,11 @@ async function selectCustomOption(
   optionLabel: string | RegExp,
 ) {
   await user.click(combobox);
-  const listbox = await screen.findByRole('listbox');
+  const listboxId = combobox.getAttribute('aria-controls');
+  const listbox = listboxId ? document.getElementById(listboxId) : null;
+  if (!listbox) {
+    throw new Error('Expected aria-controls listbox for combobox');
+  }
   const option = within(listbox).getByRole('option', { name: optionLabel });
   await user.click(option);
 }
@@ -97,6 +102,7 @@ beforeEach(() => {
 
   failCustomersApi = false;
   replace.mockClear();
+  dismissToast();
   Object.defineProperty(window, 'innerWidth', { configurable: true, value: 1440 });
 
   vi.stubGlobal(
@@ -150,6 +156,7 @@ beforeEach(() => {
 afterEach(() => {
   vi.useRealTimers();
   vi.unstubAllGlobals();
+  dismissToast();
 });
 
 describe('QCRM separated workspace suite', () => {
@@ -158,7 +165,8 @@ describe('QCRM separated workspace suite', () => {
 
     expect(await screen.findByRole('heading', { name: 'Tổng quan QCRM' })).toBeInTheDocument();
     expect(container.querySelectorAll('select')).toHaveLength(0);
-    expect(container.querySelectorAll('.qx-btn--primary')).toHaveLength(1);
+    expect(container.querySelector('[class*="qx-"], [class*="qs-"], [class*="crm-"]')).toBeNull();
+    expect(screen.getByRole('link', { name: 'Cơ hội bán hàng' })).toBeInTheDocument();
 
     const kpiRegion = screen.getByLabelText('Chỉ số tổng quan QCRM');
     expect(within(kpiRegion).getByText('Tổng khách hàng')).toBeInTheDocument();
@@ -207,7 +215,7 @@ describe('QCRM separated workspace suite', () => {
     ]);
 
     expect(container.querySelectorAll('select')).toHaveLength(0);
-    expect(container.querySelectorAll('.qx-btn--primary')).toHaveLength(1);
+    expect(container.querySelector('[class*="qx-"], [class*="qs-"], [class*="crm-"]')).toBeNull();
 
     await user.click(screen.getByRole('button', { name: 'Thêm khách hàng' }));
     const dialog = await screen.findByRole('dialog');
@@ -243,7 +251,7 @@ describe('QCRM separated workspace suite', () => {
       within(drawer).getByRole('combobox', { name: 'Cập nhật trạng thái khách hàng' }),
       'Đang chăm sóc',
     );
-    expect(await screen.findByText('Đã chuyển An Phát Logistics sang Đang chăm sóc')).toBeInTheDocument();
+    expect((await screen.findAllByText('Đã chuyển An Phát Logistics sang Đang chăm sóc')).length).toBeGreaterThanOrEqual(1);
     expect(document.body.textContent ?? '').not.toMatch(FORBIDDEN_TERMS);
   });
 
@@ -262,7 +270,7 @@ describe('QCRM separated workspace suite', () => {
 
     expect(await screen.findByRole('heading', { name: 'Cơ hội bán hàng' })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /Thêm khách hàng/ })).toBeNull();
-    expect(container.querySelectorAll('.qx-btn--primary')).toHaveLength(1);
+    expect(container.querySelector('[class*="qx-"], [class*="qs-"], [class*="crm-"]')).toBeNull();
     expect(container.querySelectorAll('select')).toHaveLength(0);
 
     const addBtn = screen.getByRole('button', { name: 'Thêm cơ hội' });
@@ -300,7 +308,7 @@ describe('QCRM separated workspace suite', () => {
     await user.type(within(dialog).getByLabelText(/Tên cơ hội/), 'Hợp đồng mở rộng chi nhánh');
     await selectCustomOption(
       user,
-      within(dialog).getByRole('combobox', { name: 'Khách hàng' }),
+      within(dialog).getByRole('combobox', { name: /Khách hàng/ }),
       /VietHealth/,
     );
     const amountInput = within(dialog).getByLabelText(/Giá trị dự kiến/);
@@ -330,11 +338,11 @@ describe('QCRM separated workspace suite', () => {
     await user.type(editAmount, '720000000');
     await user.type(within(drawer).getByLabelText('Ghi chú trao đổi'), 'Đã xác nhận phạm vi kỹ thuật');
     await user.click(within(drawer).getByRole('button', { name: 'Lưu thay đổi' }));
-    expect(await screen.findByText('Đã cập nhật cơ hội CH-2009')).toBeInTheDocument();
+    expect((await screen.findAllByText('Đã cập nhật cơ hội CH-2009')).length).toBeGreaterThanOrEqual(1);
     expect(within(table).getByText('720.000.000 đ')).toBeInTheDocument();
 
     await user.click(within(drawer).getByRole('button', { name: 'Chuyển sang Đàm phán' }));
-    expect(await screen.findByText('Đã chuyển CH-2009 sang Đàm phán')).toBeInTheDocument();
+    expect((await screen.findAllByText('Đã chuyển CH-2009 sang Đàm phán')).length).toBeGreaterThanOrEqual(1);
     expect(window.localStorage.getItem('qsystem:crm:opportunities:v1')).toContain('CH-2009');
 
     // Filter by stage tab
@@ -350,7 +358,7 @@ describe('QCRM separated workspace suite', () => {
 
     expect(await screen.findByRole('heading', { name: 'Liên hệ' })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /Thêm khách hàng/ })).toBeNull();
-    expect(container.querySelectorAll('.qx-btn--primary')).toHaveLength(1);
+    expect(container.querySelector('[class*="qx-"], [class*="qs-"], [class*="crm-"]')).toBeNull();
     expect(container.querySelectorAll('select')).toHaveLength(0);
 
     const table = screen.getByRole('table', { name: 'Danh sách đầu mối liên hệ' });
@@ -379,7 +387,7 @@ describe('QCRM separated workspace suite', () => {
     await user.type(within(dialog).getByLabelText(/Vai trò \/ Chức vụ/), 'Giám đốc vận hành');
     await selectCustomOption(
       user,
-      within(dialog).getByRole('combobox', { name: 'Khách hàng' }),
+      within(dialog).getByRole('combobox', { name: /Khách hàng/ }),
       /QTS Group/,
     );
     await selectCustomOption(
@@ -406,7 +414,7 @@ describe('QCRM separated workspace suite', () => {
     );
     await user.click(screen.getByRole('button', { name: 'Ghi nhận tương tác' }));
 
-    expect(await screen.findByText('Đã ghi nhận tương tác với Võ Gia Huy')).toBeInTheDocument();
+    expect((await screen.findAllByText('Đã ghi nhận tương tác với Võ Gia Huy')).length).toBeGreaterThanOrEqual(1);
     const row = within(table).getByText('Võ Gia Huy').closest('tr')!;
     expect(within(row).getByText('Hôm nay')).toBeInTheDocument();
     expect(document.body.textContent ?? '').not.toMatch(FORBIDDEN_TERMS);
@@ -420,7 +428,8 @@ describe('QCRM separated workspace suite', () => {
     expect(screen.queryByRole('button', { name: /Thêm khách hàng/ })).toBeNull();
     expect(screen.queryByRole('table', { name: 'Danh sách khách hàng' })).toBeNull();
     expect(container.querySelectorAll('select')).toHaveLength(0);
-    expect(container.querySelectorAll('.qx-btn--primary')).toHaveLength(1);
+    expect(container.querySelector('[class*="qx-"], [class*="qs-"], [class*="crm-"]')).toBeNull();
+    expect(screen.getByRole('button', { name: 'Xuất báo cáo CSV' })).toBeInTheDocument();
 
     const kpiRegion = screen.getByLabelText('Chỉ số báo cáo theo kỳ');
     expect(within(kpiRegion).getByText('Giá trị pipeline đang mở')).toBeInTheDocument();
@@ -478,7 +487,91 @@ describe('QCRM separated workspace suite', () => {
 
     // Export CSV action
     await user.click(screen.getByRole('button', { name: 'Xuất báo cáo CSV' }));
-    expect(await screen.findByText('Đã xuất báo cáo CSV (Năm nay)')).toBeInTheDocument();
+    expect((await screen.findAllByText('Đã xuất báo cáo CSV (Năm nay)')).length).toBeGreaterThanOrEqual(1);
     expect(document.body.textContent ?? '').not.toMatch(FORBIDDEN_TERMS);
+  });
+});
+
+describe('QCRM Astryx UI migration verification', () => {
+  it('supports MoreMenu keyboard navigation, ConfirmDialog delete, and validation focus in Khách hàng', async () => {
+    const user = userEvent.setup();
+    const { container } = renderCrm();
+
+    expect(await screen.findByRole('heading', { name: 'Khách hàng' })).toBeInTheDocument();
+    expect(container.querySelector('[class*="qx-"], [class*="qs-"], [class*="crm-"]')).toBeNull();
+    expect(container.querySelectorAll('select')).toHaveLength(0);
+    expect(container.querySelectorAll('tr[aria-selected]')).toHaveLength(0);
+
+    // Tabpanel has valid aria-labelledby matching active Tab
+    const tabpanel = screen.getByRole('tabpanel');
+    const labelledBy = tabpanel.getAttribute('aria-labelledby');
+    expect(labelledBy).toBeTruthy();
+    expect(document.getElementById(labelledBy!)).toHaveAttribute('role', 'tab');
+
+    // Create customer modal focuses first invalid field on failed submit
+    await user.click(screen.getByRole('button', { name: 'Thêm khách hàng' }));
+    const createDialog = await screen.findByRole('dialog');
+    await user.click(within(createDialog).getByRole('button', { name: 'Lưu khách hàng' }));
+    expect(within(createDialog).getByLabelText(/Tên khách hàng/)).toHaveFocus();
+    expect(within(createDialog).getByText('Vui lòng nhập tên khách hàng.')).toBeInTheDocument();
+    await user.keyboard('{Escape}');
+    expect(screen.queryByRole('dialog')).toBeNull();
+
+    // MoreMenu keyboard navigation (ArrowDown -> Escape -> reopen & ArrowDown + Enter)
+    const trigger = screen.getByRole('button', { name: 'Thao tác với QTS Group' });
+    trigger.focus();
+    await user.keyboard('{ArrowDown}');
+    const openMenu = document.querySelector<HTMLElement>('[data-astryx-layer-root][data-popover-open="true"]');
+    expect(openMenu).not.toBeNull();
+    await user.keyboard('{Escape}');
+    expect(trigger).toHaveFocus();
+
+    await user.keyboard('{ArrowDown}');
+    const reopenedMenu = document.querySelector<HTMLElement>('[data-astryx-layer-root][data-popover-open="true"]');
+    expect(reopenedMenu).not.toBeNull();
+    await user.click(within(reopenedMenu!).getByRole('menuitem', { name: 'Xóa khách hàng' }));
+
+    const confirmDialog = await screen.findByRole('alertdialog');
+    expect(within(confirmDialog).getByText(/QTS Group/)).toBeInTheDocument();
+    await user.click(within(confirmDialog).getByRole('button', { name: 'Xóa khách hàng' }));
+    expect((await screen.findAllByText('Đã xóa khách hàng QTS Group')).length).toBeGreaterThanOrEqual(1);
+    expect(within(screen.getByRole('table', { name: 'Danh sách khách hàng' })).queryByText('QTS Group')).toBeNull();
+  });
+
+  it('switches DetailDrawer between desktop split-pane (region >= 1280px) and mobile modal Drawer (dialog < 1280px)', async () => {
+    const user = userEvent.setup();
+
+    // Desktop >= 1280px -> inline role="region"
+    Object.defineProperty(window, 'innerWidth', { configurable: true, value: 1440 });
+    const { unmount } = renderCrm('co-hoi');
+    const desktopTable = await screen.findByRole('table', { name: 'Danh sách cơ hội bán hàng' });
+    await user.click(within(desktopTable).getByRole('button', { name: /Triển khai hệ thống quản trị QTS/ }));
+    expect(await screen.findByRole('region', { name: 'Triển khai hệ thống quản trị QTS' })).toBeInTheDocument();
+    expect(screen.queryByRole('dialog')).toBeNull();
+    unmount();
+
+    // Narrow viewport < 1280px -> modal Drawer (role="dialog")
+    Object.defineProperty(window, 'innerWidth', { configurable: true, value: 900 });
+    renderCrm('co-hoi');
+    const mobileTable = await screen.findByRole('table', { name: 'Danh sách cơ hội bán hàng' });
+    await user.click(within(mobileTable).getByRole('button', { name: /Triển khai hệ thống quản trị QTS/ }));
+    const mobileDrawer = await screen.findByRole('dialog');
+    expect(within(mobileDrawer).getByText('CH-2001')).toBeInTheDocument();
+    await user.keyboard('{Escape}');
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  });
+
+  it('filters Cơ hội bán hàng by stage tabs without legacy classes or aria-selected on tr', async () => {
+    const user = userEvent.setup();
+    const { container } = renderCrm('co-hoi');
+
+    const table = await screen.findByRole('table', { name: 'Danh sách cơ hội bán hàng' });
+    expect(container.querySelector('[class*="qx-"], [class*="qs-"], [class*="crm-"]')).toBeNull();
+    expect(container.querySelectorAll('select')).toHaveLength(0);
+    expect(container.querySelectorAll('tr[aria-selected]')).toHaveLength(0);
+
+    await user.click(screen.getByRole('tab', { name: /^Chốt thành công/ }));
+    expect(within(table).getByText('CH-2003')).toBeInTheDocument();
+    expect(within(table).queryByText('CH-2001')).toBeNull();
   });
 });

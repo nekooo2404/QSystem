@@ -1,23 +1,63 @@
 'use client';
 
 import * as React from 'react';
-import Link from 'next/link';
+import NextLink from 'next/link';
 import { ArrowRight } from 'lucide-react';
+import { Badge, type BadgeVariant } from '@astryxdesign/core/Badge';
+import { Button } from '@astryxdesign/core/Button';
+import { Card } from '@astryxdesign/core/Card';
+import { Heading } from '@astryxdesign/core/Heading';
+import { HStack } from '@astryxdesign/core/HStack';
+import { Link } from '@astryxdesign/core/Link';
+import { ProgressBar } from '@astryxdesign/core/ProgressBar';
+import { StatusDot } from '@astryxdesign/core/StatusDot';
+import { Text } from '@astryxdesign/core/Text';
+import { VStack } from '@astryxdesign/core/VStack';
+import * as stylex from '@stylexjs/stylex';
+import { EmptyState, KpiGrid, PageHeader } from '../ui';
 import {
-  CONTACT_ROLE_BADGE,
   formatCrmDate,
   formatCrmRelativeDate,
   formatViCount,
   formatVnd,
   formatVndCompact,
   OPEN_OPPORTUNITY_STAGES,
-  OPPORTUNITY_STAGE_BADGE,
-  OPPORTUNITY_STAGE_BAR_TONE,
   OPPORTUNITY_STAGES,
+  type ContactRoleType,
   type ContactRow,
   type CustomerRow,
   type OpportunityRow,
+  type OpportunityStage,
 } from './crm.storage';
+import { qcrmStyles } from './qcrm.styles';
+
+const OPPORTUNITY_STAGE_BADGE_VARIANT: Record<OpportunityStage, BadgeVariant> = {
+  'Tiếp cận': 'neutral',
+  'Khảo sát': 'info',
+  'Báo giá': 'warning',
+  'Đàm phán': 'info',
+  'Chốt thành công': 'success',
+  'Thất bại': 'error',
+};
+
+const OPPORTUNITY_STAGE_PROGRESS_VARIANT: Record<
+  OpportunityStage,
+  'accent' | 'success' | 'warning' | 'error' | 'neutral'
+> = {
+  'Tiếp cận': 'accent',
+  'Khảo sát': 'accent',
+  'Báo giá': 'warning',
+  'Đàm phán': 'accent',
+  'Chốt thành công': 'success',
+  'Thất bại': 'error',
+};
+
+const CONTACT_ROLE_BADGE_VARIANT: Record<ContactRoleType, BadgeVariant> = {
+  'Đầu mối chính': 'success',
+  'Đầu mối kỹ thuật': 'info',
+  'Đầu mối thanh toán': 'warning',
+  'Liên hệ phụ': 'neutral',
+};
 
 export interface CrmOverviewViewProps {
   customers: CustomerRow[];
@@ -71,265 +111,337 @@ export function CrmOverviewView({
   );
 
   return (
-    <section className="qx-page crm-page" aria-label="Tổng quan QCRM">
-      <header className="qx-page-head">
-        <div>
-          <h1>Tổng quan QCRM</h1>
-          <p>Toàn cảnh khách hàng, giá trị pipeline đang mở, cơ hội sắp chốt và tương tác đầu mối</p>
-        </div>
-        <div className="qx-actions">
-          <Link href="/crm" className="qx-btn">
-            Khách hàng
-          </Link>
-          <Link href="/crm?muc=lien-he" className="qx-btn">
-            Liên hệ
-          </Link>
-          <Link href="/crm?muc=bao-cao" className="qx-btn">
-            Báo cáo
-          </Link>
-          <Link href="/crm?muc=co-hoi" className="qx-btn qx-btn--primary">
-            Cơ hội bán hàng
-          </Link>
-        </div>
-      </header>
+    <section aria-label="Tổng quan QCRM" {...stylex.props(qcrmStyles.page)}>
+      <PageHeader
+        title="Tổng quan QCRM"
+        subtitle="Toàn cảnh khách hàng, giá trị pipeline đang mở, cơ hội sắp chốt và tương tác đầu mối"
+        actions={
+          <>
+            <Button as={NextLink} href="/crm" variant="secondary" label="Khách hàng" />
+            <Button as={NextLink} href="/crm?muc=lien-he" variant="secondary" label="Liên hệ" />
+            <Button as={NextLink} href="/crm?muc=bao-cao" variant="secondary" label="Báo cáo" />
+            <Button
+              as={NextLink}
+              href="/crm?muc=co-hoi"
+              variant="primary"
+              label="Cơ hội bán hàng"
+            />
+          </>
+        }
+      />
 
-      <div className="qx-stats" aria-label="Chỉ số tổng quan QCRM">
-        <article className="qx-stat">
-          <div className="qx-stat__label">Tổng khách hàng</div>
-          <div className="qx-stat__value">{formatViCount(customers.length)}</div>
-          <div className="qx-stat__note">
-            {formatViCount(enterpriseCount)} doanh nghiệp ·{' '}
-            {formatViCount(customers.length - enterpriseCount)} cá nhân
-          </div>
-        </article>
+      <KpiGrid
+        ariaLabel="Chỉ số tổng quan QCRM"
+        items={[
+          {
+            id: 'total-customers',
+            label: 'Tổng khách hàng',
+            value: formatViCount(customers.length),
+            note: (
+              <Text type="supporting" color="secondary" hasTabularNumbers>
+                {`${formatViCount(enterpriseCount)} doanh nghiệp · ${formatViCount(customers.length - enterpriseCount)} cá nhân`}
+              </Text>
+            ),
+          },
+          {
+            id: 'open-pipeline',
+            label: 'Giá trị pipeline đang mở',
+            value: formatVndCompact(openPipelineVnd),
+            note: (
+              <Text type="supporting" color="secondary" hasTabularNumbers>
+                {`${formatViCount(openDeals.length)} cơ hội đang mở · ${formatVnd(openPipelineVnd)}`}
+              </Text>
+            ),
+            tone: 'info',
+          },
+          {
+            id: 'won-deals',
+            label: 'Cơ hội chốt thành công',
+            value: formatViCount(wonDeals.length),
+            note: (
+              <Text type="supporting" color="secondary" hasTabularNumbers>
+                {`Doanh thu: ${formatVndCompact(wonRevenueVnd)}`}
+              </Text>
+            ),
+            tone: 'success',
+          },
+          {
+            id: 'active-contacts',
+            label: 'Đầu mối liên hệ hoạt động',
+            value: formatViCount(contacts.length),
+            note: (
+              <Text type="supporting" color="secondary" hasTabularNumbers>
+                {`Gồm ${formatViCount(primaryContactCount)} đầu mối chính`}
+              </Text>
+            ),
+          },
+        ]}
+      />
 
-        <article className="qx-stat">
-          <div className="qx-stat__label">Giá trị pipeline đang mở</div>
-          <div className="qx-stat__value crm-stat-value--compact">
-            {formatVndCompact(openPipelineVnd)}
-          </div>
-          <div className="qx-stat__note crm-num">
-            {formatViCount(openDeals.length)} cơ hội đang mở · {formatVnd(openPipelineVnd)}
-          </div>
-        </article>
-
-        <article className="qx-stat">
-          <div className="qx-stat__label">Cơ hội chốt thành công</div>
-          <div className="qx-stat__value">{formatViCount(wonDeals.length)}</div>
-          <div className="qx-stat__note crm-num">Doanh thu: {formatVndCompact(wonRevenueVnd)}</div>
-        </article>
-
-        <article className="qx-stat">
-          <div className="qx-stat__label">Đầu mối liên hệ hoạt động</div>
-          <div className="qx-stat__value">{formatViCount(contacts.length)}</div>
-          <div className="qx-stat__note">
-            Gồm {formatViCount(primaryContactCount)} đầu mối chính
-          </div>
-        </article>
-      </div>
-
-      <div className="crm-overview-hero-grid">
-        <article className="qx-card crm-overview-card crm-pipeline-moment">
-          <div className="crm-overview-card__head">
-            <div>
-              <h2>Phân bổ cơ hội theo giai đoạn</h2>
-              <p>Cấu trúc giá trị dự kiến và tỷ trọng qua từng bước bán hàng</p>
+      <div {...stylex.props(qcrmStyles.overviewHeroGrid)}>
+        <Card padding={5} xstyle={qcrmStyles.sectionCard}>
+          <VStack gap={4}>
+            <div {...stylex.props(qcrmStyles.overviewCardHead)}>
+              <VStack gap={1}>
+                <Heading level={2}>Phân bổ cơ hội theo giai đoạn</Heading>
+                <Text as="p" type="supporting" color="secondary">
+                  Cấu trúc giá trị dự kiến và tỷ trọng qua từng bước bán hàng
+                </Text>
+              </VStack>
+              <Link as={NextLink} href="/crm?muc=bao-cao" size="sm" weight="medium">
+                <HStack gap={1} vAlign="center">
+                  <span>Xem báo cáo chi tiết</span>
+                  <ArrowRight size={15} strokeWidth={1.5} aria-hidden="true" />
+                </HStack>
+              </Link>
             </div>
-            <Link href="/crm?muc=bao-cao" className="crm-overview-link">
-              Xem báo cáo chi tiết
-              <ArrowRight size={16} strokeWidth={1.5} aria-hidden="true" />
-            </Link>
-          </div>
 
-          <div className="crm-pipeline-summary">
-            <div className="crm-pipeline-stacked" aria-hidden="true">
+            <div {...stylex.props(qcrmStyles.stackedBar)} aria-hidden="true">
               <div
-                className="crm-pipeline-stacked__seg crm-funnel__fill--brand"
+                {...stylex.props(qcrmStyles.stackedSeg, qcrmStyles.stackedSegBrand)}
                 style={{ width: `${openSharePct}%` }}
               />
               <div
-                className="crm-pipeline-stacked__seg crm-funnel__fill--won"
+                {...stylex.props(qcrmStyles.stackedSeg, qcrmStyles.stackedSegWon)}
                 style={{ width: `${wonSharePct}%` }}
               />
               <div
-                className="crm-pipeline-stacked__seg crm-funnel__fill--lost"
+                {...stylex.props(qcrmStyles.stackedSeg, qcrmStyles.stackedSegLost)}
                 style={{ width: `${lostSharePct}%` }}
               />
             </div>
-            <div className="crm-pipeline-legend">
-              <span className="crm-pipeline-legend__item">
-                <span className="crm-legend-dot crm-funnel__fill--brand" aria-hidden="true" />
-                <span className="crm-pipeline-legend__copy">
-                  <span className="crm-pipeline-legend__label">Đang mở</span>
-                  <strong>{formatVndCompact(openPipelineVnd)}</strong>
-                  <small>{openSharePct}% giá trị pipeline</small>
-                </span>
-              </span>
-              <span className="crm-pipeline-legend__item">
-                <span className="crm-legend-dot crm-funnel__fill--won" aria-hidden="true" />
-                <span className="crm-pipeline-legend__copy">
-                  <span className="crm-pipeline-legend__label">Chốt thành công</span>
-                  <strong>{formatVndCompact(wonRevenueVnd)}</strong>
-                  <small>{wonSharePct}% giá trị pipeline</small>
-                </span>
-              </span>
-              <span className="crm-pipeline-legend__item">
-                <span className="crm-legend-dot crm-funnel__fill--lost" aria-hidden="true" />
-                <span className="crm-pipeline-legend__copy">
-                  <span className="crm-pipeline-legend__label">Thất bại</span>
-                  <strong>{formatVndCompact(lostValueVnd)}</strong>
-                  <small>{lostSharePct}% giá trị pipeline</small>
-                </span>
-              </span>
+
+            <div {...stylex.props(qcrmStyles.pipelineLegendGrid)}>
+              <div {...stylex.props(qcrmStyles.pipelineLegendItem)}>
+                <StatusDot variant="accent" label="Đang mở" />
+                <VStack gap={0.5}>
+                  <Text type="supporting" color="secondary">
+                    Đang mở
+                  </Text>
+                  <Text size="base" weight="semibold" hasTabularNumbers>
+                    {formatVndCompact(openPipelineVnd)}
+                  </Text>
+                  <Text type="supporting" color="secondary" hasTabularNumbers>
+                    {`${openSharePct}% giá trị pipeline`}
+                  </Text>
+                </VStack>
+              </div>
+              <div {...stylex.props(qcrmStyles.pipelineLegendItem)}>
+                <StatusDot variant="success" label="Chốt thành công" />
+                <VStack gap={0.5}>
+                  <Text type="supporting" color="secondary">
+                    Chốt thành công
+                  </Text>
+                  <Text size="base" weight="semibold" hasTabularNumbers>
+                    {formatVndCompact(wonRevenueVnd)}
+                  </Text>
+                  <Text type="supporting" color="secondary" hasTabularNumbers>
+                    {`${wonSharePct}% giá trị pipeline`}
+                  </Text>
+                </VStack>
+              </div>
+              <div {...stylex.props(qcrmStyles.pipelineLegendItem)}>
+                <StatusDot variant="error" label="Thất bại" />
+                <VStack gap={0.5}>
+                  <Text type="supporting" color="secondary">
+                    Thất bại
+                  </Text>
+                  <Text size="base" weight="semibold" hasTabularNumbers>
+                    {formatVndCompact(lostValueVnd)}
+                  </Text>
+                  <Text type="supporting" color="secondary" hasTabularNumbers>
+                    {`${lostSharePct}% giá trị pipeline`}
+                  </Text>
+                </VStack>
+              </div>
             </div>
-          </div>
 
-          <ul className="crm-stage-bars">
-            {OPPORTUNITY_STAGES.map((stage) => {
-              const matched = opportunities.filter((o) => o.stage === stage);
-              const sumVnd = matched.reduce((acc, o) => acc + o.amountVnd, 0);
-              const widthPct =
-                sumVnd === 0 ? 0 : Math.max(8, Math.round((sumVnd / maxStageValue) * 100));
-              return (
-                <li key={stage} className="crm-stage-bar-item">
-                  <div className="crm-funnel__meta">
-                    <span className="crm-funnel__label">{stage}</span>
-                    <span className="crm-funnel__count crm-num">
-                      {formatViCount(matched.length)} cơ hội · {formatVndCompact(sumVnd)}
-                    </span>
-                  </div>
-                  <div className="crm-funnel__track" aria-hidden="true">
-                    <div
-                      className={`crm-funnel__fill crm-funnel__fill--${OPPORTUNITY_STAGE_BAR_TONE[stage]}`}
-                      style={{ width: `${widthPct}%` }}
-                    />
-                  </div>
-                </li>
-              );
-            })}
-          </ul>
-        </article>
+            <ul {...stylex.props(qcrmStyles.stageBarsGrid)}>
+              {OPPORTUNITY_STAGES.map((stage) => {
+                const matched = opportunities.filter((o) => o.stage === stage);
+                const sumVnd = matched.reduce((acc, o) => acc + o.amountVnd, 0);
+                const pct = sumVnd === 0 ? 0 : Math.max(8, Math.round((sumVnd / maxStageValue) * 100));
+                return (
+                  <li key={stage}>
+                    <VStack gap={1.5}>
+                      <HStack gap={2} hAlign="between" vAlign="center">
+                        <Text size="sm" color="secondary">
+                          {stage}
+                        </Text>
+                        <Text size="sm" weight="semibold" hasTabularNumbers>
+                          {`${formatViCount(matched.length)} cơ hội · ${formatVndCompact(sumVnd)}`}
+                        </Text>
+                      </HStack>
+                      <ProgressBar
+                        label={stage}
+                        isLabelHidden
+                        value={pct}
+                        max={100}
+                        variant={OPPORTUNITY_STAGE_PROGRESS_VARIANT[stage]}
+                      />
+                    </VStack>
+                  </li>
+                );
+              })}
+            </ul>
+          </VStack>
+        </Card>
 
-        <nav className="qx-card crm-quick-nav" aria-label="Truy cập nhanh phân hệ QCRM">
-          <div className="crm-quick-nav__head">
-            <h2>Phân mục nghiệp vụ</h2>
-            <p>Đi tới danh sách chi tiết từng mảng</p>
-          </div>
+        <nav aria-label="Truy cập nhanh phân hệ QCRM">
+          <Card padding={5} xstyle={qcrmStyles.sectionCard}>
+            <VStack gap={4}>
+              <VStack gap={1}>
+                <Heading level={2}>Phân mục nghiệp vụ</Heading>
+                <Text as="p" type="supporting" color="secondary">
+                  Đi tới danh sách chi tiết từng mảng
+                </Text>
+              </VStack>
 
-          <div className="crm-quick-nav__list">
-            <Link href="/crm" className="crm-quick-card">
-              <div className="crm-quick-card__main">
-                <span className="crm-quick-card__title">Khách hàng</span>
-                <p className="crm-quick-card__meta crm-num">{formatViCount(customers.length)} hồ sơ</p>
+              <div {...stylex.props(qcrmStyles.quickNavGrid)}>
+                <NextLink href="/crm" {...stylex.props(qcrmStyles.quickNavCard)}>
+                  <VStack gap={0.5}>
+                    <Text size="sm" weight="semibold">
+                      Khách hàng
+                    </Text>
+                    <Text type="supporting" color="secondary" hasTabularNumbers>
+                      {`${formatViCount(customers.length)} hồ sơ`}
+                    </Text>
+                  </VStack>
+                  <ArrowRight size={16} strokeWidth={1.5} aria-hidden="true" />
+                </NextLink>
+
+                <NextLink href="/crm?muc=co-hoi" {...stylex.props(qcrmStyles.quickNavCard)}>
+                  <VStack gap={0.5}>
+                    <Text size="sm" weight="semibold">
+                      Cơ hội bán hàng
+                    </Text>
+                    <Text type="supporting" color="secondary" hasTabularNumbers>
+                      {`${formatViCount(openDeals.length)} cơ hội đang mở`}
+                    </Text>
+                  </VStack>
+                  <ArrowRight size={16} strokeWidth={1.5} aria-hidden="true" />
+                </NextLink>
+
+                <NextLink href="/crm?muc=lien-he" {...stylex.props(qcrmStyles.quickNavCard)}>
+                  <VStack gap={0.5}>
+                    <Text size="sm" weight="semibold">
+                      Liên hệ
+                    </Text>
+                    <Text type="supporting" color="secondary" hasTabularNumbers>
+                      {`${formatViCount(contacts.length)} đầu mối`}
+                    </Text>
+                  </VStack>
+                  <ArrowRight size={16} strokeWidth={1.5} aria-hidden="true" />
+                </NextLink>
+
+                <NextLink href="/crm?muc=bao-cao" {...stylex.props(qcrmStyles.quickNavCard)}>
+                  <VStack gap={0.5}>
+                    <Text size="sm" weight="semibold">
+                      Báo cáo
+                    </Text>
+                    <Text type="supporting" color="secondary">
+                      Hiệu suất & xuất CSV
+                    </Text>
+                  </VStack>
+                  <ArrowRight size={16} strokeWidth={1.5} aria-hidden="true" />
+                </NextLink>
               </div>
-              <ArrowRight size={16} strokeWidth={1.5} aria-hidden="true" />
-            </Link>
-
-            <Link href="/crm?muc=co-hoi" className="crm-quick-card">
-              <div className="crm-quick-card__main">
-                <span className="crm-quick-card__title">Cơ hội bán hàng</span>
-                <p className="crm-quick-card__meta crm-num">
-                  {formatViCount(openDeals.length)} cơ hội đang mở
-                </p>
-              </div>
-              <ArrowRight size={16} strokeWidth={1.5} aria-hidden="true" />
-            </Link>
-
-            <Link href="/crm?muc=lien-he" className="crm-quick-card">
-              <div className="crm-quick-card__main">
-                <span className="crm-quick-card__title">Liên hệ</span>
-                <p className="crm-quick-card__meta crm-num">{formatViCount(contacts.length)} đầu mối</p>
-              </div>
-              <ArrowRight size={16} strokeWidth={1.5} aria-hidden="true" />
-            </Link>
-
-            <Link href="/crm?muc=bao-cao" className="crm-quick-card">
-              <div className="crm-quick-card__main">
-                <span className="crm-quick-card__title">Báo cáo</span>
-                <p className="crm-quick-card__meta">Hiệu suất & xuất CSV</p>
-              </div>
-              <ArrowRight size={16} strokeWidth={1.5} aria-hidden="true" />
-            </Link>
-          </div>
+            </VStack>
+          </Card>
         </nav>
       </div>
 
-      <div className="crm-overview-grid">
-        <article className="qx-card crm-overview-card">
-          <div className="crm-overview-card__head">
-            <div>
-              <h2>Cơ hội sắp đến hạn chốt</h2>
-              <p>Các cơ hội đang mở có ngày dự kiến chốt gần nhất</p>
+      <div {...stylex.props(qcrmStyles.overviewTwoCol)}>
+        <Card padding={5} xstyle={qcrmStyles.sectionCard}>
+          <VStack gap={4}>
+            <div {...stylex.props(qcrmStyles.overviewCardHead)}>
+              <VStack gap={1}>
+                <Heading level={2}>Cơ hội sắp đến hạn chốt</Heading>
+                <Text as="p" type="supporting" color="secondary">
+                  Các cơ hội đang mở có ngày dự kiến chốt gần nhất
+                </Text>
+              </VStack>
+              <Link as={NextLink} href="/crm?muc=co-hoi" size="sm" weight="medium">
+                <HStack gap={1} vAlign="center">
+                  <span>Xem tất cả</span>
+                  <ArrowRight size={15} strokeWidth={1.5} aria-hidden="true" />
+                </HStack>
+              </Link>
             </div>
-            <Link href="/crm?muc=co-hoi" className="crm-overview-link">
-              Xem tất cả
-              <ArrowRight size={16} strokeWidth={1.5} aria-hidden="true" />
-            </Link>
-          </div>
 
-          {upcomingOpportunities.length === 0 ? (
-            <div className="crm-empty">Chưa có cơ hội đang mở sắp đến hạn chốt</div>
-          ) : (
-            <ul className="crm-overview-list">
-              {upcomingOpportunities.map((opp) => (
-                <li key={opp.id} className="crm-overview-row">
-                  <div className="crm-overview-row__main">
-                    <span className="crm-overview-row__title">
-                      <span className="crm-num crm-code">{opp.code}</span> · {opp.name}
-                    </span>
-                    <span className="crm-overview-row__sub crm-num">
-                      {opp.customerName} · Chốt dự kiến: {formatCrmRelativeDate(opp.expectedCloseIso)} (
-                      {formatCrmDate(opp.expectedCloseIso)})
-                    </span>
-                  </div>
-                  <div className="crm-overview-row__right">
-                    <span className="crm-num qx-table__strong">{formatVndCompact(opp.amountVnd)}</span>
-                    <span className={`qx-badge ${OPPORTUNITY_STAGE_BADGE[opp.stage]}`}>
-                      {opp.stage}
-                    </span>
-                  </div>
-                </li>
-              ))}
-            </ul>
-          )}
-        </article>
+            {upcomingOpportunities.length === 0 ? (
+              <EmptyState title="Chưa có cơ hội đang mở sắp đến hạn chốt" />
+            ) : (
+              <ul {...stylex.props(qcrmStyles.overviewList)}>
+                {upcomingOpportunities.map((opp) => (
+                  <li key={opp.id} {...stylex.props(qcrmStyles.overviewListItem)}>
+                    <VStack gap={0.5} xstyle={qcrmStyles.overviewListMain}>
+                      <Text size="sm" weight="semibold" maxLines={1} hasTabularNumbers>
+                        {`${opp.code} · ${opp.name}`}
+                      </Text>
+                      <Text type="supporting" color="secondary" hasTabularNumbers>
+                        {`${opp.customerName} · Chốt dự kiến: ${formatCrmRelativeDate(opp.expectedCloseIso)} (${formatCrmDate(opp.expectedCloseIso)})`}
+                      </Text>
+                    </VStack>
+                    <div {...stylex.props(qcrmStyles.overviewListRight)}>
+                      <Text size="sm" weight="semibold" hasTabularNumbers>
+                        {formatVndCompact(opp.amountVnd)}
+                      </Text>
+                      <Badge
+                        variant={OPPORTUNITY_STAGE_BADGE_VARIANT[opp.stage]}
+                        label={opp.stage}
+                      />
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </VStack>
+        </Card>
 
-        <article className="qx-card crm-overview-card">
-          <div className="crm-overview-card__head">
-            <div>
-              <h2>Tương tác đầu mối gần đây</h2>
-              <p>Hoạt động trao đổi mới nhất theo đầu mối khách hàng</p>
+        <Card padding={5} xstyle={qcrmStyles.sectionCard}>
+          <VStack gap={4}>
+            <div {...stylex.props(qcrmStyles.overviewCardHead)}>
+              <VStack gap={1}>
+                <Heading level={2}>Tương tác đầu mối gần đây</Heading>
+                <Text as="p" type="supporting" color="secondary">
+                  Hoạt động trao đổi mới nhất theo đầu mối khách hàng
+                </Text>
+              </VStack>
+              <Link as={NextLink} href="/crm?muc=lien-he" size="sm" weight="medium">
+                <HStack gap={1} vAlign="center">
+                  <span>Xem liên hệ</span>
+                  <ArrowRight size={15} strokeWidth={1.5} aria-hidden="true" />
+                </HStack>
+              </Link>
             </div>
-            <Link href="/crm?muc=lien-he" className="crm-overview-link">
-              Xem liên hệ
-              <ArrowRight size={16} strokeWidth={1.5} aria-hidden="true" />
-            </Link>
-          </div>
 
-          {recentContacts.length === 0 ? (
-            <div className="crm-empty">Chưa có tương tác đầu mối nào được ghi nhận</div>
-          ) : (
-            <ul className="crm-overview-list">
-              {recentContacts.map((ct) => (
-                <li key={ct.id} className="crm-overview-row">
-                  <div className="crm-overview-row__main">
-                    <span className="crm-overview-row__title">
-                      {ct.fullName} · {ct.jobTitle}
-                    </span>
-                    <span className="crm-overview-row__sub crm-num">
-                      {ct.customerName} · {ct.channel} · {formatCrmRelativeDate(ct.lastInteractionIso)}
-                    </span>
-                  </div>
-                  <div className="crm-overview-row__right">
-                    <span className={`qx-badge ${CONTACT_ROLE_BADGE[ct.contactRole]}`}>
-                      {ct.contactRole}
-                    </span>
-                  </div>
-                </li>
-              ))}
-            </ul>
-          )}
-        </article>
+            {recentContacts.length === 0 ? (
+              <EmptyState title="Chưa có tương tác đầu mối nào được ghi nhận" />
+            ) : (
+              <ul {...stylex.props(qcrmStyles.overviewList)}>
+                {recentContacts.map((ct) => (
+                  <li key={ct.id} {...stylex.props(qcrmStyles.overviewListItem)}>
+                    <VStack gap={0.5} xstyle={qcrmStyles.overviewListMain}>
+                      <Text size="sm" weight="semibold" maxLines={1}>
+                        {`${ct.fullName} · ${ct.jobTitle}`}
+                      </Text>
+                      <Text type="supporting" color="secondary" hasTabularNumbers>
+                        {`${ct.customerName} · ${ct.channel} · ${formatCrmRelativeDate(ct.lastInteractionIso)}`}
+                      </Text>
+                    </VStack>
+                    <div {...stylex.props(qcrmStyles.overviewListRight)}>
+                      <Badge
+                        variant={CONTACT_ROLE_BADGE_VARIANT[ct.contactRole]}
+                        label={ct.contactRole}
+                      />
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </VStack>
+        </Card>
       </div>
     </section>
   );

@@ -1,25 +1,36 @@
 'use client';
 
 import * as React from 'react';
-import { createPortal } from 'react-dom';
+import { MessageSquare, Plus, Search } from 'lucide-react';
+import { Avatar } from '@astryxdesign/core/Avatar';
+import { Badge, type BadgeVariant } from '@astryxdesign/core/Badge';
+import { Button } from '@astryxdesign/core/Button';
+import { Card } from '@astryxdesign/core/Card';
+import { Dialog, DialogHeader } from '@astryxdesign/core/Dialog';
+import type { DropdownMenuOption } from '@astryxdesign/core/DropdownMenu';
+import { Heading } from '@astryxdesign/core/Heading';
+import { HStack } from '@astryxdesign/core/HStack';
+import { Layout, LayoutContent, LayoutFooter } from '@astryxdesign/core/Layout';
+import { MetadataList, MetadataListItem } from '@astryxdesign/core/MetadataList';
+import { Selector, type SelectorProps } from '@astryxdesign/core/Selector';
+import { Tab, TabList } from '@astryxdesign/core/TabList';
 import {
-  MessageSquare,
-  Plus,
-  Search,
-  X,
-} from 'lucide-react';
-import {
-  ResponsiveDetailDrawer,
-  Select,
-  toast,
-  useFloatingLayer,
-  type SelectOption,
-} from '@qsystem/ui';
+  Table,
+  TableBody,
+  TableCell,
+  TableHeader,
+  TableHeaderCell,
+  TableRow,
+} from '@astryxdesign/core/Table';
+import { Text } from '@astryxdesign/core/Text';
+import { TextArea } from '@astryxdesign/core/TextArea';
+import { TextInput } from '@astryxdesign/core/TextInput';
+import * as stylex from '@stylexjs/stylex';
 import { getLocalDateIso } from '../../lib/date';
+import { ConfirmDialog, DetailDrawer, EmptyState, KpiGrid, PageHeader, toast } from '../ui';
 import { CrmRowMenu } from './CrmRowMenu';
 import {
   CONTACT_CHANNELS,
-  CONTACT_ROLE_BADGE,
   CONTACT_ROLES,
   formatCrmDate,
   formatCrmRelativeDate,
@@ -33,20 +44,29 @@ import {
   type ContactRow,
   type CustomerRow,
 } from './crm.storage';
+import { qcrmStyles } from './qcrm.styles';
 
+type SelectorOptionItem = SelectorProps['options'][number];
 type RoleTabFilter = 'all' | ContactRoleType;
 
-const ROLE_OPTIONS: readonly SelectOption<ContactRoleType>[] = CONTACT_ROLES.map((role) => ({
+const CONTACT_ROLE_BADGE_VARIANT: Record<ContactRoleType, BadgeVariant> = {
+  'Đầu mối chính': 'success',
+  'Đầu mối kỹ thuật': 'info',
+  'Đầu mối thanh toán': 'warning',
+  'Liên hệ phụ': 'neutral',
+};
+
+const ROLE_OPTIONS: SelectorOptionItem[] = CONTACT_ROLES.map((role) => ({
   value: role,
   label: role,
 }));
 
-const CHANNEL_OPTIONS: readonly SelectOption<ContactChannel>[] = CONTACT_CHANNELS.map((channel) => ({
+const CHANNEL_OPTIONS: SelectorOptionItem[] = CONTACT_CHANNELS.map((channel) => ({
   value: channel,
   label: channel,
 }));
 
-const CHANNEL_FILTER_OPTIONS: readonly SelectOption<'all' | ContactChannel>[] = [
+const CHANNEL_FILTER_OPTIONS: SelectorOptionItem[] = [
   { value: 'all', label: 'Tất cả kênh' },
   ...CHANNEL_OPTIONS,
 ];
@@ -64,14 +84,23 @@ function CreateContactModal({
   ownerNames: readonly string[];
   onCreated: (contact: ContactRow) => void;
 }) {
-  if (!open) return null;
   return (
-    <CreateContactDialog
+    <Dialog
+      isOpen={open}
       onOpenChange={onOpenChange}
-      customers={customers}
-      ownerNames={ownerNames}
-      onCreated={onCreated}
-    />
+      width={560}
+      padding={0}
+      purpose="form"
+    >
+      {open ? (
+        <CreateContactDialog
+          onOpenChange={onOpenChange}
+          customers={customers}
+          ownerNames={ownerNames}
+          onCreated={onCreated}
+        />
+      ) : null}
+    </Dialog>
   );
 }
 
@@ -103,18 +132,20 @@ function CreateContactDialog({
     email?: string;
   }>({});
 
-  const modalRef = React.useRef<HTMLDivElement>(null);
-  const titleId = React.useId();
-  const descId = React.useId();
-  const close = React.useCallback(() => onOpenChange(false), [onOpenChange]);
-  useFloatingLayer(true, close, true, { root: modalRef });
+  const fullNameRef = React.useRef<HTMLInputElement>(null);
+  const jobTitleRef = React.useRef<HTMLInputElement>(null);
+  const customerRef = React.useRef<HTMLButtonElement>(null);
+  const phoneRef = React.useRef<HTMLInputElement>(null);
+  const emailRef = React.useRef<HTMLInputElement>(null);
 
-  const customerOptions = React.useMemo<SelectOption<string>[]>(
+  const close = React.useCallback(() => onOpenChange(false), [onOpenChange]);
+
+  const customerOptions = React.useMemo<SelectorOptionItem[]>(
     () => customers.map((c) => ({ value: c.id, label: c.name, description: c.industry })),
     [customers],
   );
 
-  const ownerOptions = React.useMemo<SelectOption<string>[]>(
+  const ownerOptions = React.useMemo<SelectorOptionItem[]>(
     () => ownerNames.map((o) => ({ value: o, label: o })),
     [ownerNames],
   );
@@ -137,7 +168,14 @@ function CreateContactDialog({
       nextErrors.email = 'Vui lòng nhập email hợp lệ.';
     }
     setErrors(nextErrors);
-    if (Object.keys(nextErrors).length > 0) return;
+    if (Object.keys(nextErrors).length > 0) {
+      if (nextErrors.fullName) fullNameRef.current?.focus();
+      else if (nextErrors.jobTitle) jobTitleRef.current?.focus();
+      else if (nextErrors.customerId) customerRef.current?.focus();
+      else if (nextErrors.phone) phoneRef.current?.focus();
+      else if (nextErrors.email) emailRef.current?.focus();
+      return;
+    }
 
     const customer = customers.find((c) => c.id === customerId);
     const todayIso = getLocalDateIso();
@@ -171,178 +209,192 @@ function CreateContactDialog({
     onOpenChange(false);
   }
 
-  const dialog = (
-    <div
-      className="crm-overlay"
-      onMouseDown={(event) => {
-        if (event.target === event.currentTarget) close();
+  return (
+    <form
+      onSubmit={handleSubmit}
+      onKeyDown={(event) => {
+        if (event.key === 'Enter' && (event.nativeEvent.isComposing || event.keyCode === 229)) {
+          event.preventDefault();
+        }
       }}
+      noValidate
+      {...stylex.props(qcrmStyles.formColumn)}
     >
-      <div
-        ref={modalRef}
-        className="crm-modal"
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby={titleId}
-        aria-describedby={descId}
-        tabIndex={-1}
-      >
-        <div className="crm-modal__head">
-          <h2 id={titleId}>Thêm đầu mối liên hệ</h2>
-          <p id={descId}>Lưu thông tin đầu mối phụ trách phía khách hàng và kênh làm việc chính</p>
-          <button type="button" className="crm-modal__close" aria-label="Đóng hộp thoại" onClick={close}>
-            <X size={16} strokeWidth={1.5} aria-hidden="true" />
-          </button>
-        </div>
+      <Layout
+        height="auto"
+        header={
+          <DialogHeader
+            title="Thêm đầu mối liên hệ"
+            subtitle="Lưu thông tin đầu mối phụ trách phía khách hàng và kênh làm việc chính"
+            onOpenChange={(nextOpen) => {
+              if (!nextOpen) close();
+            }}
+            hasDivider
+          />
+        }
+        content={
+          <LayoutContent padding={5}>
+            <div {...stylex.props(qcrmStyles.modalGrid)}>
+              <div {...stylex.props(qcrmStyles.modalField)}>
+                <TextInput
+                  ref={fullNameRef}
+                  id="ct-fullname"
+                  label="Họ tên đầu mối"
+                  isRequired
+                  width="100%"
+                  value={fullName}
+                  onChange={(val) => {
+                    setFullName(val);
+                    if (errors.fullName) setErrors((prev) => ({ ...prev, fullName: undefined }));
+                  }}
+                  placeholder="Nguyễn Văn An"
+                  status={errors.fullName ? { type: 'error', message: errors.fullName } : undefined}
+                />
+              </div>
 
-        <form onSubmit={handleSubmit} noValidate>
-          <div className="crm-modal__body">
-            <div className="crm-field">
-              <label htmlFor="ct-fullname">Họ tên đầu mối *</label>
-              <input
-                id="ct-fullname"
-                className="crm-input"
-                value={fullName}
-                onChange={(e) => setFullName(e.target.value)}
-                placeholder="Nguyễn Văn An"
-              />
-              {errors.fullName ? (
-                <p className="crm-error" role="alert">
-                  {errors.fullName}
-                </p>
-              ) : null}
+              <div {...stylex.props(qcrmStyles.modalField)}>
+                <TextInput
+                  ref={jobTitleRef}
+                  id="ct-jobtitle"
+                  label="Vai trò / Chức vụ"
+                  isRequired
+                  width="100%"
+                  value={jobTitle}
+                  onChange={(val) => {
+                    setJobTitle(val);
+                    if (errors.jobTitle) setErrors((prev) => ({ ...prev, jobTitle: undefined }));
+                  }}
+                  placeholder="Giám đốc vận hành"
+                  status={errors.jobTitle ? { type: 'error', message: errors.jobTitle } : undefined}
+                />
+              </div>
+
+              <div {...stylex.props(qcrmStyles.modalField)}>
+                <Selector
+                  ref={customerRef}
+                  id="ct-customer"
+                  label="Khách hàng"
+                  isRequired
+                  width="100%"
+                  value={customerId || undefined}
+                  onChange={(val) => {
+                    setCustomerId(val ?? '');
+                    if (errors.customerId) setErrors((prev) => ({ ...prev, customerId: undefined }));
+                  }}
+                  options={customerOptions}
+                  placeholder="Chọn khách hàng"
+                  status={
+                    errors.customerId ? { type: 'error', message: errors.customerId } : undefined
+                  }
+                />
+              </div>
+
+              <div {...stylex.props(qcrmStyles.modalField)}>
+                <Selector
+                  id="ct-role"
+                  label="Vai trò đầu mối"
+                  width="100%"
+                  value={contactRole}
+                  onChange={(val) => {
+                    if (val) setContactRole(val as ContactRoleType);
+                  }}
+                  options={ROLE_OPTIONS}
+                />
+              </div>
+
+              <div {...stylex.props(qcrmStyles.modalField)}>
+                <TextInput
+                  ref={phoneRef}
+                  id="ct-phone"
+                  type="tel"
+                  label="Số điện thoại"
+                  isRequired
+                  width="100%"
+                  value={phone}
+                  onChange={(val) => {
+                    setPhone(val);
+                    if (errors.phone) setErrors((prev) => ({ ...prev, phone: undefined }));
+                  }}
+                  placeholder="0903 123 456"
+                  status={errors.phone ? { type: 'error', message: errors.phone } : undefined}
+                />
+              </div>
+
+              <div {...stylex.props(qcrmStyles.modalField)}>
+                <TextInput
+                  ref={emailRef}
+                  id="ct-email"
+                  type="email"
+                  label="Email"
+                  isRequired
+                  hasSpellCheck={false}
+                  width="100%"
+                  value={email}
+                  onChange={(val) => {
+                    setEmail(val);
+                    if (errors.email) setErrors((prev) => ({ ...prev, email: undefined }));
+                  }}
+                  placeholder="an.nguyen@congty.vn"
+                  status={errors.email ? { type: 'error', message: errors.email } : undefined}
+                />
+              </div>
+
+              <div {...stylex.props(qcrmStyles.modalField)}>
+                <Selector
+                  id="ct-channel"
+                  label="Kênh liên hệ"
+                  width="100%"
+                  value={channel}
+                  onChange={(val) => {
+                    if (val) setChannel(val as ContactChannel);
+                  }}
+                  options={CHANNEL_OPTIONS}
+                />
+              </div>
+
+              <div {...stylex.props(qcrmStyles.modalField)}>
+                <Selector
+                  id="ct-owner"
+                  label="Phụ trách"
+                  width="100%"
+                  value={ownerName}
+                  onChange={(val) => {
+                    if (val) setOwnerName(val);
+                  }}
+                  options={ownerOptions}
+                />
+              </div>
+
+              <div {...stylex.props(qcrmStyles.modalFullSpan)}>
+                <TextArea
+                  id="ct-note"
+                  label="Ghi chú tương tác ban đầu"
+                  rows={2}
+                  width="100%"
+                  value={initialNote}
+                  onChange={setInitialNote}
+                  placeholder="Nội dung trao đổi gần nhất với đầu mối"
+                />
+              </div>
             </div>
-
-            <div className="crm-field">
-              <label htmlFor="ct-jobtitle">Vai trò / Chức vụ *</label>
-              <input
-                id="ct-jobtitle"
-                className="crm-input"
-                value={jobTitle}
-                onChange={(e) => setJobTitle(e.target.value)}
-                placeholder="Giám đốc vận hành"
-              />
-              {errors.jobTitle ? (
-                <p className="crm-error" role="alert">
-                  {errors.jobTitle}
-                </p>
-              ) : null}
-            </div>
-
-            <div className="crm-field">
-              <label htmlFor="ct-customer">Khách hàng *</label>
-              <Select<string>
-                id="ct-customer"
-                value={customerId}
-                onValueChange={setCustomerId}
-                options={customerOptions}
-                placeholder="Chọn khách hàng"
-                error={Boolean(errors.customerId)}
-                aria-label="Khách hàng"
-              />
-              {errors.customerId ? (
-                <p className="crm-error" role="alert">
-                  {errors.customerId}
-                </p>
-              ) : null}
-            </div>
-
-            <div className="crm-field">
-              <label htmlFor="ct-role">Vai trò đầu mối</label>
-              <Select<ContactRoleType>
-                id="ct-role"
-                value={contactRole}
-                onValueChange={setContactRole}
-                options={ROLE_OPTIONS}
-                aria-label="Vai trò đầu mối"
+          </LayoutContent>
+        }
+        footer={
+          <LayoutFooter padding={4} hasDivider>
+            <div {...stylex.props(qcrmStyles.modalFooterBar)}>
+              <Button variant="secondary" label="Hủy" onClick={close} />
+              <Button
+                type="submit"
+                variant="primary"
+                label="Lưu liên hệ"
+                icon={<Plus size={16} strokeWidth={1.5} aria-hidden="true" />}
               />
             </div>
-
-            <div className="crm-field">
-              <label htmlFor="ct-phone">Số điện thoại *</label>
-              <input
-                id="ct-phone"
-                type="tel"
-                className="crm-input crm-num"
-                value={phone}
-                onChange={(e) => setPhone(e.target.value)}
-                placeholder="0903 123 456"
-              />
-              {errors.phone ? (
-                <p className="crm-error" role="alert">
-                  {errors.phone}
-                </p>
-              ) : null}
-            </div>
-
-            <div className="crm-field">
-              <label htmlFor="ct-email">Email *</label>
-              <input
-                id="ct-email"
-                type="email"
-                className="crm-input"
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
-                placeholder="an.nguyen@congty.vn"
-              />
-              {errors.email ? (
-                <p className="crm-error" role="alert">
-                  {errors.email}
-                </p>
-              ) : null}
-            </div>
-
-            <div className="crm-field">
-              <label htmlFor="ct-channel">Kênh liên hệ</label>
-              <Select<ContactChannel>
-                id="ct-channel"
-                value={channel}
-                onValueChange={setChannel}
-                options={CHANNEL_OPTIONS}
-                aria-label="Kênh liên hệ"
-              />
-            </div>
-
-            <div className="crm-field">
-              <label htmlFor="ct-owner">Phụ trách</label>
-              <Select<string>
-                id="ct-owner"
-                value={ownerName}
-                onValueChange={setOwnerName}
-                options={ownerOptions}
-                aria-label="Phụ trách"
-              />
-            </div>
-
-            <div className="crm-field crm-field--full">
-              <label htmlFor="ct-note">Ghi chú tương tác ban đầu</label>
-              <textarea
-                id="ct-note"
-                rows={2}
-                className="crm-textarea"
-                value={initialNote}
-                onChange={(e) => setInitialNote(e.target.value)}
-                placeholder="Nội dung trao đổi gần nhất với đầu mối"
-              />
-            </div>
-          </div>
-
-          <div className="crm-modal__foot">
-            <button type="button" className="qx-btn" onClick={close}>
-              Hủy
-            </button>
-            <button type="submit" className="qx-btn qx-btn--primary">
-              <Plus size={16} strokeWidth={1.5} aria-hidden="true" />
-              Lưu liên hệ
-            </button>
-          </div>
-        </form>
-      </div>
-    </div>
+          </LayoutFooter>
+        }
+      />
+    </form>
   );
-
-  if (typeof document === 'undefined') return null;
-  return createPortal(dialog, document.body);
 }
 
 function ContactDetailContent({
@@ -371,93 +423,85 @@ function ContactDetailContent({
   }
 
   return (
-    <div className="crm-drawer-stack">
-      <dl className="qs-attribute-list">
-        <div className="qs-attribute-list__row">
-          <dt className="qs-attribute-list__label">Khách hàng</dt>
-          <dd className="qs-attribute-list__value">{contact.customerName}</dd>
-        </div>
-        <div className="qs-attribute-list__row">
-          <dt className="qs-attribute-list__label">Chức vụ</dt>
-          <dd className="qs-attribute-list__value">{contact.jobTitle}</dd>
-        </div>
-        <div className="qs-attribute-list__row">
-          <dt className="qs-attribute-list__label">Số điện thoại</dt>
-          <dd className="qs-attribute-list__value crm-num">{contact.phone}</dd>
-        </div>
-        <div className="qs-attribute-list__row">
-          <dt className="qs-attribute-list__label">Email</dt>
-          <dd className="qs-attribute-list__value">{contact.email}</dd>
-        </div>
-        <div className="qs-attribute-list__row">
-          <dt className="qs-attribute-list__label">Kênh chính</dt>
-          <dd className="qs-attribute-list__value">{contact.channel}</dd>
-        </div>
-        <div className="qs-attribute-list__row">
-          <dt className="qs-attribute-list__label">Tương tác gần nhất</dt>
-          <dd className="qs-attribute-list__value crm-num">
-            {formatCrmRelativeDate(contact.lastInteractionIso)} ({formatCrmDate(contact.lastInteractionIso)})
-          </dd>
-        </div>
-        <div className="qs-attribute-list__row">
-          <dt className="qs-attribute-list__label">Phụ trách</dt>
-          <dd className="qs-attribute-list__value">{contact.ownerName}</dd>
-        </div>
-      </dl>
+    <div {...stylex.props(qcrmStyles.drawerStack)}>
+      <MetadataList>
+        <MetadataListItem label="Khách hàng">{contact.customerName}</MetadataListItem>
+        <MetadataListItem label="Chức vụ">{contact.jobTitle}</MetadataListItem>
+        <MetadataListItem label="Số điện thoại">
+          <Text size="sm" hasTabularNumbers>
+            {contact.phone}
+          </Text>
+        </MetadataListItem>
+        <MetadataListItem label="Email">{contact.email}</MetadataListItem>
+        <MetadataListItem label="Kênh chính">{contact.channel}</MetadataListItem>
+        <MetadataListItem label="Tương tác gần nhất">
+          <Text size="sm" hasTabularNumbers>
+            {`${formatCrmRelativeDate(contact.lastInteractionIso)} (${formatCrmDate(contact.lastInteractionIso)})`}
+          </Text>
+        </MetadataListItem>
+        <MetadataListItem label="Phụ trách">{contact.ownerName}</MetadataListItem>
+      </MetadataList>
 
-      <div className="crm-field">
-        <label htmlFor="ct-detail-role">Vai trò đầu mối</label>
-        <Select<ContactRoleType>
-          id="ct-detail-role"
-          value={contact.contactRole}
-          onValueChange={onUpdateRole}
-          options={ROLE_OPTIONS}
-          aria-label="Vai trò đầu mối"
+      <Selector
+        id="ct-detail-role"
+        label="Vai trò đầu mối"
+        width="100%"
+        value={contact.contactRole}
+        onChange={(val) => {
+          if (val) onUpdateRole(val as ContactRoleType);
+        }}
+        options={ROLE_OPTIONS}
+      />
+
+      <div {...stylex.props(qcrmStyles.interactionBox)}>
+        <Heading level={3}>Cập nhật tương tác mới</Heading>
+        <Selector
+          id="ct-log-channel"
+          label="Kênh tương tác"
+          size="sm"
+          width="100%"
+          value={logChannel}
+          onChange={(val) => {
+            if (val) setLogChannel(val as ContactChannel);
+          }}
+          options={CHANNEL_OPTIONS}
         />
-      </div>
-
-      <div className="crm-interaction-box">
-        <h3 className="crm-drawer-section-title">Cập nhật tương tác mới</h3>
-        <div className="crm-field">
-          <label htmlFor="ct-log-channel">Kênh tương tác</label>
-          <Select<ContactChannel>
-            id="ct-log-channel"
-            value={logChannel}
-            onValueChange={setLogChannel}
-            options={CHANNEL_OPTIONS}
-            controlSize="sm"
-            aria-label="Kênh tương tác"
+        <TextArea
+          id="ct-log-note"
+          label="Nội dung trao đổi"
+          rows={2}
+          width="100%"
+          value={logNote}
+          onChange={setLogNote}
+          placeholder="Ghi chú ngắn gọn kết quả cuộc gọi, email hoặc buổi gặp"
+        />
+        <div>
+          <Button
+            variant="secondary"
+            size="sm"
+            label="Ghi nhận tương tác"
+            icon={<MessageSquare size={15} strokeWidth={1.5} aria-hidden="true" />}
+            onClick={handleRecordClick}
           />
         </div>
-        <div className="crm-field">
-          <label htmlFor="ct-log-note">Nội dung trao đổi</label>
-          <textarea
-            id="ct-log-note"
-            rows={2}
-            className="crm-textarea"
-            value={logNote}
-            onChange={(e) => setLogNote(e.target.value)}
-            placeholder="Ghi chú ngắn gọn kết quả cuộc gọi, email hoặc buổi gặp"
-          />
-        </div>
-        <button type="button" className="qx-btn qx-btn--sm" onClick={handleRecordClick}>
-          <MessageSquare size={16} strokeWidth={1.5} aria-hidden="true" />
-          Ghi nhận tương tác
-        </button>
       </div>
 
-      <div className="crm-interaction-history">
-        <h3 className="crm-drawer-section-title">
-          Lịch sử tương tác ({formatViCount(contact.interactions.length)})
-        </h3>
-        <ul className="crm-history-list">
+      <div {...stylex.props(qcrmStyles.drawerStack)}>
+        <Heading level={3}>
+          {`Lịch sử tương tác (${formatViCount(contact.interactions.length)})`}
+        </Heading>
+        <ul {...stylex.props(qcrmStyles.historyList)}>
           {contact.interactions.map((entry) => (
-            <li key={entry.id} className="crm-history-item">
-              <div className="crm-history-item__meta">
-                <span className="qx-badge">{entry.channel}</span>
-                <span className="crm-num">{formatCrmRelativeDate(entry.dateIso)}</span>
+            <li key={entry.id} {...stylex.props(qcrmStyles.historyItem)}>
+              <div {...stylex.props(qcrmStyles.historyMeta)}>
+                <Badge variant="neutral" label={entry.channel} />
+                <Text type="supporting" color="secondary" hasTabularNumbers>
+                  {formatCrmRelativeDate(entry.dateIso)}
+                </Text>
               </div>
-              <p className="crm-history-item__note">{entry.note}</p>
+              <Text as="p" type="supporting" color="secondary">
+                {entry.note}
+              </Text>
             </li>
           ))}
         </ul>
@@ -485,26 +529,12 @@ export function CrmContactsView({
   const [search, setSearch] = React.useState('');
   const [creating, setCreating] = React.useState(false);
   const [detailContactId, setDetailContactId] = React.useState<string | null>(null);
-  const [openRowMenuId, setOpenRowMenuId] = React.useState<string | null>(null);
-  const pageRef = React.useRef<HTMLElement>(null);
+  const [deleteTarget, setDeleteTarget] = React.useState<ContactRow | null>(null);
 
-  React.useEffect(() => {
-    if (!openRowMenuId) return;
-    function onDocClick(event: MouseEvent) {
-      if (!pageRef.current?.contains(event.target as Node)) setOpenRowMenuId(null);
-    }
-    function onKeyDown(event: KeyboardEvent) {
-      if (event.key === 'Escape') setOpenRowMenuId(null);
-    }
-    document.addEventListener('mousedown', onDocClick);
-    document.addEventListener('keydown', onKeyDown);
-    return () => {
-      document.removeEventListener('mousedown', onDocClick);
-      document.removeEventListener('keydown', onKeyDown);
-    };
-  }, [openRowMenuId]);
+  const tabIdPrefix = React.useId();
+  const panelId = React.useId();
 
-  const customerFilterOptions = React.useMemo<SelectOption<string>[]>(
+  const customerFilterOptions = React.useMemo<SelectorOptionItem[]>(
     () => [
       { value: 'all', label: 'Tất cả khách hàng' },
       ...customers.map((c) => ({ value: c.id, label: c.name })),
@@ -556,7 +586,6 @@ export function CrmContactsView({
         : item,
     );
     onUpdateContacts(next);
-    setOpenRowMenuId(null);
     toast.success(`Đã ghi nhận tương tác với ${target.fullName}`);
   }
 
@@ -564,238 +593,299 @@ export function CrmContactsView({
     const target = contacts.find((c) => c.id === contactId);
     if (!target) return;
     onUpdateContacts(contacts.filter((c) => c.id !== contactId));
-    setOpenRowMenuId(null);
     if (detailContactId === contactId) setDetailContactId(null);
+    setDeleteTarget(null);
     toast.success(`Đã xóa đầu mối ${target.fullName}`);
+  }
+
+  function buildRowMenuItems(ct: ContactRow): DropdownMenuOption[] {
+    return [
+      {
+        id: 'detail',
+        label: 'Xem chi tiết đầu mối',
+        onClick: () => setDetailContactId(ct.id),
+      },
+      {
+        id: 'log-interaction',
+        label: 'Ghi nhận tương tác',
+        onClick: () =>
+          handleRecordInteraction(
+            ct.id,
+            ct.channel,
+            `Trao đổi nhanh với ${ct.fullName} qua ${ct.channel}.`,
+          ),
+      },
+      { type: 'divider' },
+      {
+        id: 'delete',
+        label: 'Xóa đầu mối',
+        variant: 'destructive',
+        onClick: () => setDeleteTarget(ct),
+      },
+    ];
   }
 
   const detailContact = detailContactId
     ? (contacts.find((c) => c.id === detailContactId) ?? null)
     : null;
 
+  const roleTabs: Array<{ id: RoleTabFilter; label: string; count: number }> = [
+    { id: 'all', label: 'Tất cả', count: contacts.length },
+    ...CONTACT_ROLES.map((roleName) => ({
+      id: roleName,
+      label: roleName,
+      count: contacts.filter((c) => c.contactRole === roleName).length,
+    })),
+  ];
+
   return (
-    <section className="qx-page crm-page" aria-label="Liên hệ" ref={pageRef}>
-      <header className="qx-page-head">
-        <div>
-          <h1>Liên hệ</h1>
-          <p>Quản lý đầu mối liên hệ theo khách hàng, vai trò phụ trách và lịch sử tương tác</p>
-        </div>
-        <div className="qx-actions">
-          <button
-            type="button"
-            className="qx-btn qx-btn--primary"
+    <section aria-label="Liên hệ" {...stylex.props(qcrmStyles.page)}>
+      <PageHeader
+        title="Liên hệ"
+        subtitle="Quản lý đầu mối liên hệ theo khách hàng, vai trò phụ trách và lịch sử tương tác"
+        actions={
+          <Button
+            variant="primary"
+            label="Thêm liên hệ"
+            icon={<Plus size={16} strokeWidth={1.5} aria-hidden="true" />}
             onClick={() => setCreating(true)}
-          >
-            <Plus size={16} strokeWidth={1.5} aria-hidden="true" />
-            Thêm liên hệ
-          </button>
-        </div>
-      </header>
+          />
+        }
+      />
 
-      <div className="qx-stats" aria-label="Thống kê đầu mối liên hệ">
-        <article className="qx-stat">
-          <div className="qx-stat__label">Tổng đầu mối liên hệ</div>
-          <div className="qx-stat__value">{formatViCount(contacts.length)}</div>
-          <div className="qx-stat__note">Gắn với {formatViCount(customers.length)} khách hàng</div>
-        </article>
+      <KpiGrid
+        ariaLabel="Thống kê đầu mối liên hệ"
+        items={[
+          {
+            id: 'total-contacts',
+            label: 'Tổng đầu mối liên hệ',
+            value: formatViCount(contacts.length),
+            note: (
+              <Text type="supporting" color="secondary" hasTabularNumbers>
+                {`Gắn với ${formatViCount(customers.length)} khách hàng`}
+              </Text>
+            ),
+          },
+          {
+            id: 'primary-contacts',
+            label: 'Đầu mối chính',
+            value: formatViCount(primaryContactsCount),
+            note: 'Người quyết định và phê duyệt chính',
+            tone: 'success',
+          },
+          {
+            id: 'recent-contacts',
+            label: 'Tương tác 7 ngày qua',
+            value: formatViCount(interactedLast7Days),
+            note: 'Đầu mối vừa có trao đổi gần đây',
+            tone: 'info',
+          },
+          {
+            id: 'total-interactions',
+            label: 'Tổng lượt tương tác',
+            value: formatViCount(totalInteractionsCount),
+            note: 'Lịch sử trao đổi đã ghi nhận',
+          },
+        ]}
+      />
 
-        <article className="qx-stat">
-          <div className="qx-stat__label">Đầu mối chính</div>
-          <div className="qx-stat__value">{formatViCount(primaryContactsCount)}</div>
-          <div className="qx-stat__note">Người quyết định và phê duyệt chính</div>
-        </article>
-
-        <article className="qx-stat">
-          <div className="qx-stat__label">Tương tác 7 ngày qua</div>
-          <div className="qx-stat__value">{formatViCount(interactedLast7Days)}</div>
-          <div className="qx-stat__note">Đầu mối vừa có trao đổi gần đây</div>
-        </article>
-
-        <article className="qx-stat">
-          <div className="qx-stat__label">Tổng lượt tương tác</div>
-          <div className="qx-stat__value">{formatViCount(totalInteractionsCount)}</div>
-          <div className="qx-stat__note">Lịch sử trao đổi đã ghi nhận</div>
-        </article>
-      </div>
-
-      <div className="crm-split-layout">
-        <div className="qx-card crm-list crm-split-main">
-          <div className="qx-card__head">
-            <h2 className="qx-card__title">
-              Danh sách đầu mối liên hệ
-              <span className="qx-count">{formatViCount(visibleContacts.length)}</span>
-            </h2>
-            <div className="crm-filter-controls">
-              <div className="crm-select-inline">
-                <Select<string>
-                  value={customerFilter}
-                  onValueChange={setCustomerFilter}
-                  options={customerFilterOptions}
-                  controlSize="sm"
-                  aria-label="Lọc theo khách hàng"
-                />
+      <div {...stylex.props(qcrmStyles.splitBody)}>
+        <div {...stylex.props(qcrmStyles.splitMain)}>
+          <Card padding={0} xstyle={qcrmStyles.sectionCard}>
+            <div {...stylex.props(qcrmStyles.cardHeadBar)}>
+              <div {...stylex.props(qcrmStyles.cardHeadMeta)}>
+                <Heading level={2}>Danh sách đầu mối liên hệ</Heading>
+                <Badge variant="neutral" label={formatViCount(visibleContacts.length)} />
               </div>
-              <div className="crm-select-inline">
-                <Select<'all' | ContactChannel>
-                  value={channelFilter}
-                  onValueChange={setChannelFilter}
-                  options={CHANNEL_FILTER_OPTIONS}
-                  controlSize="sm"
-                  aria-label="Lọc theo kênh chính"
+              <div {...stylex.props(qcrmStyles.filterControls)}>
+                <div {...stylex.props(qcrmStyles.filterSelectItem)}>
+                  <Selector
+                    label="Lọc theo khách hàng"
+                    isLabelHidden
+                    size="sm"
+                    width="100%"
+                    value={customerFilter}
+                    onChange={(val) => {
+                      if (val) setCustomerFilter(val);
+                    }}
+                    options={customerFilterOptions}
+                  />
+                </div>
+                <div {...stylex.props(qcrmStyles.filterSelectItem)}>
+                  <Selector
+                    label="Lọc theo kênh chính"
+                    isLabelHidden
+                    size="sm"
+                    width="100%"
+                    value={channelFilter}
+                    onChange={(val) => {
+                      if (val) setChannelFilter(val as 'all' | ContactChannel);
+                    }}
+                    options={CHANNEL_FILTER_OPTIONS}
+                  />
+                </div>
+              </div>
+            </div>
+
+            <div {...stylex.props(qcrmStyles.toolbar)}>
+              <div {...stylex.props(qcrmStyles.tabStripWrap)}>
+                <TabList
+                  value={roleTab}
+                  onChange={(val) => setRoleTab(val as RoleTabFilter)}
+                  size="sm"
+                  role="tablist"
+                  aria-label="Vai trò đầu mối"
+                >
+                  {roleTabs.map((item) => (
+                    <Tab
+                      key={item.id}
+                      id={`${tabIdPrefix}-${item.id}`}
+                      value={item.id}
+                      label={item.label}
+                      endContent={<Badge variant="neutral" label={formatViCount(item.count)} />}
+                      panelId={panelId}
+                    />
+                  ))}
+                </TabList>
+              </div>
+
+              <div {...stylex.props(qcrmStyles.toolbarSearch)}>
+                <TextInput
+                  type="search"
+                  label="Tìm đầu mối liên hệ"
+                  isLabelHidden
+                  size="sm"
+                  width="100%"
+                  hasClear
+                  startIcon={<Search size={15} strokeWidth={1.5} aria-hidden="true" />}
+                  value={search}
+                  onChange={setSearch}
+                  placeholder="Tìm tên đầu mối, SĐT, email"
                 />
               </div>
             </div>
-          </div>
 
-          <div className="crm-toolbar">
-            <div className="qx-tabs crm-tabs--scroll" role="tablist" aria-label="Vai trò đầu mối">
-              <button
-                type="button"
-                role="tab"
-                className="qx-tab"
-                aria-selected={roleTab === 'all'}
-                onClick={() => setRoleTab('all')}
-              >
-                Tất cả ({formatViCount(contacts.length)})
-              </button>
-              {CONTACT_ROLES.map((roleName) => {
-                const count = contacts.filter((c) => c.contactRole === roleName).length;
-                return (
-                  <button
-                    key={roleName}
-                    type="button"
-                    role="tab"
-                    className="qx-tab"
-                    aria-selected={roleTab === roleName}
-                    onClick={() => setRoleTab(roleName)}
+            <div id={panelId} role="tabpanel" aria-labelledby={`${tabIdPrefix}-${roleTab}`}>
+              {visibleContacts.length === 0 ? (
+                <div {...stylex.props(qcrmStyles.emptyPad)}>
+                  <EmptyState title="Không tìm thấy đầu mối liên hệ phù hợp" />
+                </div>
+              ) : (
+                <div {...stylex.props(qcrmStyles.tableScroll)}>
+                  <Table
+                    density="balanced"
+                    dividers="rows"
+                    hasHover
+                    aria-label="Danh sách đầu mối liên hệ"
                   >
-                    {roleName} ({formatViCount(count)})
-                  </button>
-                );
-              })}
-            </div>
-
-            <label className="qx-field-search">
-              <Search size={16} strokeWidth={1.5} aria-hidden="true" />
-              <input
-                type="search"
-                value={search}
-                onChange={(e) => setSearch(e.target.value)}
-                placeholder="Tìm tên đầu mối, SĐT, email"
-                aria-label="Tìm đầu mối liên hệ"
-              />
-            </label>
-          </div>
-
-          <div className="crm-table-wrap">
-            {visibleContacts.length === 0 ? (
-              <div className="crm-empty">Không tìm thấy đầu mối liên hệ phù hợp</div>
-            ) : (
-              <table className="qx-table" aria-label="Danh sách đầu mối liên hệ">
-                <thead>
-                  <tr>
-                    <th scope="col">Họ tên đầu mối</th>
-                    <th scope="col">Vai trò / Chức vụ</th>
-                    <th scope="col">Khách hàng</th>
-                    <th scope="col">Số điện thoại</th>
-                    <th scope="col">Email</th>
-                    <th scope="col">Vai trò đầu mối</th>
-                    <th scope="col">Kênh chính</th>
-                    <th scope="col">Tương tác gần nhất</th>
-                    <th scope="col">Phụ trách</th>
-                    <th scope="col" aria-label="Thao tác" />
-                  </tr>
-                </thead>
-                <tbody>
-                  {visibleContacts.map((ct) => {
-                    const badgeCls = CONTACT_ROLE_BADGE[ct.contactRole];
-                    const relativeDate = formatCrmRelativeDate(ct.lastInteractionIso);
-                    return (
-                      <tr
-                        key={ct.id}
-                        className="is-clickable"
-                        aria-selected={detailContactId === ct.id ? 'true' : undefined}
-                        onClick={(event) => {
-                          if ((event.target as HTMLElement).closest('button, a, input, [role="menu"]')) {
-                            return;
-                          }
-                          setDetailContactId(ct.id);
-                        }}
-                      >
-                        <td>
-                          <span className="qx-table__strong">{ct.fullName}</span>
-                        </td>
-                        <td>{ct.jobTitle}</td>
-                        <td>{ct.customerName}</td>
-                        <td className="crm-num">{ct.phone}</td>
-                        <td>{ct.email}</td>
-                        <td>
-                          <span className={`qx-badge ${badgeCls}`}>{ct.contactRole}</span>
-                        </td>
-                        <td>{ct.channel}</td>
-                        <td className="crm-num">{relativeDate}</td>
-                        <td>
-                          <span className="qx-person crm-owner">
-                            <span className="qx-avatar qx-avatar--sm" aria-hidden="true">
-                              {ct.ownerInitials}
-                            </span>
-                            <span>{ct.ownerName}</span>
-                          </span>
-                        </td>
-                        <td className="crm-row-actions">
-                          <CrmRowMenu
-                            open={openRowMenuId === ct.id}
-                            onOpenChange={(nextOpen) => setOpenRowMenuId(nextOpen ? ct.id : null)}
-                            triggerLabel={`Thao tác với ${ct.fullName}`}
-                            menuLabel={`Thao tác ${ct.fullName}`}
-                          >
-                            <button
-                              type="button"
-                              role="menuitem"
-                              className="crm-row-menu__item"
-                              onClick={() => {
-                                setOpenRowMenuId(null);
-                                setDetailContactId(ct.id);
-                              }}
-                            >
-                              Xem chi tiết đầu mối
-                            </button>
-                            <button
-                              type="button"
-                              role="menuitem"
-                              className="crm-row-menu__item"
-                              onClick={() =>
-                                handleRecordInteraction(
-                                  ct.id,
-                                  ct.channel,
-                                  `Trao đổi nhanh với ${ct.fullName} qua ${ct.channel}.`,
-                                )
+                    <TableHeader>
+                      <TableRow isHeaderRow>
+                        <TableHeaderCell>Họ tên đầu mối</TableHeaderCell>
+                        <TableHeaderCell>Vai trò / Chức vụ</TableHeaderCell>
+                        <TableHeaderCell>Khách hàng</TableHeaderCell>
+                        <TableHeaderCell>Số điện thoại</TableHeaderCell>
+                        <TableHeaderCell>Email</TableHeaderCell>
+                        <TableHeaderCell>Vai trò đầu mối</TableHeaderCell>
+                        <TableHeaderCell>Kênh chính</TableHeaderCell>
+                        <TableHeaderCell>Tương tác gần nhất</TableHeaderCell>
+                        <TableHeaderCell>Phụ trách</TableHeaderCell>
+                        <TableHeaderCell aria-label="Thao tác" />
+                      </TableRow>
+                    </TableHeader>
+                    <TableBody>
+                      {visibleContacts.map((ct) => {
+                        const selected = detailContactId === ct.id;
+                        const relativeDate = formatCrmRelativeDate(ct.lastInteractionIso);
+                        return (
+                          <TableRow
+                            key={ct.id}
+                            data-selected={selected ? 'true' : undefined}
+                            xstyle={
+                              selected
+                                ? [qcrmStyles.clickableRow, qcrmStyles.selectedRow]
+                                : [qcrmStyles.clickableRow]
+                            }
+                            onClick={(event) => {
+                              if ((event.target as HTMLElement).closest('button, a, input, [role="menu"]')) {
+                                return;
                               }
-                            >
-                              Ghi nhận tương tác
-                            </button>
-                            <button
-                              type="button"
-                              role="menuitem"
-                              className="crm-row-menu__item crm-row-menu__item--danger"
-                              onClick={() => handleDeleteContact(ct.id)}
-                            >
-                              Xóa đầu mối
-                            </button>
-                          </CrmRowMenu>
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            )}
-          </div>
+                              setDetailContactId(ct.id);
+                            }}
+                          >
+                            <TableCell>
+                              <button
+                                type="button"
+                                aria-current={selected ? 'true' : undefined}
+                                onClick={(event) => {
+                                  event.stopPropagation();
+                                  setDetailContactId(ct.id);
+                                }}
+                                {...stylex.props(qcrmStyles.rowTriggerBtn)}
+                              >
+                                {ct.fullName}
+                              </button>
+                            </TableCell>
+                            <TableCell>
+                              <Text size="sm">{ct.jobTitle}</Text>
+                            </TableCell>
+                            <TableCell>
+                              <Text size="sm">{ct.customerName}</Text>
+                            </TableCell>
+                            <TableCell xstyle={qcrmStyles.nowrapCell}>
+                              <Text size="sm" hasTabularNumbers>
+                                {ct.phone}
+                              </Text>
+                            </TableCell>
+                            <TableCell>
+                              <Text size="sm">{ct.email}</Text>
+                            </TableCell>
+                            <TableCell>
+                              <Badge
+                                variant={CONTACT_ROLE_BADGE_VARIANT[ct.contactRole]}
+                                label={ct.contactRole}
+                              />
+                            </TableCell>
+                            <TableCell>
+                              <Text size="sm">{ct.channel}</Text>
+                            </TableCell>
+                            <TableCell xstyle={qcrmStyles.nowrapCell}>
+                              <Text size="sm" hasTabularNumbers>
+                                {relativeDate}
+                              </Text>
+                            </TableCell>
+                            <TableCell>
+                              <HStack gap={2} vAlign="center">
+                                <Avatar name={ct.ownerName} size="xsm" tooltip={false} />
+                                <Text size="sm">{ct.ownerName}</Text>
+                              </HStack>
+                            </TableCell>
+                            <TableCell xstyle={qcrmStyles.nowrapCell}>
+                              <div
+                                {...stylex.props(qcrmStyles.interactiveSlot)}
+                                onClick={(event) => event.stopPropagation()}
+                              >
+                                <CrmRowMenu
+                                  triggerLabel={`Thao tác với ${ct.fullName}`}
+                                  items={buildRowMenuItems(ct)}
+                                />
+                              </div>
+                            </TableCell>
+                          </TableRow>
+                        );
+                      })}
+                    </TableBody>
+                  </Table>
+                </div>
+              )}
+            </div>
+          </Card>
         </div>
 
-        <ResponsiveDetailDrawer
+        <DetailDrawer
           open={Boolean(detailContact)}
-          onClose={() => setDetailContactId(null)}
+          onOpenChange={(nextOpen) => {
+            if (!nextOpen) setDetailContactId(null);
+          }}
           title={detailContact?.fullName ?? ''}
           subtitle={
             detailContact ? `${detailContact.jobTitle} · ${detailContact.customerName}` : ''
@@ -817,7 +907,7 @@ export function CrmContactsView({
               }}
             />
           ) : null}
-        </ResponsiveDetailDrawer>
+        </DetailDrawer>
       </div>
 
       <CreateContactModal
@@ -828,6 +918,25 @@ export function CrmContactsView({
         onCreated={(created) => {
           onUpdateContacts([created, ...contacts]);
           toast.success(`Đã thêm đầu mối ${created.fullName}`);
+        }}
+      />
+
+      <ConfirmDialog
+        open={Boolean(deleteTarget)}
+        onOpenChange={(nextOpen) => {
+          if (!nextOpen) setDeleteTarget(null);
+        }}
+        title="Xóa đầu mối liên hệ?"
+        description={
+          deleteTarget
+            ? `Bạn có chắc chắn muốn xóa đầu mối ${deleteTarget.fullName}?`
+            : ''
+        }
+        confirmLabel="Xóa đầu mối"
+        onConfirm={() => {
+          if (deleteTarget) {
+            handleDeleteContact(deleteTarget.id);
+          }
         }}
       />
     </section>

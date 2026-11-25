@@ -24,7 +24,6 @@ import { CrmCustomersView } from './CrmCustomersView';
 import { CrmOpportunitiesView } from './CrmOpportunitiesView';
 import { CrmOverviewView } from './CrmOverviewView';
 import { CrmReportsView } from './CrmReportsView';
-import './qcrm.css';
 
 function useSafeSearchParams() {
   try {

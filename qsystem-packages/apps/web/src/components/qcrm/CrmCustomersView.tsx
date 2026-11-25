@@ -1,27 +1,47 @@
 'use client';
 
 import * as React from 'react';
-import { createPortal } from 'react-dom';
+import { Plus, Search, Upload } from 'lucide-react';
+import { Avatar } from '@astryxdesign/core/Avatar';
+import { Badge, type BadgeVariant } from '@astryxdesign/core/Badge';
+import { Banner } from '@astryxdesign/core/Banner';
+import { Button } from '@astryxdesign/core/Button';
+import { Card } from '@astryxdesign/core/Card';
+import { Dialog, DialogHeader } from '@astryxdesign/core/Dialog';
+import type { DropdownMenuOption } from '@astryxdesign/core/DropdownMenu';
+import { Heading } from '@astryxdesign/core/Heading';
+import { HStack } from '@astryxdesign/core/HStack';
+import { Layout, LayoutContent, LayoutFooter } from '@astryxdesign/core/Layout';
+import { MetadataList, MetadataListItem } from '@astryxdesign/core/MetadataList';
+import { Selector, type SelectorProps } from '@astryxdesign/core/Selector';
+import { Tab, TabList } from '@astryxdesign/core/TabList';
 import {
-  Plus,
-  Search,
-  Upload,
-  X,
-} from 'lucide-react';
-import {
-  ResponsiveDetailDrawer,
-  Select,
-  StateRegion,
-  toast,
-  useFloatingLayer,
-  type SelectOption,
-} from '@qsystem/ui';
+  Table,
+  TableBody,
+  TableCell,
+  TableHeader,
+  TableHeaderCell,
+  TableRow,
+} from '@astryxdesign/core/Table';
+import { Text } from '@astryxdesign/core/Text';
+import { TextInput } from '@astryxdesign/core/TextInput';
+import { VStack } from '@astryxdesign/core/VStack';
+import * as stylex from '@stylexjs/stylex';
 import { ApiError, apiFetch, invalidateApiCache } from '../../lib/api/client';
+import {
+  ConfirmDialog,
+  DetailDrawer,
+  EmptyState,
+  ErrorState,
+  KpiGrid,
+  LoadingSkeleton,
+  PageHeader,
+  toast,
+} from '../ui';
 import { CrmRowMenu } from './CrmRowMenu';
 import {
   canUseCrmApiFallback,
   CUSTOMER_INDUSTRIES,
-  CUSTOMER_STAGE_BADGE,
   CUSTOMER_STAGE_LIST,
   formatViCount,
   initialsOf,
@@ -36,26 +56,36 @@ import {
   type CustomerStage,
   type OpportunityRow,
 } from './crm.storage';
+import { qcrmStyles } from './qcrm.styles';
+
+type SelectorOptionItem = SelectorProps['options'][number];
 
 const MAX_IMPORT_ROWS = 500;
 const STAGE_CYCLE: CustomerStage[] = ['Mới', 'Tiềm năng', 'Đàm phán', 'Đang chăm sóc'];
 
-const SEGMENT_OPTIONS: readonly SelectOption<CustomerSegment>[] = [
+const CUSTOMER_STAGE_BADGE_VARIANT: Record<CustomerStage, BadgeVariant> = {
+  'Đang chăm sóc': 'success',
+  'Tiềm năng': 'warning',
+  'Đàm phán': 'info',
+  Mới: 'neutral',
+};
+
+const SEGMENT_OPTIONS: SelectorOptionItem[] = [
   { value: 'enterprise', label: 'Doanh nghiệp' },
   { value: 'individual', label: 'Cá nhân' },
 ];
 
-const INDUSTRY_OPTIONS: readonly SelectOption<string>[] = CUSTOMER_INDUSTRIES.map((item) => ({
+const INDUSTRY_OPTIONS: SelectorOptionItem[] = CUSTOMER_INDUSTRIES.map((item) => ({
   value: item,
   label: item,
 }));
 
-const CUSTOMER_STAGE_OPTIONS: readonly SelectOption<CustomerStage>[] = CUSTOMER_STAGE_LIST.map((stage) => ({
+const CUSTOMER_STAGE_OPTIONS: SelectorOptionItem[] = CUSTOMER_STAGE_LIST.map((stage) => ({
   value: stage,
   label: stage,
 }));
 
-const CUSTOMER_STAGE_FILTER_OPTIONS: readonly SelectOption<'all' | CustomerStage>[] = [
+const CUSTOMER_STAGE_FILTER_OPTIONS: SelectorOptionItem[] = [
   { value: 'all', label: 'Tất cả trạng thái' },
   ...CUSTOMER_STAGE_OPTIONS,
 ];
@@ -260,15 +290,24 @@ function CreateCustomerModal({
   isDemoFallback: boolean;
   onCreated: (row: CustomerRow) => void;
 }) {
-  if (!open) return null;
   return (
-    <CreateCustomerDialog
+    <Dialog
+      isOpen={open}
       onOpenChange={onOpenChange}
-      existingEmails={existingEmails}
-      ownerNames={ownerNames}
-      isDemoFallback={isDemoFallback}
-      onCreated={onCreated}
-    />
+      width={560}
+      padding={0}
+      purpose="form"
+    >
+      {open ? (
+        <CreateCustomerDialog
+          onOpenChange={onOpenChange}
+          existingEmails={existingEmails}
+          ownerNames={ownerNames}
+          isDemoFallback={isDemoFallback}
+          onCreated={onCreated}
+        />
+      ) : null}
+    </Dialog>
   );
 }
 
@@ -294,15 +333,14 @@ function CreateCustomerDialog({
   const [errors, setErrors] = React.useState<{ name?: string; email?: string; form?: string }>({});
   const [saving, setSaving] = React.useState(false);
 
-  const modalRef = React.useRef<HTMLDivElement>(null);
-  const titleId = React.useId();
-  const descId = React.useId();
+  const nameInputRef = React.useRef<HTMLInputElement>(null);
+  const emailInputRef = React.useRef<HTMLInputElement>(null);
+
   const close = React.useCallback(() => {
     if (!saving) onOpenChange(false);
   }, [onOpenChange, saving]);
-  useFloatingLayer(true, close, true, { root: modalRef });
 
-  const ownerOptions = React.useMemo<SelectOption<string>[]>(
+  const ownerOptions = React.useMemo<SelectorOptionItem[]>(
     () => ownerNames.map((owner) => ({ value: owner, label: owner })),
     [ownerNames],
   );
@@ -319,7 +357,14 @@ function CreateCustomerDialog({
       nextErrors.email = 'Email khách hàng này đã tồn tại.';
     }
     setErrors(nextErrors);
-    if (Object.keys(nextErrors).length > 0) return;
+    if (Object.keys(nextErrors).length > 0) {
+      if (nextErrors.name) {
+        nameInputRef.current?.focus();
+      } else if (nextErrors.email) {
+        emailInputRef.current?.focus();
+      }
+      return;
+    }
 
     const lastContact = todayViDisplay();
     const payload = {
@@ -351,6 +396,7 @@ function CreateCustomerDialog({
     } catch (err) {
       if (err instanceof ApiError && (err.code === 'CONFLICT' || err.status === 409)) {
         setErrors({ email: 'Email khách hàng này đã tồn tại.' });
+        emailInputRef.current?.focus();
         return;
       }
       if (err instanceof ApiError && err.status === 400) {
@@ -386,132 +432,154 @@ function CreateCustomerDialog({
     }
   }
 
-  const dialog = (
-    <div
-      className="crm-overlay"
-      onMouseDown={(event) => {
-        if (event.target === event.currentTarget) close();
+  return (
+    <form
+      onSubmit={(event) => void handleSubmit(event)}
+      onKeyDown={(event) => {
+        if (event.key === 'Enter' && (event.nativeEvent.isComposing || event.keyCode === 229)) {
+          event.preventDefault();
+        }
       }}
+      noValidate
+      {...stylex.props(qcrmStyles.formColumn)}
     >
-      <div
-        ref={modalRef}
-        className="crm-modal"
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby={titleId}
-        aria-describedby={descId}
-        tabIndex={-1}
-      >
-        <div className="crm-modal__head">
-          <h2 id={titleId}>Thêm khách hàng mới</h2>
-          <p id={descId}>Tạo hồ sơ khách hàng mới vào danh sách theo dõi QCRM</p>
-          <button type="button" className="crm-modal__close" aria-label="Đóng hộp thoại" onClick={close}>
-            <X size={16} strokeWidth={1.5} aria-hidden="true" />
-          </button>
-        </div>
-
-        <form onSubmit={handleSubmit} noValidate>
-          <div className="crm-modal__body">
-            <div className="crm-field">
-              <label htmlFor="crm-name">Tên khách hàng *</label>
-              <input
-                id="crm-name"
-                className="crm-input"
-                value={name}
-                onChange={(e) => setName(e.target.value)}
-                placeholder="Công ty Cổ phần QTS"
-              />
-              {errors.name ? (
-                <p className="crm-error" role="alert">
-                  {errors.name}
-                </p>
+      <Layout
+        height="auto"
+        header={
+          <DialogHeader
+            title="Thêm khách hàng mới"
+            subtitle="Tạo hồ sơ khách hàng mới vào danh sách theo dõi QCRM"
+            onOpenChange={(nextOpen) => {
+              if (!nextOpen) close();
+            }}
+            hasDivider
+          />
+        }
+        content={
+          <LayoutContent padding={5}>
+            <div {...stylex.props(qcrmStyles.modalGrid)}>
+              {errors.form ? (
+                <div role="alert" {...stylex.props(qcrmStyles.modalFullSpan)}>
+                  <Banner status="error" title="Không thể lưu khách hàng" description={errors.form} />
+                </div>
               ) : null}
-            </div>
 
-            <div className="crm-field">
-              <label htmlFor="crm-email">Email liên hệ *</label>
-              <input
-                id="crm-email"
-                type="email"
-                className="crm-input"
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
-                placeholder="lienhe@congty.vn"
+              <div {...stylex.props(qcrmStyles.modalField)}>
+                <TextInput
+                  ref={nameInputRef}
+                  id="crm-name"
+                  htmlName="name"
+                  label="Tên khách hàng"
+                  isRequired
+                  width="100%"
+                  value={name}
+                  onChange={(val) => {
+                    setName(val);
+                    if (errors.name) setErrors((prev) => ({ ...prev, name: undefined }));
+                  }}
+                  placeholder="Công ty Cổ phần QTS"
+                  status={errors.name ? { type: 'error', message: errors.name } : undefined}
+                  isDisabled={saving}
+                />
+              </div>
+
+              <div {...stylex.props(qcrmStyles.modalField)}>
+                <TextInput
+                  ref={emailInputRef}
+                  id="crm-email"
+                  htmlName="email"
+                  type="email"
+                  label="Email liên hệ"
+                  isRequired
+                  hasSpellCheck={false}
+                  width="100%"
+                  value={email}
+                  onChange={(val) => {
+                    setEmail(val);
+                    if (errors.email) setErrors((prev) => ({ ...prev, email: undefined }));
+                  }}
+                  placeholder="lienhe@congty.vn"
+                  status={errors.email ? { type: 'error', message: errors.email } : undefined}
+                  isDisabled={saving}
+                />
+              </div>
+
+              <div {...stylex.props(qcrmStyles.modalField)}>
+                <Selector
+                  id="crm-segment"
+                  label="Loại khách hàng"
+                  width="100%"
+                  value={segment}
+                  onChange={(val) => {
+                    if (val) setSegment(val as CustomerSegment);
+                  }}
+                  options={SEGMENT_OPTIONS}
+                  isDisabled={saving}
+                />
+              </div>
+
+              <div {...stylex.props(qcrmStyles.modalField)}>
+                <Selector
+                  id="crm-industry"
+                  label="Ngành"
+                  width="100%"
+                  value={industry}
+                  onChange={(val) => {
+                    if (val) setIndustry(val);
+                  }}
+                  options={INDUSTRY_OPTIONS}
+                  isDisabled={saving}
+                />
+              </div>
+
+              <div {...stylex.props(qcrmStyles.modalField)}>
+                <Selector
+                  id="crm-owner"
+                  label="Phụ trách"
+                  width="100%"
+                  value={ownerName}
+                  onChange={(val) => {
+                    if (val) setOwnerName(val);
+                  }}
+                  options={ownerOptions}
+                  isDisabled={saving}
+                />
+              </div>
+
+              <div {...stylex.props(qcrmStyles.modalField)}>
+                <Selector
+                  id="crm-stage"
+                  label="Trạng thái"
+                  width="100%"
+                  value={stage}
+                  onChange={(val) => {
+                    if (val) setStage(val as CustomerStage);
+                  }}
+                  options={CUSTOMER_STAGE_OPTIONS}
+                  isDisabled={saving}
+                />
+              </div>
+            </div>
+          </LayoutContent>
+        }
+        footer={
+          <LayoutFooter padding={4} hasDivider>
+            <div {...stylex.props(qcrmStyles.modalFooterBar)}>
+              <Button variant="secondary" label="Hủy" onClick={close} isDisabled={saving} />
+              <Button
+                type="submit"
+                variant="primary"
+                label={saving ? 'Đang lưu…' : 'Lưu khách hàng'}
+                icon={<Plus size={16} strokeWidth={1.5} aria-hidden="true" />}
+                isDisabled={saving}
+                isLoading={saving}
               />
-              {errors.email ? (
-                <p className="crm-error" role="alert">
-                  {errors.email}
-                </p>
-              ) : null}
             </div>
-
-            <div className="crm-field">
-              <label htmlFor="crm-segment">Loại khách hàng</label>
-              <Select<CustomerSegment>
-                id="crm-segment"
-                value={segment}
-                onValueChange={setSegment}
-                options={SEGMENT_OPTIONS}
-                aria-label="Loại khách hàng"
-              />
-            </div>
-
-            <div className="crm-field">
-              <label htmlFor="crm-industry">Ngành</label>
-              <Select<string>
-                id="crm-industry"
-                value={industry}
-                onValueChange={setIndustry}
-                options={INDUSTRY_OPTIONS}
-                aria-label="Ngành"
-              />
-            </div>
-
-            <div className="crm-field">
-              <label htmlFor="crm-owner">Phụ trách</label>
-              <Select<string>
-                id="crm-owner"
-                value={ownerName}
-                onValueChange={setOwnerName}
-                options={ownerOptions}
-                aria-label="Phụ trách"
-              />
-            </div>
-
-            <div className="crm-field">
-              <label htmlFor="crm-stage">Trạng thái</label>
-              <Select<CustomerStage>
-                id="crm-stage"
-                value={stage}
-                onValueChange={setStage}
-                options={CUSTOMER_STAGE_OPTIONS}
-                aria-label="Trạng thái"
-              />
-            </div>
-          </div>
-
-          {errors.form ? (
-            <p className="crm-error crm-error--banner" role="alert">
-              {errors.form}
-            </p>
-          ) : null}
-
-          <div className="crm-modal__foot">
-            <button type="button" className="qx-btn" onClick={close} disabled={saving}>
-              Hủy
-            </button>
-            <button type="submit" className="qx-btn qx-btn--primary" disabled={saving}>
-              <Plus size={16} strokeWidth={1.5} aria-hidden="true" />
-              {saving ? 'Đang lưu' : 'Lưu khách hàng'}
-            </button>
-          </div>
-        </form>
-      </div>
-    </div>
+          </LayoutFooter>
+        }
+      />
+    </form>
   );
-
-  if (typeof document === 'undefined') return null;
-  return createPortal(dialog, document.body);
 }
 
 export interface CrmCustomersViewProps {
@@ -548,34 +616,15 @@ export function CrmCustomersView({
       setSearch(initialSearch);
     }
   }, [initialSearch]);
-  const [openRowMenuId, setOpenRowMenuId] = React.useState<string | null>(null);
   const [creating, setCreating] = React.useState(false);
   const [detailCustomerId, setDetailCustomerId] = React.useState<string | null>(null);
+  const [deleteTarget, setDeleteTarget] = React.useState<CustomerRow | null>(null);
 
   const importInputRef = React.useRef<HTMLInputElement>(null);
-  const pageRef = React.useRef<HTMLElement>(null);
+  const tabIdPrefix = React.useId();
+  const panelId = React.useId();
 
-  React.useEffect(() => {
-    if (!openRowMenuId) return;
-    function onDocClick(event: MouseEvent) {
-      if (!pageRef.current?.contains(event.target as Node)) {
-        setOpenRowMenuId(null);
-      }
-    }
-    function onKeyDown(event: KeyboardEvent) {
-      if (event.key === 'Escape') {
-        setOpenRowMenuId(null);
-      }
-    }
-    document.addEventListener('mousedown', onDocClick);
-    document.addEventListener('keydown', onKeyDown);
-    return () => {
-      document.removeEventListener('mousedown', onDocClick);
-      document.removeEventListener('keydown', onKeyDown);
-    };
-  }, [openRowMenuId]);
-
-  const ownerFilterOptions = React.useMemo<SelectOption<string>[]>(
+  const ownerFilterOptions = React.useMemo<SelectorOptionItem[]>(
     () => [
       { value: 'all', label: 'Tất cả phụ trách' },
       ...ownerNames.map((name) => ({ value: name, label: name })),
@@ -585,16 +634,16 @@ export function CrmCustomersView({
 
   if (loadError) {
     return (
-      <section className="qx-page crm-page" aria-label="Khách hàng" ref={pageRef}>
-          <StateRegion state="error" errorDescription={loadError} onRetry={onRetry} />
+      <section aria-label="Khách hàng" {...stylex.props(qcrmStyles.page)}>
+        <ErrorState description={loadError} onRetry={onRetry} />
       </section>
     );
   }
 
   if (customers === null) {
     return (
-      <section className="qx-page crm-page" aria-label="Khách hàng" ref={pageRef}>
-        <StateRegion state="loading" rows={5} />
+      <section aria-label="Khách hàng" {...stylex.props(qcrmStyles.page)}>
+        <LoadingSkeleton rows={5} label="Đang tải danh sách khách hàng" />
       </section>
     );
   }
@@ -629,7 +678,6 @@ export function CrmCustomersView({
         c.id === customerId ? { ...c, stage: nextStage, lastContact: stamped } : c,
       );
       onUpdateCustomers(nextList);
-      setOpenRowMenuId(null);
       toast.success(`Đã chuyển ${target.name} sang ${nextStage}`);
     };
 
@@ -665,8 +713,8 @@ export function CrmCustomersView({
     const applyDelete = () => {
       const nextList = customers.filter((c) => c.id !== customerId);
       onUpdateCustomers(nextList);
-      setOpenRowMenuId(null);
       if (detailCustomerId === customerId) setDetailCustomerId(null);
+      setDeleteTarget(null);
       toast.success(`Đã xóa khách hàng ${target.name}`);
     };
 
@@ -752,7 +800,6 @@ export function CrmCustomersView({
   }
 
   function handleCopyEmail(email: string) {
-    setOpenRowMenuId(null);
     if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
       void navigator.clipboard.writeText(email).then(
         () => toast.success(`Đã sao chép ${email}`),
@@ -761,6 +808,35 @@ export function CrmCustomersView({
       return;
     }
     toast.info(email);
+  }
+
+  function buildRowMenuItems(row: CustomerRow): DropdownMenuOption[] {
+    return [
+      {
+        id: 'detail',
+        label: 'Xem chi tiết KH',
+        onClick: () => setDetailCustomerId(row.id),
+      },
+      {
+        id: 'advance-stage',
+        label: 'Chuyển trạng thái tiếp theo',
+        onClick: () => {
+          void handleAdvanceStage(row.id);
+        },
+      },
+      {
+        id: 'copy-email',
+        label: 'Sao chép email',
+        onClick: () => handleCopyEmail(row.email),
+      },
+      { type: 'divider' },
+      {
+        id: 'delete',
+        label: 'Xóa khách hàng',
+        variant: 'destructive',
+        onClick: () => setDeleteTarget(row),
+      },
+    ];
   }
 
   const detailRow = detailCustomerId
@@ -773,319 +849,332 @@ export function CrmCustomersView({
     ? contacts.filter((c) => c.customerId === detailRow.id || c.customerName === detailRow.name).length
     : 0;
 
+  const segmentTabs: Array<{ id: 'all' | CustomerSegment; label: string; count: number }> = [
+    { id: 'all', label: 'Tất cả', count: customers.length },
+    { id: 'enterprise', label: 'Doanh nghiệp', count: enterpriseCount },
+    { id: 'individual', label: 'Cá nhân', count: individualCount },
+  ];
+
   return (
-    <section className="qx-page crm-page" aria-label="Khách hàng" ref={pageRef}>
-      <header className="qx-page-head">
-        <div>
-          <h1>Khách hàng</h1>
-          <p>Quản lý hồ sơ khách hàng doanh nghiệp và cá nhân đang theo dõi</p>
-        </div>
-        <div className="qx-actions">
-          <input
-            ref={importInputRef}
-            type="file"
-            accept=".csv,.xlsx,.json"
-            hidden
-            aria-label="Chọn tệp dữ liệu khách hàng"
-            onChange={handleImportFile}
-          />
-          <button
-            type="button"
-            className="qx-btn"
-            onClick={() => importInputRef.current?.click()}
-          >
-            <Upload size={16} strokeWidth={1.5} aria-hidden="true" />
-            Nhập dữ liệu
-          </button>
-          <button
-            type="button"
-            className="qx-btn qx-btn--primary"
-            onClick={() => setCreating(true)}
-          >
-            <Plus size={16} strokeWidth={1.5} aria-hidden="true" />
-            Thêm khách hàng
-          </button>
-        </div>
-      </header>
+    <section aria-label="Khách hàng" {...stylex.props(qcrmStyles.page)}>
+      <PageHeader
+        title="Khách hàng"
+        subtitle="Quản lý hồ sơ khách hàng doanh nghiệp và cá nhân đang theo dõi"
+        actions={
+          <>
+            <input
+              ref={importInputRef}
+              type="file"
+              accept=".csv,.xlsx,.json"
+              hidden
+              aria-label="Chọn tệp dữ liệu khách hàng"
+              onChange={handleImportFile}
+            />
+            <Button
+              variant="secondary"
+              label="Nhập dữ liệu"
+              icon={<Upload size={16} strokeWidth={1.5} aria-hidden="true" />}
+              onClick={() => importInputRef.current?.click()}
+            />
+            <Button
+              variant="primary"
+              label="Thêm khách hàng"
+              icon={<Plus size={16} strokeWidth={1.5} aria-hidden="true" />}
+              onClick={() => setCreating(true)}
+            />
+          </>
+        }
+      />
 
-      <div className="qx-stats" aria-label="Thống kê khách hàng">
-        <article className="qx-stat">
-          <div className="qx-stat__label">Tổng khách hàng</div>
-          <div className="qx-stat__value">{formatViCount(customers.length)}</div>
-          <div className="qx-stat__note">Hồ sơ đang lưu trong hệ thống</div>
-        </article>
+      <KpiGrid
+        ariaLabel="Thống kê khách hàng"
+        items={[
+          {
+            id: 'total-customers',
+            label: 'Tổng khách hàng',
+            value: formatViCount(customers.length),
+            note: 'Hồ sơ đang lưu trong hệ thống',
+          },
+          {
+            id: 'enterprise-customers',
+            label: 'Doanh nghiệp',
+            value: formatViCount(enterpriseCount),
+            note: 'Khách hàng tổ chức',
+          },
+          {
+            id: 'individual-customers',
+            label: 'Cá nhân',
+            value: formatViCount(individualCount),
+            note: 'Khách hàng cá nhân',
+          },
+          {
+            id: 'active-care',
+            label: 'Đang chăm sóc',
+            value: formatViCount(activeCareCount),
+            note: 'Khách hàng đã ký hoặc duy trì',
+            tone: 'success',
+          },
+        ]}
+      />
 
-        <article className="qx-stat">
-          <div className="qx-stat__label">Doanh nghiệp</div>
-          <div className="qx-stat__value">{formatViCount(enterpriseCount)}</div>
-          <div className="qx-stat__note">Khách hàng tổ chức</div>
-        </article>
-
-        <article className="qx-stat">
-          <div className="qx-stat__label">Cá nhân</div>
-          <div className="qx-stat__value">{formatViCount(individualCount)}</div>
-          <div className="qx-stat__note">Khách hàng cá nhân</div>
-        </article>
-
-        <article className="qx-stat">
-          <div className="qx-stat__label">Đang chăm sóc</div>
-          <div className="qx-stat__value">{formatViCount(activeCareCount)}</div>
-          <div className="qx-stat__note">Khách hàng đã ký hoặc duy trì</div>
-        </article>
-      </div>
-
-      <div className="crm-split-layout">
-        <div className="qx-card crm-list crm-split-main">
-          <div className="qx-card__head">
-            <h2 className="qx-card__title">
-              Danh sách khách hàng
-              <span className="qx-count">{formatViCount(visibleCustomers.length)}</span>
-            </h2>
-            <div className="crm-filter-controls">
-              <div className="crm-select-inline">
-                <Select<'all' | CustomerStage>
-                  value={stageFilter}
-                  onValueChange={setStageFilter}
-                  options={CUSTOMER_STAGE_FILTER_OPTIONS}
-                  controlSize="sm"
-                  aria-label="Lọc theo trạng thái khách hàng"
-                />
+      <div {...stylex.props(qcrmStyles.splitBody)}>
+        <div {...stylex.props(qcrmStyles.splitMain)}>
+          <Card padding={0} xstyle={qcrmStyles.sectionCard}>
+            <div {...stylex.props(qcrmStyles.cardHeadBar)}>
+              <div {...stylex.props(qcrmStyles.cardHeadMeta)}>
+                <Heading level={2}>Danh sách khách hàng</Heading>
+                <Badge variant="neutral" label={formatViCount(visibleCustomers.length)} />
               </div>
-              <div className="crm-select-inline">
-                <Select<string>
-                  value={ownerFilter}
-                  onValueChange={setOwnerFilter}
-                  options={ownerFilterOptions}
-                  controlSize="sm"
-                  aria-label="Lọc theo phụ trách"
+              <div {...stylex.props(qcrmStyles.filterControls)}>
+                <div {...stylex.props(qcrmStyles.filterSelectItem)}>
+                  <Selector
+                    label="Lọc theo trạng thái khách hàng"
+                    isLabelHidden
+                    size="sm"
+                    width="100%"
+                    value={stageFilter}
+                    onChange={(val) => {
+                      if (val) setStageFilter(val as 'all' | CustomerStage);
+                    }}
+                    options={CUSTOMER_STAGE_FILTER_OPTIONS}
+                  />
+                </div>
+                <div {...stylex.props(qcrmStyles.filterSelectItem)}>
+                  <Selector
+                    label="Lọc theo phụ trách"
+                    isLabelHidden
+                    size="sm"
+                    width="100%"
+                    value={ownerFilter}
+                    onChange={(val) => {
+                      if (val) setOwnerFilter(val);
+                    }}
+                    options={ownerFilterOptions}
+                  />
+                </div>
+              </div>
+            </div>
+
+            <div {...stylex.props(qcrmStyles.toolbar)}>
+              <div {...stylex.props(qcrmStyles.tabStripWrap)}>
+                <TabList
+                  value={tab}
+                  onChange={(val) => setTab(val as 'all' | CustomerSegment)}
+                  size="sm"
+                  role="tablist"
+                  aria-label="Loại khách hàng"
+                >
+                  {segmentTabs.map((item) => (
+                    <Tab
+                      key={item.id}
+                      id={`${tabIdPrefix}-${item.id}`}
+                      value={item.id}
+                      label={item.label}
+                      endContent={<Badge variant="neutral" label={formatViCount(item.count)} />}
+                      panelId={panelId}
+                    />
+                  ))}
+                </TabList>
+              </div>
+
+              <div {...stylex.props(qcrmStyles.toolbarSearch)}>
+                <TextInput
+                  type="search"
+                  label="Tìm khách hàng"
+                  isLabelHidden
+                  size="sm"
+                  width="100%"
+                  hasClear
+                  startIcon={<Search size={15} strokeWidth={1.5} aria-hidden="true" />}
+                  value={search}
+                  onChange={setSearch}
+                  placeholder="Tìm khách hàng"
                 />
               </div>
             </div>
-          </div>
 
-          <div className="crm-toolbar">
-            <div className="qx-tabs" role="tablist" aria-label="Loại khách hàng">
-              <button
-                type="button"
-                role="tab"
-                className="qx-tab"
-                aria-selected={tab === 'all'}
-                onClick={() => setTab('all')}
-              >
-                Tất cả ({formatViCount(customers.length)})
-              </button>
-              <button
-                type="button"
-                role="tab"
-                className="qx-tab"
-                aria-selected={tab === 'enterprise'}
-                onClick={() => setTab('enterprise')}
-              >
-                Doanh nghiệp ({formatViCount(enterpriseCount)})
-              </button>
-              <button
-                type="button"
-                role="tab"
-                className="qx-tab"
-                aria-selected={tab === 'individual'}
-                onClick={() => setTab('individual')}
-              >
-                Cá nhân ({formatViCount(individualCount)})
-              </button>
-            </div>
-
-            <label className="qx-field-search">
-              <Search size={16} strokeWidth={1.5} aria-hidden="true" />
-              <input
-                type="search"
-                value={search}
-                onChange={(e) => setSearch(e.target.value)}
-                placeholder="Tìm khách hàng"
-                aria-label="Tìm khách hàng"
-              />
-            </label>
-          </div>
-
-          <div className="crm-table-wrap">
-            {visibleCustomers.length === 0 ? (
-              <div className="crm-empty">Không tìm thấy khách hàng phù hợp với bộ lọc hiện tại</div>
-            ) : (
-              <table className="qx-table" aria-label="Danh sách khách hàng">
-                <thead>
-                  <tr>
-                    <th scope="col">Khách hàng</th>
-                    <th scope="col">Loại</th>
-                    <th scope="col">Ngành</th>
-                    <th scope="col">Phụ trách</th>
-                    <th scope="col">Trạng thái</th>
-                    <th scope="col">Liên hệ gần nhất</th>
-                    <th scope="col" aria-label="Thao tác" />
-                  </tr>
-                </thead>
-                <tbody>
-                  {visibleCustomers.map((row) => (
-                    <tr
-                      key={row.id}
-                      className="is-clickable"
-                      aria-selected={detailCustomerId === row.id ? 'true' : undefined}
-                      onClick={(event) => {
-                        if ((event.target as HTMLElement).closest('button, a, input, [role="menu"]')) {
-                          return;
-                        }
-                        setDetailCustomerId(row.id);
-                      }}
-                    >
-                      <td>
-                        <div className="crm-customer">
-                          <span className="qx-avatar" aria-hidden="true">
-                            {row.code}
-                          </span>
-                          <span className="crm-customer__text">
-                            <span className="crm-customer__name">{row.name}</span>
-                            <span className="crm-customer__mail">{row.email}</span>
-                          </span>
-                        </div>
-                      </td>
-                      <td>{row.segment === 'enterprise' ? 'Doanh nghiệp' : 'Cá nhân'}</td>
-                      <td>{row.industry}</td>
-                      <td>
-                        <span className="qx-person crm-owner">
-                          <span className="qx-avatar qx-avatar--sm" aria-hidden="true">
-                            {row.ownerInitials}
-                          </span>
-                          <span>{row.ownerName}</span>
-                        </span>
-                      </td>
-                      <td>
-                        <span className={`qx-badge ${CUSTOMER_STAGE_BADGE[row.stage]}`}>
-                          {row.stage}
-                        </span>
-                      </td>
-                      <td className="crm-num">{row.lastContact}</td>
-                      <td className="crm-row-actions">
-                        <CrmRowMenu
-                          open={openRowMenuId === row.id}
-                          onOpenChange={(nextOpen) => setOpenRowMenuId(nextOpen ? row.id : null)}
-                          triggerLabel={`Thao tác với ${row.name}`}
-                          menuLabel={`Thao tác ${row.name}`}
-                        >
-                          <button
-                            type="button"
-                            role="menuitem"
-                            className="crm-row-menu__item"
-                            onClick={() => {
-                              setOpenRowMenuId(null);
+            <div id={panelId} role="tabpanel" aria-labelledby={`${tabIdPrefix}-${tab}`}>
+              {visibleCustomers.length === 0 ? (
+                <div {...stylex.props(qcrmStyles.emptyPad)}>
+                  <EmptyState title="Không tìm thấy khách hàng phù hợp với bộ lọc hiện tại" />
+                </div>
+              ) : (
+                <div {...stylex.props(qcrmStyles.tableScroll)}>
+                  <Table
+                    density="balanced"
+                    dividers="rows"
+                    hasHover
+                    aria-label="Danh sách khách hàng"
+                  >
+                    <TableHeader>
+                      <TableRow isHeaderRow>
+                        <TableHeaderCell>Khách hàng</TableHeaderCell>
+                        <TableHeaderCell>Loại</TableHeaderCell>
+                        <TableHeaderCell>Ngành</TableHeaderCell>
+                        <TableHeaderCell>Phụ trách</TableHeaderCell>
+                        <TableHeaderCell>Trạng thái</TableHeaderCell>
+                        <TableHeaderCell>Liên hệ gần nhất</TableHeaderCell>
+                        <TableHeaderCell aria-label="Thao tác" />
+                      </TableRow>
+                    </TableHeader>
+                    <TableBody>
+                      {visibleCustomers.map((row) => {
+                        const selected = detailCustomerId === row.id;
+                        return (
+                          <TableRow
+                            key={row.id}
+                            data-selected={selected ? 'true' : undefined}
+                            xstyle={
+                              selected
+                                ? [qcrmStyles.clickableRow, qcrmStyles.selectedRow]
+                                : [qcrmStyles.clickableRow]
+                            }
+                            onClick={(event) => {
+                              if ((event.target as HTMLElement).closest('button, a, input, [role="menu"]')) {
+                                return;
+                              }
                               setDetailCustomerId(row.id);
                             }}
                           >
-                            Xem chi tiết KH
-                          </button>
-                          <button
-                            type="button"
-                            role="menuitem"
-                            className="crm-row-menu__item"
-                            onClick={() => handleAdvanceStage(row.id)}
-                          >
-                            Chuyển trạng thái tiếp theo
-                          </button>
-                          <button
-                            type="button"
-                            role="menuitem"
-                            className="crm-row-menu__item"
-                            onClick={() => handleCopyEmail(row.email)}
-                          >
-                            Sao chép email
-                          </button>
-                          <button
-                            type="button"
-                            role="menuitem"
-                            className="crm-row-menu__item crm-row-menu__item--danger"
-                            onClick={() => handleDeleteCustomer(row.id)}
-                          >
-                            Xóa khách hàng
-                          </button>
-                        </CrmRowMenu>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            )}
-          </div>
+                            <TableCell>
+                              <HStack gap={2} vAlign="center">
+                                <Avatar name={row.name} size="sm" tooltip={false} />
+                                <VStack gap={0.5}>
+                                  <button
+                                    type="button"
+                                    aria-current={selected ? 'true' : undefined}
+                                    onClick={(event) => {
+                                      event.stopPropagation();
+                                      setDetailCustomerId(row.id);
+                                    }}
+                                    {...stylex.props(qcrmStyles.rowTriggerBtn)}
+                                  >
+                                    {row.name}
+                                  </button>
+                                  <Text type="supporting" color="secondary">
+                                    {row.email}
+                                  </Text>
+                                </VStack>
+                              </HStack>
+                            </TableCell>
+                            <TableCell>
+                              <Text size="sm">
+                                {row.segment === 'enterprise' ? 'Doanh nghiệp' : 'Cá nhân'}
+                              </Text>
+                            </TableCell>
+                            <TableCell>
+                              <Text size="sm">{row.industry}</Text>
+                            </TableCell>
+                            <TableCell>
+                              <HStack gap={2} vAlign="center">
+                                <Avatar name={row.ownerName} size="xsm" tooltip={false} />
+                                <Text size="sm">{row.ownerName}</Text>
+                              </HStack>
+                            </TableCell>
+                            <TableCell>
+                              <Badge
+                                variant={CUSTOMER_STAGE_BADGE_VARIANT[row.stage]}
+                                label={row.stage}
+                              />
+                            </TableCell>
+                            <TableCell xstyle={qcrmStyles.nowrapCell}>
+                              <Text size="sm" hasTabularNumbers>
+                                {row.lastContact}
+                              </Text>
+                            </TableCell>
+                            <TableCell xstyle={qcrmStyles.nowrapCell}>
+                              <div
+                                {...stylex.props(qcrmStyles.interactiveSlot)}
+                                onClick={(event) => event.stopPropagation()}
+                              >
+                                <CrmRowMenu
+                                  triggerLabel={`Thao tác với ${row.name}`}
+                                  items={buildRowMenuItems(row)}
+                                />
+                              </div>
+                            </TableCell>
+                          </TableRow>
+                        );
+                      })}
+                    </TableBody>
+                  </Table>
+                </div>
+              )}
+            </div>
+          </Card>
         </div>
 
-        <ResponsiveDetailDrawer
+        <DetailDrawer
           open={Boolean(detailRow)}
-          onClose={() => setDetailCustomerId(null)}
+          onOpenChange={(nextOpen) => {
+            if (!nextOpen) setDetailCustomerId(null);
+          }}
           title={detailRow?.name ?? ''}
-          subtitle={detailRow ? `${detailRow.segment === 'enterprise' ? 'Doanh nghiệp' : 'Cá nhân'} · ${detailRow.industry}` : ''}
+          subtitle={
+            detailRow
+              ? `${detailRow.segment === 'enterprise' ? 'Doanh nghiệp' : 'Cá nhân'} · ${detailRow.industry}`
+              : ''
+          }
           footer={
             detailRow ? (
-              <>
-                <button type="button" className="qx-btn qx-btn--sm" onClick={() => handleCopyEmail(detailRow.email)}>
-                  Sao chép email
-                </button>
-                <button
-                  type="button"
-                  className="qx-btn qx-btn--sm"
-                  onClick={() => handleAdvanceStage(detailRow.id)}
-                >
-                  Chuyển trạng thái tiếp theo
-                </button>
-              </>
+              <div {...stylex.props(qcrmStyles.drawerActionsEnd)}>
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  label="Sao chép email"
+                  onClick={() => handleCopyEmail(detailRow.email)}
+                />
+                <Button
+                  variant="primary"
+                  size="sm"
+                  label="Chuyển trạng thái tiếp theo"
+                  onClick={() => {
+                    void handleAdvanceStage(detailRow.id);
+                  }}
+                />
+              </div>
             ) : null
           }
         >
           {detailRow ? (
-            <div className="crm-drawer-stack">
-              <dl className="qs-attribute-list">
-                <div className="qs-attribute-list__row">
-                  <dt className="qs-attribute-list__label">Email liên hệ</dt>
-                  <dd className="qs-attribute-list__value">{detailRow.email}</dd>
-                </div>
-                <div className="qs-attribute-list__row">
-                  <dt className="qs-attribute-list__label">Loại</dt>
-                  <dd className="qs-attribute-list__value">
-                    {detailRow.segment === 'enterprise' ? 'Doanh nghiệp' : 'Cá nhân'}
-                  </dd>
-                </div>
-                <div className="qs-attribute-list__row">
-                  <dt className="qs-attribute-list__label">Ngành</dt>
-                  <dd className="qs-attribute-list__value">{detailRow.industry}</dd>
-                </div>
-                <div className="qs-attribute-list__row">
-                  <dt className="qs-attribute-list__label">Phụ trách</dt>
-                  <dd className="qs-attribute-list__value">{detailRow.ownerName}</dd>
-                </div>
-                <div className="qs-attribute-list__row">
-                  <dt className="qs-attribute-list__label">Liên hệ gần nhất</dt>
-                  <dd className="qs-attribute-list__value">{detailRow.lastContact}</dd>
-                </div>
-                <div className="qs-attribute-list__row">
-                  <dt className="qs-attribute-list__label">Cơ hội liên quan</dt>
-                  <dd className="qs-attribute-list__value">{detailOppsCount} cơ hội</dd>
-                </div>
-                <div className="qs-attribute-list__row">
-                  <dt className="qs-attribute-list__label">Đầu mối liên hệ</dt>
-                  <dd className="qs-attribute-list__value">{detailContactsCount} đầu mối</dd>
-                </div>
-              </dl>
+            <div {...stylex.props(qcrmStyles.drawerStack)}>
+              <MetadataList>
+                <MetadataListItem label="Email liên hệ">{detailRow.email}</MetadataListItem>
+                <MetadataListItem label="Loại">
+                  {detailRow.segment === 'enterprise' ? 'Doanh nghiệp' : 'Cá nhân'}
+                </MetadataListItem>
+                <MetadataListItem label="Ngành">{detailRow.industry}</MetadataListItem>
+                <MetadataListItem label="Phụ trách">{detailRow.ownerName}</MetadataListItem>
+                <MetadataListItem label="Liên hệ gần nhất">
+                  <Text size="sm" hasTabularNumbers>
+                    {detailRow.lastContact}
+                  </Text>
+                </MetadataListItem>
+                <MetadataListItem label="Cơ hội liên quan">
+                  <Text size="sm" hasTabularNumbers>
+                    {`${detailOppsCount} cơ hội`}
+                  </Text>
+                </MetadataListItem>
+                <MetadataListItem label="Đầu mối liên hệ">
+                  <Text size="sm" hasTabularNumbers>
+                    {`${detailContactsCount} đầu mối`}
+                  </Text>
+                </MetadataListItem>
+              </MetadataList>
 
-              <div className="crm-field">
-                <label htmlFor="crm-detail-stage">Cập nhật trạng thái</label>
-                <Select<CustomerStage>
-                  id="crm-detail-stage"
-                  value={detailRow.stage}
-                  onValueChange={(next) => {
-                    void handleUpdateStage(detailRow.id, next);
-                  }}
-                  options={CUSTOMER_STAGE_OPTIONS}
-                  aria-label="Cập nhật trạng thái khách hàng"
-                />
-              </div>
+              <Selector
+                id="crm-detail-stage"
+                label="Cập nhật trạng thái khách hàng"
+                width="100%"
+                value={detailRow.stage}
+                onChange={(next) => {
+                  if (next) void handleUpdateStage(detailRow.id, next as CustomerStage);
+                }}
+                options={CUSTOMER_STAGE_OPTIONS}
+              />
             </div>
           ) : null}
-        </ResponsiveDetailDrawer>
+        </DetailDrawer>
       </div>
 
       <CreateCustomerModal
@@ -1099,6 +1188,25 @@ export function CrmCustomersView({
           const nextList = [created, ...customers.filter((c) => c.id !== created.id)];
           onUpdateCustomers(nextList);
           toast.success(`Đã thêm khách hàng ${created.name}`);
+        }}
+      />
+
+      <ConfirmDialog
+        open={Boolean(deleteTarget)}
+        onOpenChange={(nextOpen) => {
+          if (!nextOpen) setDeleteTarget(null);
+        }}
+        title="Xóa khách hàng?"
+        description={
+          deleteTarget
+            ? `Bạn có chắc chắn muốn xóa hồ sơ khách hàng ${deleteTarget.name}?`
+            : ''
+        }
+        confirmLabel="Xóa khách hàng"
+        onConfirm={() => {
+          if (deleteTarget) {
+            void handleDeleteCustomer(deleteTarget.id);
+          }
         }}
       />
     </section>

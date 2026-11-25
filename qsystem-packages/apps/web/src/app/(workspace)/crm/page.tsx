@@ -1,5 +1,6 @@
 import type { Metadata } from 'next';
 import { Suspense } from 'react';
+import { LoadingSkeleton } from '../../../components/ui';
 import { CrmWorkspace } from '../../../components/qcrm/CrmCustomers';
 
 export const metadata: Metadata = {
@@ -8,7 +9,7 @@ export const metadata: Metadata = {
 
 export default function CrmPage() {
   return (
-    <Suspense fallback={null}>
+    <Suspense fallback={<LoadingSkeleton rows={6} label="Đang tải phân hệ QCRM" />}>
       <CrmWorkspace />
     </Suspense>
   );
