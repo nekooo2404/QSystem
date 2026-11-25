@@ -2,7 +2,7 @@
 
 import * as React from 'react';
 import { MeResponseSchema, type MeResponse } from '@qsystem/contracts';
-import { StateRegion } from '@qsystem/ui';
+import { PageState } from '../../../components/ui';
 import { QSocialWorkspace } from '../../../components/qsocial/QSocialWorkspace';
 import { apiFetch } from '../../../lib/api/client';
 import { useSession } from '../../../lib/auth/session-context';
@@ -65,8 +65,8 @@ export default function SocialPage() {
   }, [sessionMe, loadMe]);
 
   if (failed) {
-    return <StateRegion state="error" onRetry={loadMe} />;
+    return <PageState state="error" onRetry={loadMe} />;
   }
-  if (!me) return <StateRegion state="loading" rows={6} />;
+  if (!me) return <PageState state="loading" rows={6} loadingLabel="Đang tải bảng tin nội bộ" />;
   return <QSocialWorkspace me={me} />;
 }

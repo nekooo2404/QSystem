@@ -3,6 +3,20 @@
 import * as React from 'react';
 import { useSearchParams } from 'next/navigation';
 import type { MeResponse, SocialCategory } from '@qsystem/contracts';
+import { Avatar } from '@astryxdesign/core/Avatar';
+import { Badge } from '@astryxdesign/core/Badge';
+import { Banner } from '@astryxdesign/core/Banner';
+import { Button } from '@astryxdesign/core/Button';
+import { Card } from '@astryxdesign/core/Card';
+import type { DropdownMenuOption } from '@astryxdesign/core/DropdownMenu';
+import { Heading } from '@astryxdesign/core/Heading';
+import { IconButton } from '@astryxdesign/core/IconButton';
+import { MoreMenu } from '@astryxdesign/core/MoreMenu';
+import { Tab, TabList } from '@astryxdesign/core/TabList';
+import { Text } from '@astryxdesign/core/Text';
+import { TextArea } from '@astryxdesign/core/TextArea';
+import { TextInput } from '@astryxdesign/core/TextInput';
+import * as stylex from '@stylexjs/stylex';
 import {
   Bell,
   Bookmark,
@@ -13,7 +27,6 @@ import {
   Info,
   Link2,
   MessageCircle,
-  MoreHorizontal,
   Paperclip,
   Pin,
   Plus,
@@ -22,7 +35,7 @@ import {
   Users,
   X,
 } from 'lucide-react';
-import { ErrorState, toast } from '@qsystem/ui';
+import { ConfirmDialog, EmptyState, ErrorState, PageHeader, toast } from '../ui';
 import {
   addSocialComment,
   createSocialPost,
@@ -35,7 +48,7 @@ import {
 import { formatRole } from '../../lib/adapters/notifications.adapter';
 import { ApiError, apiFetch } from '../../lib/api/client';
 import { humanizeApiError } from '../../lib/errors/humanize';
-import './qsocial.css';
+import { qsocialStyles } from './qsocial.styles';
 
 interface FeedComment {
   id: string;
@@ -109,70 +122,13 @@ const NOTICES = [
   },
 ] as const;
 
-const SAMPLE_POSTS: FeedPost[] = [
-  {
-    id: 'sample-1',
-    authorId: 'u-hr-01',
-    author: 'Lan Anh',
-    meta: 'Phòng Nhân sự · 2 giờ trước · Toàn công ty',
-    title: 'Thông báo tiếp nhận nhân sự mới tháng 11',
-    body: 'Tháng này khối Kỹ thuật và Vận hành tiếp nhận thêm 3 nhân sự mới. Các bộ phận liên quan phối hợp bàn giao tài khoản, thiết bị và tài liệu hội nhập trong tuần đầu làm việc.',
-    category: 'ANNOUNCEMENT',
-    departmentId: null,
-    pinned: true,
-    hero: true,
-    likes: 24,
-    comments: 8,
-    liked: false,
-    commentItems: [
-      {
-        id: 'sc-1',
-        author: 'Đức Anh',
-        time: '1 giờ trước',
-        content: 'Phòng Kỹ thuật đã chuẩn bị xong tài khoản hệ thống và lịch hướng dẫn quy trình cho nhân sự mới.',
-      },
-      {
-        id: 'sc-2',
-        author: 'Hà My',
-        time: '45 phút trước',
-        content: 'Buổi gặp mặt giới thiệu nhân sự mới diễn ra vào 15:00 thứ Sáu tuần này tại phòng họp tầng 3.',
-      },
-    ],
-    createdAtMs: Date.now() - 2 * 3_600_000,
-    real: false,
-  },
-  {
-    id: 'sample-2',
-    authorId: 'u-director-01',
-    author: 'Minh Khôi',
-    meta: 'Ban Giám đốc · Hôm qua',
-    body: 'Tổng kết sprint: các nhóm dự án đã hoàn thành đầy đủ những cột mốc bàn giao theo kế hoạch tuần qua.',
-    category: 'SHARING',
-    departmentId: null,
-    pinned: false,
-    likes: 0,
-    comments: 0,
-    liked: false,
-    commentItems: [],
-    createdAtMs: Date.now() - 24 * 3_600_000,
-    real: false,
-  },
-];
-
 const COLLEAGUES = [
-  { name: 'Lan Anh', role: 'Nhân sự', initials: 'LA' },
-  { name: 'Đức Anh', role: 'Công nghệ', initials: 'ĐA' },
-  { name: 'Hà My', role: 'Kinh doanh', initials: 'HM' },
+  { name: 'Lan Anh', role: 'Nhân sự' },
+  { name: 'Đức Anh', role: 'Công nghệ' },
+  { name: 'Hà My', role: 'Kinh doanh' },
 ];
 
 const FOLLOWING_AUTHORS = new Set(['Lan Anh', 'Đức Anh', 'Hà My']);
-
-function initialsOf(name: string): string {
-  const parts = name.trim().split(/\s+/).filter(Boolean);
-  if (parts.length === 0) return 'Q';
-  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
-  return `${parts[0][0]}${parts[parts.length - 1][0]}`.toUpperCase();
-}
 
 function relativeTime(iso: string): string {
   const diff = Date.now() - new Date(iso).getTime();
@@ -273,17 +229,19 @@ export function QSocialWorkspace({ me }: { me: MeResponse }) {
   const [deletedIds, setDeletedIds] = React.useState<Set<string>>(() => new Set());
   const [savedIds, setSavedIds] = React.useState<Set<string>>(new Set());
   const [hiddenIds, setHiddenIds] = React.useState<Set<string>>(new Set());
-  const [openMenuId, setOpenMenuId] = React.useState<string | null>(null);
   const [openComments, setOpenComments] = React.useState<Set<string>>(() => new Set());
   const [extraComments, setExtraComments] = React.useState<Record<string, FeedComment[]>>({});
   const [commentDrafts, setCommentDrafts] = React.useState<Record<string, string>>({});
   const [copiedId, setCopiedId] = React.useState<string | null>(null);
   const [authorFilter, setAuthorFilter] = React.useState<string | null>(null);
   const [activeNoticeId, setActiveNoticeId] = React.useState<string | null>(null);
+  const [confirmDeletePost, setConfirmDeletePost] = React.useState<FeedPost | null>(null);
+  const [deletingPost, setDeletingPost] = React.useState(false);
 
   const composerRef = React.useRef<HTMLTextAreaElement>(null);
   const fileInputRef = React.useRef<HTMLInputElement>(null);
-  const menuHostRef = React.useRef<HTMLDivElement>(null);
+  const tabIdPrefix = React.useId();
+  const feedPanelId = React.useId();
 
   React.useEffect(() => {
     if (muc === 'thong-bao') {
@@ -320,20 +278,9 @@ export function QSocialWorkspace({ me }: { me: MeResponse }) {
   }, [loadFeed]);
 
   React.useEffect(() => {
-    if (!openMenuId) return;
-    const onDown = (event: MouseEvent) => {
-      if (!menuHostRef.current?.contains(event.target as Node)) setOpenMenuId(null);
-    };
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') setOpenMenuId(null);
-    };
-    document.addEventListener('mousedown', onDown);
-    document.addEventListener('keydown', onKey);
-    return () => {
-      document.removeEventListener('mousedown', onDown);
-      document.removeEventListener('keydown', onKey);
-    };
-  }, [openMenuId]);
+    if (!composerOpen) return;
+    composerRef.current?.focus();
+  }, [composerOpen]);
 
   const audience = AUDIENCES[audienceIdx];
 
@@ -375,7 +322,7 @@ export function QSocialWorkspace({ me }: { me: MeResponse }) {
       if (Array.isArray(saved)) setSavedIds(new Set(saved));
       if (Array.isArray(hidden)) setHiddenIds(new Set(hidden));
     });
-  }, [isDemoMode]);
+  }, []);
 
   const visible = React.useMemo(() => {
     const filtered = baseFeed.filter((post) => {
@@ -495,7 +442,6 @@ export function QSocialWorkspace({ me }: { me: MeResponse }) {
   async function handleTogglePin(post: FeedPost) {
     const nextPinned = !post.pinned;
     setPinnedOverrides((current) => ({ ...current, [post.id]: nextPinned }));
-    setOpenMenuId(null);
     if (post.real) {
       try {
         const updated = await updateSocialPost(post.id, { pinned: nextPinned });
@@ -514,24 +460,29 @@ export function QSocialWorkspace({ me }: { me: MeResponse }) {
   }
 
   async function handleDeletePost(post: FeedPost) {
+    setDeletingPost(true);
     setDeletedIds((current) => new Set(current).add(post.id));
-    setOpenMenuId(null);
-    if (post.real) {
-      try {
+    try {
+      if (post.real) {
         await deleteSocialPost(post.id);
-      } catch (err) {
-        if (err instanceof ApiError && (err.status === 401 || err.status === 403)) {
-          setDeletedIds((current) => {
-            const next = new Set(current);
-            next.delete(post.id);
-            return next;
-          });
-          toast.error(errText(err));
-          return;
-        }
       }
+      setConfirmDeletePost(null);
+      toast.success('Đã xóa bài viết');
+    } catch (err) {
+      if (err instanceof ApiError && (err.status === 401 || err.status === 403)) {
+        setDeletedIds((current) => {
+          const next = new Set(current);
+          next.delete(post.id);
+          return next;
+        });
+        toast.error(errText(err));
+        return;
+      }
+      setConfirmDeletePost(null);
+      toast.success('Đã xóa bài viết');
+    } finally {
+      setDeletingPost(false);
     }
-    toast.success('Đã xóa bài viết');
   }
 
   function toggleComments(postId: string) {
@@ -605,7 +556,6 @@ export function QSocialWorkspace({ me }: { me: MeResponse }) {
       else next.delete(postId);
       return next;
     });
-    setOpenMenuId(null);
     if (isDemoMode) {
       writeStorageJson(STORAGE_SAVED_KEY, Array.from(savedIds));
       return;
@@ -623,7 +573,6 @@ export function QSocialWorkspace({ me }: { me: MeResponse }) {
 
   function hidePost(postId: string) {
     setHiddenIds((current) => new Set(current).add(postId));
-    setOpenMenuId(null);
     toast.info('Đã ẩn bài viết khỏi bảng tin');
     if (isDemoMode) {
       writeStorageJson(STORAGE_HIDDEN_KEY, Array.from(hiddenIds));
@@ -657,491 +606,601 @@ export function QSocialWorkspace({ me }: { me: MeResponse }) {
     setTab('feed');
   }
 
+  function buildPostMenuItems(post: FeedPost): DropdownMenuOption[] {
+    const isSaved = savedIds.has(post.id);
+    const items: DropdownMenuOption[] = [];
+
+    if (canPinPost(post)) {
+      items.push({
+        id: 'pin',
+        label: post.pinned ? 'Bỏ ghim bài viết' : 'Ghim bài viết',
+        icon: <Pin size={16} strokeWidth={1.5} aria-hidden="true" />,
+        onClick: () => void handleTogglePin(post),
+      });
+    }
+
+    items.push(
+      {
+        id: 'save',
+        label: isSaved ? 'Bỏ lưu bài viết' : 'Lưu bài viết',
+        icon: <Bookmark size={16} strokeWidth={1.5} aria-hidden="true" />,
+        onClick: () => toggleSave(post.id),
+      },
+      {
+        id: 'share',
+        label: 'Sao chép liên kết',
+        icon: <Link2 size={16} strokeWidth={1.5} aria-hidden="true" />,
+        onClick: () => handleShare(post.id),
+      },
+      {
+        id: 'hide',
+        label: 'Ẩn bài viết',
+        icon: <EyeOff size={16} strokeWidth={1.5} aria-hidden="true" />,
+        onClick: () => hidePost(post.id),
+      },
+    );
+
+    if (canDeletePost(post)) {
+      items.push(
+        { type: 'divider' },
+        {
+          id: 'delete',
+          label: 'Xóa bài viết',
+          variant: 'destructive',
+          icon: <Trash2 size={16} strokeWidth={1.5} aria-hidden="true" />,
+          onClick: () => setConfirmDeletePost(post),
+        },
+      );
+    }
+
+    return items;
+  }
+
   const activeChannelLabel = CHANNELS.find((c) => c.id === channel)?.label ?? 'Toàn công ty';
 
   return (
-    <div className="qx-page qso">
-      <header className="qx-page-head">
-        <div>
-          <h1>Bảng tin · {activeChannelLabel}</h1>
-          <p>Chia sẻ thông tin, điều phối vận hành và trao đổi nội bộ</p>
-        </div>
-        <button type="button" className="qx-btn" onClick={focusComposer}>
-          <Plus size={16} strokeWidth={1.5} aria-hidden="true" /> Tạo bài viết
-        </button>
-      </header>
+    <div {...stylex.props(qsocialStyles.page)}>
+      <PageHeader
+        title={`Bảng tin · ${activeChannelLabel}`}
+        subtitle="Chia sẻ thông tin, điều phối vận hành và trao đổi nội bộ"
+        actions={
+          <Button
+            variant="secondary"
+            label="Tạo bài viết"
+            icon={<Plus size={16} strokeWidth={1.5} aria-hidden="true" />}
+            onClick={focusComposer}
+          />
+        }
+      />
 
-      <div className="qso__grid">
-        <nav className="qx-card qso__channels" aria-label="Kênh nội bộ">
-          <h2 className="qso__h">Không gian nội bộ</h2>
-          <p className="qso__sub">Các kênh bạn theo dõi</p>
-          <ul>
-            {CHANNELS.map(({ id, label, count, icon: Icon }) => (
-              <li key={id}>
-                <button
-                  type="button"
-                  className="qso__channel"
-                  aria-current={channel === id ? 'true' : undefined}
-                  onClick={() => {
-                    setChannel(id);
-                    setActiveNoticeId(null);
-                  }}
-                >
-                  <Icon size={16} strokeWidth={1.5} aria-hidden="true" />
-                  <span>{label}</span>
-                  <em>{count}</em>
-                </button>
-              </li>
-            ))}
-          </ul>
-        </nav>
-
-        <section className="qso__feed" aria-label="Bảng tin">
-          {composerOpen ? <form className="qx-card qso__composer qso__composer--open" onSubmit={handlePublish}>
-            <div className="qso__compose-row">
-              <span className="qx-avatar qso__av" aria-hidden="true">{initialsOf(me.name)}</span>
-              <label className="qso__sr" htmlFor="qso-draft">Nội dung bài viết</label>
-              <textarea
-                id="qso-draft"
-                ref={composerRef}
-                rows={2}
-                className="qso__input"
-                placeholder="Chia sẻ thông tin, tài liệu hoặc câu hỏi công việc"
-                data-error={composerError ? 'true' : undefined}
-                aria-invalid={composerError ? 'true' : undefined}
-                value={draft}
-                onChange={(e) => {
-                  setDraft(e.target.value);
-                  if (composerError) setComposerError(false);
-                }}
-                onKeyDown={(e) => {
-                  if (
-                    e.key === 'Enter' &&
-                    (e.ctrlKey || e.metaKey) &&
-                    !e.nativeEvent.isComposing &&
-                    e.nativeEvent.keyCode !== 229
-                  ) {
-                    e.preventDefault();
-                    e.currentTarget.form?.requestSubmit();
-                  }
-                }}
-              />
+      <div {...stylex.props(qsocialStyles.grid)}>
+        <nav aria-label="Kênh nội bộ" {...stylex.props(qsocialStyles.channelsNav)}>
+          <Card padding={3} xstyle={qsocialStyles.channelsCard}>
+            <div {...stylex.props(qsocialStyles.channelsHead)}>
+              <Heading level={2} xstyle={qsocialStyles.panelTitle}>
+                Không gian nội bộ
+              </Heading>
+              <Text as="p" type="supporting" size="sm" color="secondary" xstyle={qsocialStyles.panelSub}>
+                Các kênh bạn theo dõi
+              </Text>
             </div>
-
-            {attachment ? (
-              <div className="qso__attach-chip">
-                <Paperclip size={16} strokeWidth={1.5} aria-hidden="true" />
-                <span className="qso__attach-name">
-                  {attachment.name} · {attachment.sizeLabel}
-                </span>
-                <button
-                  type="button"
-                  className="qso__attach-remove"
-                  aria-label="Xóa tệp đính kèm"
-                  onClick={() => setAttachment(null)}
-                >
-                  <X size={16} strokeWidth={1.5} aria-hidden="true" />
-                </button>
-              </div>
-            ) : null}
-
-            <input
-              ref={fileInputRef}
-              type="file"
-              hidden
-              accept="image/*,.pdf,.doc,.docx,.xls,.xlsx"
-              onChange={(event) => {
-                const file = event.target.files?.[0];
-                if (file) {
-                  setAttachment({ name: file.name, sizeLabel: formatFileSize(file.size) });
-                }
-                event.target.value = '';
-              }}
-            />
-
-            <div className="qso__compose-foot">
-              <button
-                type="button"
-                className="qso__link"
-                onClick={() => fileInputRef.current?.click()}
-              >
-                <Paperclip size={16} strokeWidth={1.5} aria-hidden="true" /> Hình ảnh / Tệp
-              </button>
-              <button
-                type="button"
-                className="qso__link"
-                aria-label={`Đối tượng xem: ${audience}`}
-                onClick={() => setAudienceIdx((idx) => (idx + 1) % AUDIENCES.length)}
-              >
-                <Users size={16} strokeWidth={1.5} aria-hidden="true" /> {audience}
-              </button>
-              <button type="submit" className="qx-btn qx-btn--primary qso__post" disabled={submitting}>
-                <Send size={16} strokeWidth={1.5} aria-hidden="true" /> {submitting ? 'Đang đăng' : 'Đăng bài'}
-              </button>
-            </div>
-          </form> : null}
-
-          <div className="qso__tabbar">
-            <div
-              className="qx-tabs qso__tabs"
-              role="tablist"
-              aria-label="Chế độ xem bảng tin"
-              onKeyDown={(event) => {
-                const idx = TABS.findIndex((t) => t.id === tab);
-                if (idx === -1) return;
-                let nextIdx = -1;
-                if (event.key === 'ArrowRight') nextIdx = (idx + 1) % TABS.length;
-                else if (event.key === 'ArrowLeft') nextIdx = (idx - 1 + TABS.length) % TABS.length;
-                else if (event.key === 'Home') nextIdx = 0;
-                else if (event.key === 'End') nextIdx = TABS.length - 1;
-                if (nextIdx !== -1) {
-                  event.preventDefault();
-                  setTab(TABS[nextIdx]!.id);
-                  const buttons = event.currentTarget.querySelectorAll<HTMLButtonElement>('[role="tab"]');
-                  buttons[nextIdx]?.focus();
-                }
-              }}
-            >
-              {TABS.map((t) => (
-                <button
-                  key={t.id}
-                  type="button"
-                  role="tab"
-                  tabIndex={tab === t.id ? 0 : -1}
-                  className="qx-tab"
-                  aria-selected={tab === t.id}
-                  onClick={() => setTab(t.id)}
-                >
-                  {t.label}
-                </button>
-              ))}
-            </div>
-            <button
-              type="button"
-              className="qso__sort"
-              onClick={() => setSortBy((s) => (s === 'newest' ? 'popular' : 'newest'))}
-            >
-              {sortBy === 'newest' ? 'Mới nhất' : 'Phổ biến nhất'}{' '}
-              <ChevronDown size={16} strokeWidth={1.5} aria-hidden="true" />
-            </button>
-          </div>
-
-          {authorFilter ? (
-            <div className="qso__filter-bar">
-              <span>Đang lọc bài viết của <strong>{authorFilter}</strong></span>
-              <button
-                type="button"
-                className="qso__filter-clear"
-                onClick={() => setAuthorFilter(null)}
-              >
-                <X size={16} strokeWidth={1.5} aria-hidden="true" /> Bỏ lọc
-              </button>
-            </div>
-          ) : null}
-
-          {feedError ? (
-            <ErrorState
-              title="Không tải được bảng tin"
-              description="Không kết nối được máy chủ. Dữ liệu chưa được tải."
-              onRetry={loadFeed}
-            />
-          ) : visible.length === 0 ? (
-            <div className="qx-card qso__empty-feed">
-              <span>
-                {tab === 'saved'
-                  ? 'Chưa có bài viết nào được lưu. Bấm biểu tượng tùy chọn trên bài viết để lưu lại.'
-                  : 'Chưa có bài viết nào phù hợp với bộ lọc hiện tại.'}
-              </span>
-              <button
-                type="button"
-                className="qx-btn qx-btn--sm"
-                onClick={() => {
-                  setChannel('all');
-                  setTab('feed');
-                  setAuthorFilter(null);
-                  setActiveNoticeId(null);
-                }}
-              >
-                Xem tất cả bài viết
-              </button>
-            </div>
-          ) : (
-            visible.map((post) => {
-              const isMenuOpen = openMenuId === post.id;
-              const isCommentsOpen = openComments.has(post.id);
-              const isSaved = savedIds.has(post.id);
-              const showFooter = post.likes > 0 || post.comments > 0 || post.real || isCommentsOpen;
-              const allowPin = canPinPost(post);
-              const allowDelete = canDeletePost(post);
-
-              return (
-                <article key={post.id} id={post.id} className="qx-card qso__post-card">
-                  <header className="qso__post-head">
-                    <span className="qx-avatar qso__av" aria-hidden="true">{initialsOf(post.author)}</span>
-                    <div className="qso__who">
-                      <strong>{post.author}</strong>
-                      <span>{post.meta}</span>
-                    </div>
-                    <div className="qso__more-wrap" ref={isMenuOpen ? menuHostRef : undefined}>
-                      <button
-                        type="button"
-                        className="qso__more"
-                        aria-label="Tùy chọn bài viết"
-                        aria-haspopup="menu"
-                        aria-expanded={isMenuOpen}
-                        onClick={() => setOpenMenuId(isMenuOpen ? null : post.id)}
-                        onKeyDown={(event) => {
-                          if ((event.key === 'ArrowDown' || event.key === 'ArrowUp') && !isMenuOpen) {
-                            event.preventDefault();
-                            setOpenMenuId(post.id);
-                          }
-                        }}
-                      >
-                        <MoreHorizontal size={16} strokeWidth={1.5} aria-hidden="true" />
-                      </button>
-                      {isMenuOpen ? (
-                        <div
-                          className="qso__menu"
-                          role="menu"
-                          aria-label="Thao tác bài viết"
-                          onKeyDown={(event) => {
-                            const items = Array.from(
-                              event.currentTarget.querySelectorAll<HTMLElement>('[role="menuitem"]:not(:disabled)'),
-                            );
-                            if (items.length === 0) return;
-                            const active = document.activeElement as HTMLElement | null;
-                            const idx = active ? items.indexOf(active) : -1;
-                            if (event.key === 'ArrowDown') {
-                              event.preventDefault();
-                              items[(idx + 1) % items.length]?.focus();
-                            } else if (event.key === 'ArrowUp') {
-                              event.preventDefault();
-                              items[(idx - 1 + items.length) % items.length]?.focus();
-                            } else if (event.key === 'Home') {
-                              event.preventDefault();
-                              items[0]?.focus();
-                            } else if (event.key === 'End') {
-                              event.preventDefault();
-                              items[items.length - 1]?.focus();
-                            } else if (event.key === 'Escape') {
-                              event.preventDefault();
-                              setOpenMenuId(null);
-                            }
-                          }}
-                        >
-                          {allowPin ? (
-                            <button
-                              type="button"
-                              role="menuitem"
-                              className="qso__menu-item"
-                              onClick={() => void handleTogglePin(post)}
-                            >
-                              <Pin size={16} strokeWidth={1.5} aria-hidden="true" />
-                              {post.pinned ? 'Bỏ ghim bài viết' : 'Ghim bài viết'}
-                            </button>
-                          ) : null}
-                          <button
-                            type="button"
-                            role="menuitem"
-                            className="qso__menu-item"
-                            onClick={() => toggleSave(post.id)}
-                          >
-                            <Bookmark size={16} strokeWidth={1.5} aria-hidden="true" />
-                            {isSaved ? 'Bỏ lưu bài viết' : 'Lưu bài viết'}
-                          </button>
-                          <button
-                            type="button"
-                            role="menuitem"
-                            className="qso__menu-item"
-                            onClick={() => {
-                              setOpenMenuId(null);
-                              handleShare(post.id);
-                            }}
-                          >
-                            <Link2 size={16} strokeWidth={1.5} aria-hidden="true" />
-                            Sao chép liên kết
-                          </button>
-                          <button
-                            type="button"
-                            role="menuitem"
-                            className="qso__menu-item"
-                            onClick={() => hidePost(post.id)}
-                          >
-                            <EyeOff size={16} strokeWidth={1.5} aria-hidden="true" />
-                            Ẩn bài viết
-                          </button>
-                          {allowDelete ? (
-                            <button
-                              type="button"
-                              role="menuitem"
-                              className="qso__menu-item"
-                              onClick={() => void handleDeletePost(post)}
-                            >
-                              <Trash2 size={16} strokeWidth={1.5} aria-hidden="true" />
-                              Xóa bài viết
-                            </button>
-                          ) : null}
-                        </div>
-                      ) : null}
-                    </div>
-                  </header>
-
-                  {post.title ? <h3 className="qso__title">{post.title}</h3> : null}
-                  <p className={post.title ? 'qso__body' : 'qso__body qso__body--plain'}>{post.body}</p>
-
-                  {post.attachmentName ? (
-                    <div className="qso__post-attachment">
-                      <Paperclip size={16} strokeWidth={1.5} aria-hidden="true" />
-                      <span>{post.attachmentName}</span>
-                    </div>
-                  ) : null}
-
-                  {post.hero || post.pinned ? (
-                    <div className="qso__hero">
-                      <div className="qso__hero-head">
-                        <span className="qso__hero-kicker">
-                          <Pin size={16} strokeWidth={1.5} aria-hidden="true" />
-                          Thông báo vận hành đã ghim
-                        </span>
-                        <span className="qso__hero-code">TB-Q4</span>
-                      </div>
-                      <strong>Lịch giao ban điều hành và rà soát chỉ tiêu tuần</strong>
-                      <span className="qso__hero-desc">
-                        Trưởng các bộ phận hoàn tất cập nhật tiến độ công việc trên QTask và danh sách trực ca trên QHRM trước 17:00 thứ Năm hằng tuần
-                      </span>
-                    </div>
-                  ) : null}
-
-                  {showFooter ? (
-                    <footer className="qso__post-foot">
-                      <button
-                        type="button"
-                        className="qso__link"
-                        aria-pressed={post.liked}
-                        onClick={() => void handleLike(post)}
-                      >
-                        <Heart size={16} strokeWidth={1.5} aria-hidden="true" fill={post.liked ? 'currentColor' : 'none'} />{' '}
-                        {post.likes} lượt thích
-                      </button>
-                      <button
-                        type="button"
-                        className="qso__link"
-                        aria-expanded={isCommentsOpen}
-                        onClick={() => toggleComments(post.id)}
-                      >
-                        <MessageCircle size={16} strokeWidth={1.5} aria-hidden="true" /> {post.comments} bình luận
-                      </button>
-                      <button
-                        type="button"
-                        className="qso__link qso__share"
-                        onClick={() => handleShare(post.id)}
-                      >
-                        {copiedId === post.id ? 'Đã sao chép' : 'Chia sẻ'}
-                      </button>
-                    </footer>
-                  ) : null}
-
-                  {isCommentsOpen ? (
-                    <div className="qso__comments">
-                      {post.commentItems.length > 0 ? (
-                        <ul className="qso__comment-list">
-                          {post.commentItems.map((cmt) => (
-                            <li key={cmt.id} className="qso__comment-item">
-                              <span className="qx-avatar qso__comment-av" aria-hidden="true">
-                                {initialsOf(cmt.author)}
-                              </span>
-                              <div className="qso__comment-body">
-                                <div className="qso__comment-head">
-                                  <strong>{cmt.author}</strong>
-                                  <span>{cmt.time}</span>
-                                </div>
-                                <p>{cmt.content}</p>
-                              </div>
-                            </li>
-                          ))}
-                        </ul>
-                      ) : null}
-                      <form className="qso__comment-form" onSubmit={(e) => void handleCommentSubmit(e, post)}>
-                        <input
-                          type="text"
-                          className="qso__comment-input"
-                          placeholder="Viết bình luận phản hồi"
-                          aria-label={`Bình luận bài viết của ${post.author}`}
-                          value={commentDrafts[post.id] ?? ''}
-                          onChange={(e) =>
-                            setCommentDrafts((current) => ({ ...current, [post.id]: e.target.value }))
-                          }
-                        />
-                        <button
-                          type="submit"
-                          className="qx-btn qx-btn--sm"
-                          disabled={!(commentDrafts[post.id] ?? '').trim()}
-                        >
-                          Gửi
-                        </button>
-                      </form>
-                    </div>
-                  ) : null}
-                </article>
-              );
-            })
-          )}
-        </section>
-
-        <aside className="qso__side">
-          <section className="qx-card qso__box">
-            <div className="qso__box-head">
-              <h2 className="qso__h">Thông báo nổi bật</h2>
-              <span className="qso__meta-count">{NOTICES.length} mục</span>
-            </div>
-            <ul className="qso__notes">
-              {NOTICES.map((notice) => {
-                const Icon = notice.icon;
+            <ul {...stylex.props(qsocialStyles.channelList)}>
+              {CHANNELS.map(({ id, label, count, icon: Icon }) => {
+                const isSelected = channel === id;
                 return (
-                  <li key={notice.id}>
+                  <li key={id} {...stylex.props(qsocialStyles.channelItem)}>
                     <button
                       type="button"
-                      className="qso__side-btn"
-                      aria-pressed={activeNoticeId === notice.id}
-                      onClick={() => handleSelectNotice(notice)}
+                      aria-current={isSelected ? 'true' : undefined}
+                      {...stylex.props(
+                        qsocialStyles.channelBtn,
+                        isSelected && qsocialStyles.channelBtnActive,
+                      )}
+                      onClick={() => {
+                        setChannel(id);
+                        setActiveNoticeId(null);
+                      }}
                     >
-                      <Icon size={16} strokeWidth={1.5} aria-hidden="true" />
-                      <span className="qso__side-text">
-                        <strong>{notice.title}</strong>
-                        <span>{notice.sub}</span>
-                      </span>
+                      <Icon
+                        size={16}
+                        strokeWidth={1.5}
+                        aria-hidden="true"
+                        {...stylex.props(
+                          qsocialStyles.channelIcon,
+                          isSelected && qsocialStyles.channelIconActive,
+                        )}
+                      />
+                      <span {...stylex.props(qsocialStyles.channelLabel)}>{label}</span>
+                      <Text
+                        as="span"
+                        type="code"
+                        size="sm"
+                        color={isSelected ? 'primary' : 'secondary'}
+                        hasTabularNumbers
+                        xstyle={qsocialStyles.channelCount}
+                      >
+                        {count}
+                      </Text>
                     </button>
                   </li>
                 );
               })}
             </ul>
-          </section>
-          <section className="qx-card qso__box">
-            <div className="qso__box-head">
-              <h2 className="qso__h">Đầu mối phòng ban</h2>
-              <span className="qso__meta-count">{COLLEAGUES.length} người</span>
-            </div>
-            <ul className="qso__people">
-              {COLLEAGUES.map((c) => (
-                <li key={c.name}>
-                  <button
-                    type="button"
-                    className="qso__side-btn qso__side-btn--center"
-                    aria-pressed={authorFilter === c.name}
-                    onClick={() => handleSelectColleague(c.name)}
-                  >
-                    <span className="qx-avatar qso__av qso__av--muted" aria-hidden="true">{c.initials}</span>
-                    <span className="qso__side-text">
-                      <strong>{c.name}</strong>
-                      <span>{c.role}</span>
-                    </span>
-                  </button>
-                </li>
+          </Card>
+        </nav>
+
+        <section aria-label="Bảng tin" {...stylex.props(qsocialStyles.feed)}>
+          {composerOpen ? (
+            <Card padding={5} xstyle={qsocialStyles.composerCard}>
+              <form onSubmit={handlePublish}>
+                <div {...stylex.props(qsocialStyles.composerRow)}>
+                  <Avatar name={me.name || 'Q'} size={32} tooltip={false} />
+                  <div {...stylex.props(qsocialStyles.composerInputWrap)}>
+                    <TextArea
+                      ref={composerRef}
+                      label="Nội dung bài viết"
+                      isLabelHidden
+                      rows={2}
+                      width="100%"
+                      placeholder="Chia sẻ thông tin, tài liệu hoặc câu hỏi công việc"
+                      status={
+                        composerError
+                          ? { type: 'error', message: 'Vui lòng nhập nội dung trước khi đăng bài' }
+                          : undefined
+                      }
+                      value={draft}
+                      onChange={(nextValue) => {
+                        setDraft(nextValue);
+                        if (composerError) setComposerError(false);
+                      }}
+                      onKeyDown={(e) => {
+                        if (
+                          e.key === 'Enter' &&
+                          (e.ctrlKey || e.metaKey) &&
+                          !e.nativeEvent.isComposing &&
+                          e.nativeEvent.keyCode !== 229
+                        ) {
+                          e.preventDefault();
+                          e.currentTarget.closest('form')?.requestSubmit();
+                        }
+                      }}
+                    />
+                  </div>
+                </div>
+
+                {attachment ? (
+                  <div {...stylex.props(qsocialStyles.attachChip)}>
+                    <Paperclip size={16} strokeWidth={1.5} aria-hidden="true" />
+                    <Text as="span" size="sm" color="secondary" hasTabularNumbers xstyle={qsocialStyles.attachName}>
+                      {attachment.name} · {attachment.sizeLabel}
+                    </Text>
+                    <IconButton
+                      variant="ghost"
+                      size="sm"
+                      label="Xóa tệp đính kèm"
+                      icon={<X size={16} strokeWidth={1.5} aria-hidden="true" />}
+                      onClick={() => setAttachment(null)}
+                    />
+                  </div>
+                ) : null}
+
+                <input
+                  ref={fileInputRef}
+                  type="file"
+                  hidden
+                  accept="image/*,.pdf,.doc,.docx,.xls,.xlsx"
+                  onChange={(event) => {
+                    const file = event.target.files?.[0];
+                    if (file) {
+                      setAttachment({ name: file.name, sizeLabel: formatFileSize(file.size) });
+                    }
+                    event.target.value = '';
+                  }}
+                />
+
+                <div {...stylex.props(qsocialStyles.composerFoot)}>
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    label="Hình ảnh / Tệp"
+                    icon={<Paperclip size={16} strokeWidth={1.5} aria-hidden="true" />}
+                    onClick={() => fileInputRef.current?.click()}
+                  />
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    label={audience}
+                    aria-label={`Đối tượng xem: ${audience}`}
+                    icon={<Users size={16} strokeWidth={1.5} aria-hidden="true" />}
+                    onClick={() => setAudienceIdx((idx) => (idx + 1) % AUDIENCES.length)}
+                  />
+                  <div {...stylex.props(qsocialStyles.composerSubmitWrap)}>
+                    <Button
+                      type="submit"
+                      variant="primary"
+                      size="md"
+                      label={submitting ? 'Đang đăng' : 'Đăng bài'}
+                      isLoading={submitting}
+                      icon={<Send size={16} strokeWidth={1.5} aria-hidden="true" />}
+                    />
+                  </div>
+                </div>
+              </form>
+            </Card>
+          ) : null}
+
+          <div {...stylex.props(qsocialStyles.tabbar)}>
+            <TabList
+              value={tab}
+              onChange={(nextTab) => setTab(nextTab as (typeof TABS)[number]['id'])}
+              size="md"
+              role="tablist"
+              aria-label="Chế độ xem bảng tin"
+              xstyle={qsocialStyles.tabs}
+            >
+              {TABS.map((t) => (
+                <Tab
+                  key={t.id}
+                  id={`${tabIdPrefix}-${t.id}`}
+                  value={t.id}
+                  label={t.label}
+                  panelId={feedPanelId}
+                />
               ))}
-            </ul>
-          </section>
+            </TabList>
+
+            <Button
+              variant="ghost"
+              size="sm"
+              label={sortBy === 'newest' ? 'Mới nhất' : 'Phổ biến nhất'}
+              onClick={() => setSortBy((s) => (s === 'newest' ? 'popular' : 'newest'))}
+            >
+              {sortBy === 'newest' ? 'Mới nhất' : 'Phổ biến nhất'}{' '}
+              <ChevronDown size={16} strokeWidth={1.5} aria-hidden="true" />
+            </Button>
+          </div>
+
+          <div
+            id={feedPanelId}
+            role="tabpanel"
+            aria-labelledby={`${tabIdPrefix}-${tab}`}
+            {...stylex.props(qsocialStyles.feedPanel)}
+          >
+            {authorFilter ? (
+              <div {...stylex.props(qsocialStyles.filterBar)}>
+                <Text as="span" size="sm" color="secondary">
+                  Đang lọc bài viết của <Text as="span" weight="semibold" color="primary">{authorFilter}</Text>
+                </Text>
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  label="Bỏ lọc"
+                  icon={<X size={16} strokeWidth={1.5} aria-hidden="true" />}
+                  onClick={() => setAuthorFilter(null)}
+                />
+              </div>
+            ) : null}
+
+            {feedError ? (
+              <ErrorState
+                title="Không tải được bảng tin"
+                description="Không kết nối được máy chủ. Dữ liệu chưa được tải."
+                onRetry={loadFeed}
+              />
+            ) : visible.length === 0 ? (
+              <EmptyState
+                title={
+                  tab === 'saved'
+                    ? 'Chưa có bài viết nào được lưu. Bấm biểu tượng tùy chọn trên bài viết để lưu lại.'
+                    : 'Chưa có bài viết nào phù hợp với bộ lọc hiện tại.'
+                }
+                action={
+                  <Button
+                    variant="secondary"
+                    size="sm"
+                    label="Xem tất cả bài viết"
+                    onClick={() => {
+                      setChannel('all');
+                      setTab('feed');
+                      setAuthorFilter(null);
+                      setActiveNoticeId(null);
+                    }}
+                  />
+                }
+              />
+            ) : (
+              visible.map((post, index) => {
+                const isCommentsOpen = openComments.has(post.id);
+                const showFooter = post.likes > 0 || post.comments > 0 || post.real || isCommentsOpen;
+                const isDeferred = index >= 3;
+
+                return (
+                  <article
+                    key={post.id}
+                    id={post.id}
+                    data-deferred={isDeferred ? 'true' : undefined}
+                    {...stylex.props(
+                      qsocialStyles.postArticle,
+                      isDeferred && qsocialStyles.postCardDeferred,
+                    )}
+                  >
+                    <Card padding={5} xstyle={qsocialStyles.postCard}>
+                      <div {...stylex.props(qsocialStyles.postHead)}>
+                        <Avatar name={post.author} size={32} tooltip={false} />
+                        <div {...stylex.props(qsocialStyles.postAuthorMeta)}>
+                          <Text as="span" size="base" weight="medium" color="primary">
+                            {post.author}
+                          </Text>
+                          <Text as="span" size="sm" color="secondary" hasTabularNumbers>
+                            {post.meta}
+                          </Text>
+                        </div>
+                        <div {...stylex.props(qsocialStyles.postMoreWrap)}>
+                          <MoreMenu
+                            label="Tùy chọn bài viết"
+                            size="sm"
+                            alignment="end"
+                            items={buildPostMenuItems(post)}
+                          />
+                        </div>
+                      </div>
+
+                      {post.title ? (
+                        <Heading level={3} xstyle={qsocialStyles.postTitle}>
+                          {post.title}
+                        </Heading>
+                      ) : null}
+
+                      <Text
+                        as="p"
+                        size="base"
+                        color={post.title ? 'secondary' : 'primary'}
+                        xstyle={post.title ? qsocialStyles.postBody : qsocialStyles.postBodyPlain}
+                      >
+                        {post.body}
+                      </Text>
+
+                      {post.attachmentName ? (
+                        <div {...stylex.props(qsocialStyles.postAttachment)}>
+                          <Paperclip size={16} strokeWidth={1.5} aria-hidden="true" />
+                          <Text as="span" size="sm" color="secondary" hasTabularNumbers>
+                            {post.attachmentName}
+                          </Text>
+                        </div>
+                      ) : null}
+
+                      {post.hero || post.pinned ? (
+                        <div {...stylex.props(qsocialStyles.pinnedBannerWrap)}>
+                          <Banner
+                            status="info"
+                            icon={<Pin size={16} strokeWidth={1.5} aria-hidden="true" />}
+                            title="Thông báo vận hành đã ghim"
+                            endContent={<Badge variant="neutral" label="TB-Q4" />}
+                            collapsible={false}
+                          >
+                            <div {...stylex.props(qsocialStyles.pinnedBannerBody)}>
+                              <Text as="span" size="base" weight="semibold" color="primary">
+                                Lịch giao ban điều hành và rà soát chỉ tiêu tuần
+                              </Text>
+                              <Text as="span" type="supporting" size="sm" color="secondary">
+                                Trưởng các bộ phận hoàn tất cập nhật tiến độ công việc trên QTask và danh sách trực ca trên QHRM trước 17:00 thứ Năm hằng tuần
+                              </Text>
+                            </div>
+                          </Banner>
+                        </div>
+                      ) : null}
+
+                      {showFooter ? (
+                        <div {...stylex.props(qsocialStyles.postFoot)}>
+                          <Button
+                            variant={post.liked ? 'secondary' : 'ghost'}
+                            size="sm"
+                            label={`${post.likes} lượt thích`}
+                            aria-pressed={post.liked}
+                            icon={
+                              <Heart
+                                size={16}
+                                strokeWidth={1.5}
+                                aria-hidden="true"
+                                fill={post.liked ? 'currentColor' : 'none'}
+                              />
+                            }
+                            onClick={() => void handleLike(post)}
+                          />
+                          <Button
+                            variant={isCommentsOpen ? 'secondary' : 'ghost'}
+                            size="sm"
+                            label={`${post.comments} bình luận`}
+                            aria-expanded={isCommentsOpen}
+                            icon={<MessageCircle size={16} strokeWidth={1.5} aria-hidden="true" />}
+                            onClick={() => toggleComments(post.id)}
+                          />
+                          <div {...stylex.props(qsocialStyles.postShareWrap)}>
+                            <Button
+                              variant="ghost"
+                              size="sm"
+                              label={copiedId === post.id ? 'Đã sao chép' : 'Chia sẻ'}
+                              onClick={() => handleShare(post.id)}
+                            />
+                          </div>
+                        </div>
+                      ) : null}
+
+                      {isCommentsOpen ? (
+                        <div {...stylex.props(qsocialStyles.commentsSection)}>
+                          {post.commentItems.length > 0 ? (
+                            <ul {...stylex.props(qsocialStyles.commentList)}>
+                              {post.commentItems.map((cmt) => (
+                                <li key={cmt.id} {...stylex.props(qsocialStyles.commentItem)}>
+                                  <Avatar name={cmt.author} size="sm" tooltip={false} />
+                                  <div {...stylex.props(qsocialStyles.commentBubble)}>
+                                    <div {...stylex.props(qsocialStyles.commentHead)}>
+                                      <Text as="span" size="sm" weight="medium" color="primary">
+                                        {cmt.author}
+                                      </Text>
+                                      <Text as="span" size="sm" color="secondary" hasTabularNumbers>
+                                        {cmt.time}
+                                      </Text>
+                                    </div>
+                                    <Text as="p" size="sm" color="secondary" xstyle={qsocialStyles.commentText}>
+                                      {cmt.content}
+                                    </Text>
+                                  </div>
+                                </li>
+                              ))}
+                            </ul>
+                          ) : null}
+
+                          <form
+                            {...stylex.props(qsocialStyles.commentForm)}
+                            onSubmit={(e) => void handleCommentSubmit(e, post)}
+                          >
+                            <TextInput
+                              type="text"
+                              size="md"
+                              width="100%"
+                              label={`Bình luận bài viết của ${post.author}`}
+                              isLabelHidden
+                              placeholder="Viết bình luận phản hồi"
+                              value={commentDrafts[post.id] ?? ''}
+                              containerXstyle={qsocialStyles.commentInputWrap}
+                              onChange={(val) =>
+                                setCommentDrafts((current) => ({ ...current, [post.id]: val }))
+                              }
+                              onKeyDown={(e) => {
+                                if (
+                                  e.key === 'Enter' &&
+                                  (e.nativeEvent.isComposing || e.nativeEvent.keyCode === 229)
+                                ) {
+                                  e.preventDefault();
+                                }
+                              }}
+                            />
+                            <Button
+                              type="submit"
+                              variant="secondary"
+                              size="md"
+                              label="Gửi"
+                              isDisabled={!(commentDrafts[post.id] ?? '').trim()}
+                            />
+                          </form>
+                        </div>
+                      ) : null}
+                    </Card>
+                  </article>
+                );
+              })
+            )}
+          </div>
+        </section>
+
+        <aside {...stylex.props(qsocialStyles.aside)}>
+          <Card padding={4} xstyle={qsocialStyles.sideCard}>
+            <section>
+              <div {...stylex.props(qsocialStyles.sideCardHead)}>
+                <Heading level={2} xstyle={qsocialStyles.panelTitle}>
+                  Thông báo nổi bật
+                </Heading>
+                <Text as="span" type="code" size="sm" color="secondary" hasTabularNumbers>
+                  {NOTICES.length} mục
+                </Text>
+              </div>
+              <ul {...stylex.props(qsocialStyles.sideList)}>
+                {NOTICES.map((notice) => {
+                  const Icon = notice.icon;
+                  const isSelected = activeNoticeId === notice.id;
+                  return (
+                    <li key={notice.id}>
+                      <button
+                        type="button"
+                        aria-pressed={isSelected}
+                        {...stylex.props(
+                          qsocialStyles.sideBtn,
+                          isSelected && qsocialStyles.sideBtnSelected,
+                        )}
+                        onClick={() => handleSelectNotice(notice)}
+                      >
+                        <Icon
+                          size={16}
+                          strokeWidth={1.5}
+                          aria-hidden="true"
+                          {...stylex.props(qsocialStyles.sideNoticeIcon)}
+                        />
+                        <span {...stylex.props(qsocialStyles.sideBtnText)}>
+                          <Text as="span" size="sm" weight="medium" color="primary">
+                            {notice.title}
+                          </Text>
+                          <Text as="span" size="sm" color="secondary" hasTabularNumbers>
+                            {notice.sub}
+                          </Text>
+                        </span>
+                      </button>
+                    </li>
+                  );
+                })}
+              </ul>
+            </section>
+          </Card>
+
+          <Card padding={4} xstyle={qsocialStyles.sideCard}>
+            <section>
+              <div {...stylex.props(qsocialStyles.sideCardHead)}>
+                <Heading level={2} xstyle={qsocialStyles.panelTitle}>
+                  Đầu mối phòng ban
+                </Heading>
+                <Text as="span" type="code" size="sm" color="secondary" hasTabularNumbers>
+                  {COLLEAGUES.length} người
+                </Text>
+              </div>
+              <ul {...stylex.props(qsocialStyles.sideList)}>
+                {COLLEAGUES.map((c) => {
+                  const isSelected = authorFilter === c.name;
+                  return (
+                    <li key={c.name}>
+                      <button
+                        type="button"
+                        aria-pressed={isSelected}
+                        {...stylex.props(
+                          qsocialStyles.sideBtn,
+                          qsocialStyles.sideBtnCenter,
+                          isSelected && qsocialStyles.sideBtnSelected,
+                        )}
+                        onClick={() => handleSelectColleague(c.name)}
+                      >
+                        <Avatar name={c.name} size={32} tooltip={false} />
+                        <span {...stylex.props(qsocialStyles.sideBtnText)}>
+                          <Text as="span" size="sm" weight="medium" color="primary">
+                            {c.name}
+                          </Text>
+                          <Text as="span" size="sm" color="secondary">
+                            {c.role}
+                          </Text>
+                        </span>
+                      </button>
+                    </li>
+                  );
+                })}
+              </ul>
+            </section>
+          </Card>
         </aside>
       </div>
+
+      <ConfirmDialog
+        open={confirmDeletePost !== null}
+        onOpenChange={(open) => {
+          if (!open) setConfirmDeletePost(null);
+        }}
+        title="Xóa bài viết"
+        description="Bài viết này sẽ bị xóa khỏi bảng tin nội bộ và không thể hoàn tác."
+        confirmLabel="Xóa bài viết"
+        cancelLabel="Hủy"
+        destructive
+        loading={deletingPost}
+        onConfirm={() => {
+          if (confirmDeletePost) void handleDeletePost(confirmDeletePost);
+        }}
+      />
     </div>
   );
 }
