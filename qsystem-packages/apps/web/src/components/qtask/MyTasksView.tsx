@@ -22,7 +22,13 @@ import {
   ListFilter,
   Plus,
 } from 'lucide-react';
-import { listTasks, updateTaskStatus, type Task, type TaskStatus } from '../../lib/adapters/tasks.adapter';
+import {
+  computeTaskOverdue,
+  listTasks,
+  updateTaskStatus,
+  type Task,
+  type TaskStatus,
+} from '../../lib/adapters/tasks.adapter';
 import { apiFetch, ApiError } from '../../lib/api/client';
 import { useSession } from '../../lib/auth/session-context';
 import {
@@ -130,7 +136,8 @@ function getSampleMyTasks(): TaskViewItem[] {
       assigneeName: 'Minh Khôi',
       dueDate: yesterdayIso,
       dueLabel: formatRelativeViDate(yesterdayIso),
-      status: 'Quá hạn',
+      status: 'Đang làm',
+      isOverdue: true,
       displayStatus: 'Cần xử lý',
       priority: 'Ưu tiên cao',
       departmentName: 'Kinh doanh',
@@ -648,7 +655,7 @@ export function MyTasksView() {
   const upcomingCount = usingSample
     ? Math.max(0, 8 + (currentUpcomingOpenCount - baseUpcomingOpenCount))
     : currentUpcomingOpenCount;
-  const overdueCount = myTasks.filter((t) => t.status === 'Quá hạn').length;
+  const overdueCount = myTasks.filter((t) => computeTaskOverdue(t.dueDate, t.status, t.isOverdue)).length;
   const doneDelta = currentDoneCount - baseDoneCount;
   const doneCount = usingSample ? Math.max(0, 8 + doneDelta) : currentDoneCount;
   const weeklyTarget = usingSample ? 11 : Math.max(0, myTasks.length);

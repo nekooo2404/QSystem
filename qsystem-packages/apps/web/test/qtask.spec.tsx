@@ -61,7 +61,8 @@ const TASKS: Task[] = [
     assigneeName: 'Lê Hoàng Nam',
     dueDate: '2026-11-12',
     departmentId: 'd-1',
-    status: 'Quá hạn',
+    status: 'Đang làm',
+    isOverdue: true,
   },
 ];
 

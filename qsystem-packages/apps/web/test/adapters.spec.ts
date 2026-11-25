@@ -1,7 +1,20 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { TaskPayload4WSchema } from '@qsystem/contracts';
+import { applyStatusPatch, loadTaskExtras, saveTaskExtras } from '../src/components/qtask/qtask.storage';
 import { setAccessToken } from '../src/lib/api/client';
-import { createTask, listTasks } from '../src/lib/adapters/tasks.adapter';
+import {
+  TASK_FILTER_STATUSES,
+  TASK_STATUSES,
+  addTaskChecklistItem,
+  computeTaskOverdue,
+  convertChecklistItemToSubtask,
+  createTask,
+  deleteTaskChecklistItem,
+  listTaskChecklist,
+  listTaskSubtasks,
+  listTasks,
+  updateTaskChecklistItem,
+} from '../src/lib/adapters/tasks.adapter';
 import {
   countUnread,
   formatNotifyStatus,
@@ -150,6 +163,314 @@ describe('tasksAdapter', () => {
     expect(mine.map((task) => task.title)).toEqual(['Việc của Tuấn']);
     expect(callsTo('/api/org/tasks?assigneeId=u-1')).toHaveLength(1);
     expect((await listTasks()).length).toBeGreaterThanOrEqual(1);
+  });
+
+  it('exposes canonical 4-state TASK_STATUSES, filter statuses, and dynamic computeTaskOverdue', () => {
+    expect(TASK_STATUSES).toEqual(['Cần làm', 'Đang làm', 'Chờ duyệt', 'Hoàn thành']);
+    expect(TASK_FILTER_STATUSES).toEqual(['Cần làm', 'Đang làm', 'Chờ duyệt', 'Hoàn thành', 'Quá hạn']);
+
+    expect(computeTaskOverdue('2020-01-01', 'Hoàn thành', true)).toBe(false);
+    expect(computeTaskOverdue('2099-12-31', 'Quá hạn', false)).toBe(true);
+    expect(computeTaskOverdue('2099-12-31', 'Đang làm', true)).toBe(true);
+    expect(computeTaskOverdue('2020-01-01', 'Đang làm', false)).toBe(false);
+    expect(computeTaskOverdue('2020-01-01', 'Cần làm')).toBe(true);
+    expect(computeTaskOverdue('2099-12-31', 'Cần làm')).toBe(false);
+  });
+
+  it('normalizes legacy Quá hạn rows, preserves Cần làm and Phase 1 enrichment fields, and forwards overdue & parentTaskId filters', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = String(input);
+        calls.push({ url, init: init ?? {} });
+        return json(200, {
+          items: [
+            {
+              id: 't-legacy',
+              code: 'CV-2001',
+              title: 'Báo cáo tồn đọng',
+              assigneeId: 'u-1',
+              assigneeName: 'Nguyễn Minh Tuấn',
+              dueDate: '2099-12-01',
+              departmentId: 'd-1',
+              status: 'Quá hạn',
+              progress: 40,
+              checklistDone: 2,
+              checklistTotal: 5,
+              subtaskCount: 3,
+              subtaskDoneCount: 1,
+              parentTaskId: 't-parent',
+              blockedByCount: 1,
+              dependencies: [
+                { id: 'dep-1', code: 'CV-1999', title: 'Chốt số liệu', status: 'Quá hạn' },
+              ],
+              tags: [{ id: 'tag-1', name: 'Khẩn', color: 'amber' }],
+              recurrenceRule: 'WEEKLY',
+              recurrenceEndDate: '2026-12-31',
+              what: 'internal-what',
+              who: 'u-1',
+              when: '2099-12-01',
+              where: 'd-1',
+            },
+            {
+              id: 't-todo',
+              code: 'CV-2002',
+              title: 'Chuẩn bị kế hoạch tuần',
+              assigneeId: 'u-2',
+              assigneeName: 'Lê Hoàng Nam',
+              dueDate: '2099-12-10',
+              departmentId: 'd-1',
+              status: 'Cần làm',
+              parentTaskId: null,
+              progress: 0,
+              checklistDone: 0,
+              checklistTotal: 0,
+              subtaskCount: 0,
+              subtaskDoneCount: 0,
+            },
+          ],
+          total: 2,
+          page: 1,
+          pageSize: 20,
+        });
+      }),
+    );
+
+    const rows = await listTasks({ overdue: true, parentTaskId: 't-parent' });
+    expect(callsTo('/api/org/tasks?overdue=true&parentTaskId=t-parent')).toHaveLength(1);
+    expect(rows).toHaveLength(2);
+
+    expect(rows[0]).toMatchObject({
+      id: 't-legacy',
+      status: 'Đang làm',
+      isOverdue: true,
+      progress: 40,
+      checklistDone: 2,
+      checklistTotal: 5,
+      subtaskCount: 3,
+      subtaskDoneCount: 1,
+      parentTaskId: 't-parent',
+      blockedByCount: 1,
+      dependencies: [{ id: 'dep-1', code: 'CV-1999', title: 'Chốt số liệu', status: 'Đang làm' }],
+      tags: [{ id: 'tag-1', name: 'Khẩn', color: 'amber' }],
+      recurrenceRule: 'WEEKLY',
+      recurrenceEndDate: '2026-12-31',
+    });
+    expect(JSON.stringify(rows[0])).not.toMatch(/4W|WHO|WHAT|WHEN|WHERE|QT-/i);
+
+    expect(rows[1]).toMatchObject({
+      id: 't-todo',
+      status: 'Cần làm',
+      isOverdue: false,
+      parentTaskId: null,
+      progress: 0,
+      checklistDone: 0,
+      checklistTotal: 0,
+      subtaskCount: 0,
+      subtaskDoneCount: 0,
+    });
+  });
+
+  it('forwards status and parentTaskId in createTask when provided, and omits status when unspecified', async () => {
+    await createTask({
+      title: 'Tạo đầu việc con',
+      assigneeId: 'u-1',
+      assigneeName: 'Nguyễn Minh Tuấn',
+      dueDate: '2026-11-28',
+      departmentId: 'd-1',
+      status: 'Cần làm',
+      parentTaskId: 't-root',
+    });
+
+    const [withStatus] = callsTo('/api/org/tasks');
+    const sentWithStatus = JSON.parse(String(withStatus.init.body));
+    expect(sentWithStatus).toMatchObject({
+      status: 'Cần làm',
+      action: 'Cần làm',
+      parentTaskId: 't-root',
+    });
+
+    calls = [];
+    await createTask({
+      title: 'Tạo đầu việc mặc định',
+      assigneeId: 'u-1',
+      assigneeName: 'Nguyễn Minh Tuấn',
+      dueDate: '2026-11-28',
+    });
+    const [withoutStatus] = callsTo('/api/org/tasks');
+    const sentWithoutStatus = JSON.parse(String(withoutStatus.init.body));
+    expect(sentWithoutStatus.status).toBeUndefined();
+    expect(sentWithoutStatus.parentTaskId).toBeUndefined();
+  });
+
+  it('calls checklist and subtask endpoints and normalizes returned subtasks', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = String(input);
+        const method = init?.method ?? 'GET';
+        calls.push({ url, init: init ?? {} });
+
+        if (url === '/api/org/tasks/t-1/checklist' && method === 'GET') {
+          return json(200, [
+            { id: 'chk-1', taskId: 't-1', title: 'Bước 1', isDone: false, position: 0, convertedTaskId: null },
+          ]);
+        }
+        if (url === '/api/org/tasks/t-1/checklist' && method === 'POST') {
+          const body = JSON.parse(String(init?.body));
+          return json(201, {
+            ok: true,
+            item: { id: 'chk-2', taskId: 't-1', title: body.title, isDone: false, position: body.position ?? 1 },
+            checklistDone: 0,
+            checklistTotal: 2,
+            progress: 0,
+          });
+        }
+        if (url === '/api/org/tasks/t-1/checklist/chk-2' && method === 'PATCH') {
+          const body = JSON.parse(String(init?.body));
+          return json(200, {
+            ok: true,
+            item: { id: 'chk-2', taskId: 't-1', title: body.title ?? 'Bước 2', isDone: Boolean(body.isDone), position: 1 },
+            checklistDone: 1,
+            checklistTotal: 2,
+            progress: 50,
+          });
+        }
+        if (url === '/api/org/tasks/t-1/checklist/chk-2' && method === 'DELETE') {
+          return json(200, {
+            ok: true,
+            id: 'chk-2',
+            checklistDone: 0,
+            checklistTotal: 1,
+            progress: 0,
+          });
+        }
+        if (url === '/api/org/tasks/t-1/checklist/chk-1/convert' && method === 'POST') {
+          return json(201, {
+            ok: true,
+            item: { id: 'chk-1', taskId: 't-1', title: 'Bước 1', isDone: true, position: 0, convertedTaskId: 'sub-1' },
+            subtask: {
+              id: 'sub-1',
+              code: 'CV-3001',
+              title: 'Bước 1',
+              assigneeId: 'u-2',
+              assigneeName: 'Lê Hoàng Nam',
+              dueDate: '2099-11-30',
+              status: 'Cần làm',
+              priority: 'HIGH',
+              parentTaskId: 't-1',
+              what: 'Bước 1',
+              who: 'u-2',
+            },
+            checklistDone: 1,
+            checklistTotal: 1,
+            progress: 100,
+          });
+        }
+        if (url === '/api/org/tasks/t-1/subtasks' && method === 'GET') {
+          return json(200, [
+            {
+              id: 'sub-1',
+              code: 'CV-3001',
+              title: 'Bước 1',
+              assigneeId: 'u-2',
+              assigneeName: 'Lê Hoàng Nam',
+              dueDate: '2020-01-01',
+              status: 'Quá hạn',
+              priority: 'NORMAL',
+              parentTaskId: 't-1',
+            },
+          ]);
+        }
+        return json(404, { code: 'NOT_FOUND' });
+      }),
+    );
+
+    const list = await listTaskChecklist('t-1');
+    expect(list).toEqual([
+      { id: 'chk-1', taskId: 't-1', title: 'Bước 1', isDone: false, position: 0, convertedTaskId: null },
+    ]);
+
+    await expect(addTaskChecklistItem('t-1', '   ')).rejects.toThrow();
+    expect(calls.filter((c) => c.init.method === 'POST')).toHaveLength(0);
+
+    const added = await addTaskChecklistItem('t-1', '  Bước 2  ', 1);
+    expect(added.item.title).toBe('Bước 2');
+    expect(JSON.parse(String(callsTo('/api/org/tasks/t-1/checklist')[1]?.init.body))).toEqual({
+      title: 'Bước 2',
+      position: 1,
+    });
+
+    const updated = await updateTaskChecklistItem('t-1', 'chk-2', { isDone: true, title: 'Bước 2 cập nhật' });
+    expect(updated.progress).toBe(50);
+    expect(callsTo('/api/org/tasks/t-1/checklist/chk-2')[0]?.init.method).toBe('PATCH');
+
+    const deleted = await deleteTaskChecklistItem('t-1', 'chk-2');
+    expect(deleted).toEqual({ ok: true, id: 'chk-2', checklistDone: 0, checklistTotal: 1, progress: 0 });
+    expect(callsTo('/api/org/tasks/t-1/checklist/chk-2')[1]?.init.method).toBe('DELETE');
+
+    const converted = await convertChecklistItemToSubtask('t-1', 'chk-1', {
+      assigneeId: 'u-2',
+      assigneeName: 'Lê Hoàng Nam',
+      dueDate: '2099-11-30',
+      priority: 'Ưu tiên cao',
+    });
+    expect(JSON.parse(String(callsTo('/api/org/tasks/t-1/checklist/chk-1/convert')[0]?.init.body))).toEqual({
+      assigneeId: 'u-2',
+      assigneeName: 'Lê Hoàng Nam',
+      dueDate: '2099-11-30',
+      priority: 'HIGH',
+    });
+    expect(converted.subtask).toMatchObject({
+      id: 'sub-1',
+      status: 'Cần làm',
+      priority: 'Ưu tiên cao',
+      parentTaskId: 't-1',
+      isOverdue: false,
+    });
+    expect(JSON.stringify(converted.subtask)).not.toMatch(/WHO|WHAT|WHEN|WHERE/i);
+
+    const subtasks = await listTaskSubtasks('t-1');
+    expect(subtasks).toHaveLength(1);
+    expect(subtasks[0]).toMatchObject({
+      id: 'sub-1',
+      status: 'Đang làm',
+      isOverdue: true,
+      priority: 'Trung bình',
+      parentTaskId: 't-1',
+    });
+  });
+
+  it('persists checklists in StoredTaskExtras and recalculates isOverdue in applyStatusPatch', () => {
+    window.localStorage.clear();
+    expect(loadTaskExtras().checklists).toEqual({});
+
+    saveTaskExtras((prev) => ({
+      ...prev,
+      checklists: {
+        't-1': [{ id: 'c-1', taskId: 't-1', title: 'Kiểm tra hợp đồng', isDone: true, position: 0 }],
+      },
+    }));
+    expect(loadTaskExtras().checklists['t-1']).toHaveLength(1);
+
+    const overduePatchedDone = applyStatusPatch(
+      {
+        id: 't-over',
+        code: 'CV-9001',
+        title: 'Việc trễ hạn',
+        assigneeName: 'Minh Khôi',
+        dueDate: '2020-01-01',
+        status: 'Đang làm',
+        isOverdue: true,
+      },
+      'Hoàn thành',
+    );
+    expect(overduePatchedDone.status).toBe('Hoàn thành');
+    expect(overduePatchedDone.isOverdue).toBe(false);
+
+    const overdueReopened = applyStatusPatch(overduePatchedDone, 'Đang làm');
+    expect(overdueReopened.status).toBe('Đang làm');
+    expect(overdueReopened.isOverdue).toBe(true);
   });
 });
 

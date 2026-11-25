@@ -1,4 +1,9 @@
-import type { Task, TaskStatus } from '../../lib/adapters/tasks.adapter';
+import {
+  computeTaskOverdue,
+  type Task,
+  type TaskChecklistItem,
+  type TaskStatus,
+} from '../../lib/adapters/tasks.adapter';
 export {
   addLocalDaysIso,
   diffCalendarDays,
@@ -62,6 +67,7 @@ export interface StoredTaskExtras {
   comments: Record<string, TaskComment[]>;
   attachments: Record<string, TaskAttachment[]>;
   history: Record<string, TaskHistoryEntry[]>;
+  checklists: Record<string, TaskChecklistItem[]>;
 }
 
 export type StoredProjectTab = 'all' | 'active' | 'done' | 'archived';
@@ -108,6 +114,7 @@ const EMPTY_TASK_EXTRAS: StoredTaskExtras = {
   comments: {},
   attachments: {},
   history: {},
+  checklists: {},
 };
 
 export function isTestEnvironment(): boolean {
@@ -210,6 +217,7 @@ export function loadTaskExtras(): StoredTaskExtras {
     comments: parsed.comments && typeof parsed.comments === 'object' ? parsed.comments : {},
     attachments: parsed.attachments && typeof parsed.attachments === 'object' ? parsed.attachments : {},
     history: parsed.history && typeof parsed.history === 'object' ? parsed.history : {},
+    checklists: parsed.checklists && typeof parsed.checklists === 'object' ? parsed.checklists : {},
   };
 }
 
@@ -263,6 +271,7 @@ export function applyStatusPatch(task: TaskViewItem, status: TaskStatus, isSampl
   return {
     ...task,
     status,
+    isOverdue: computeTaskOverdue(task.dueDate, status),
     displayStatus: status,
     detailStatusLabel: status === 'Đang làm' ? 'Đang thực hiện' : status,
     updatedLabel: 'Cập nhật vừa xong',

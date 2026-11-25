@@ -41,10 +41,11 @@ import {
   Trash2,
 } from 'lucide-react';
 import {
+  computeTaskOverdue,
   listTasks,
   listTasksPage,
   listWorkPackages,
-  TASK_STATUSES,
+  TASK_FILTER_STATUSES,
   updateTaskStatus,
   type Task,
   type TaskStatus,
@@ -52,7 +53,6 @@ import {
 } from '../../lib/adapters/tasks.adapter';
 import { apiFetch, ApiError } from '../../lib/api/client';
 import { useSession } from '../../lib/auth/session-context';
-import { diffCalendarDays } from '../../lib/date';
 import { humanizeApiError } from '../../lib/errors/humanize';
 import {
   EmptyState,
@@ -112,15 +112,12 @@ export interface QTaskWorkspaceProps {
 
 const STATUS_FILTER_OPTIONS = [
   { value: FILTER_ALL, label: 'Tất cả' },
-  ...TASK_STATUSES.map((st) => ({ value: st, label: st })),
+  ...TASK_FILTER_STATUSES.map((st) => ({ value: st, label: st })),
   { value: 'Ưu tiên', label: 'Ưu tiên' },
-  { value: 'Cần làm', label: 'Cần làm' },
 ];
 
 function isOverdue(task: TaskViewItem): boolean {
-  if (task.status === 'Hoàn thành') return false;
-  if (task.status === 'Quá hạn') return true;
-  return diffCalendarDays(task.dueDate) < 0;
+  return computeTaskOverdue(task.dueDate, task.status, task.isOverdue);
 }
 
 function mergeSampleTasks(stored: StoredTasksState): TaskViewItem[] {
@@ -328,7 +325,9 @@ function AllTasksWorkspace({ initialView }: { initialView?: ViewId }) {
       }
       if (view === 'overdue' && !isOverdue(task)) return false;
       if (view === 'done' && task.status !== 'Hoàn thành') return false;
-      if (
+      if (filters.status === 'Quá hạn') {
+        if (!isOverdue(task)) return false;
+      } else if (
         filters.status &&
         (task.displayStatus ?? task.status) !== filters.status &&
         task.status !== filters.status
