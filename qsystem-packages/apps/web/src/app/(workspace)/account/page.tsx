@@ -2,14 +2,45 @@
 
 import * as React from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
-import { Bell, KeyRound, Monitor, Moon, Settings, ShieldCheck, Sun, User } from 'lucide-react';
-import { StateRegion, toast } from '@qsystem/ui';
+import {
+  Bell,
+  Eye,
+  EyeOff,
+  KeyRound,
+  Monitor,
+  Moon,
+  Settings,
+  ShieldCheck,
+  Sun,
+  User,
+} from 'lucide-react';
+import { Avatar } from '@astryxdesign/core/Avatar';
+import { Badge } from '@astryxdesign/core/Badge';
+import { Banner } from '@astryxdesign/core/Banner';
+import { Button } from '@astryxdesign/core/Button';
+import { Card } from '@astryxdesign/core/Card';
+import { Divider } from '@astryxdesign/core/Divider';
+import { Heading } from '@astryxdesign/core/Heading';
+import { HStack } from '@astryxdesign/core/HStack';
+import { InputGroup } from '@astryxdesign/core/InputGroup';
+import { RadioList, RadioListItem } from '@astryxdesign/core/RadioList';
+import { SegmentedControl, SegmentedControlItem } from '@astryxdesign/core/SegmentedControl';
+import { Switch } from '@astryxdesign/core/Switch';
+import { Text } from '@astryxdesign/core/Text';
+import { TextInput } from '@astryxdesign/core/TextInput';
+import { VStack } from '@astryxdesign/core/VStack';
+import * as stylex from '@stylexjs/stylex';
 import { ChangePasswordSchema, type MeResponse } from '@qsystem/contracts';
+import { LoadingSkeleton, PageHeader, PageState, toast } from '../../../components/ui';
 import { ApiError, apiFetch, setAccessToken } from '../../../lib/api/client';
 import { useSession } from '../../../lib/auth/session-context';
 import { humanizeApiError } from '../../../lib/errors/humanize';
-import { useOptionalTheme, type ThemePreference } from '../../../lib/theme';
-import '../../../components/account/account.css';
+import {
+  useOptionalTheme,
+  type ThemePreference,
+  type ThemePresetSlug,
+} from '../../../lib/theme';
+import { accountStyles } from './account.styles';
 
 type NavKey = 'profile' | 'security' | 'notifications';
 
@@ -30,6 +61,28 @@ interface StoredAccountProfile {
   departmentName?: string;
   twoFactorEnabled?: boolean;
 }
+
+const PRESET_OPTIONS: ReadonlyArray<{
+  id: ThemePresetSlug;
+  label: string;
+  description: string;
+}> = [
+  {
+    id: 'qsystem',
+    label: 'QSystem',
+    description: 'Chủ đề Steel-Cobalt mặc định của không gian làm việc',
+  },
+  {
+    id: 'stone',
+    label: 'Stone',
+    description: 'Bảng màu trung tính ấm, dịu mắt cho phiên làm việc dài',
+  },
+  {
+    id: 'neutral',
+    label: 'Neutral',
+    description: 'Bảng màu tối giản cân bằng với độ tương phản rõ nét',
+  },
+];
 
 function isTestEnvironment(): boolean {
   return process.env.NODE_ENV === 'test';
@@ -62,14 +115,10 @@ function writeStoredProfile(next: StoredAccountProfile): void {
 }
 
 function humanize(err: unknown): string {
-  return humanizeApiError(err instanceof ApiError ? err.code : undefined, err instanceof ApiError ? err.status : undefined);
-}
-
-function initials(name: string): string {
-  const parts = name.trim().split(/\s+/).filter(Boolean);
-  if (parts.length === 0) return 'MK';
-  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
-  return (parts[parts.length - 2][0] + parts[parts.length - 1][0]).toUpperCase();
+  return humanizeApiError(
+    err instanceof ApiError ? err.code : undefined,
+    err instanceof ApiError ? err.status : undefined,
+  );
 }
 
 function formatAccountRole(role?: string): string {
@@ -96,6 +145,12 @@ function hrefForNavKey(key: 'profile' | 'security'): string {
   return '/account';
 }
 
+function guardImeEnter(event: React.KeyboardEvent<HTMLFormElement>) {
+  if (event.key === 'Enter' && (event.nativeEvent.isComposing || event.keyCode === 229)) {
+    event.preventDefault();
+  }
+}
+
 function AccountPageContent() {
   const router = useRouter();
   const searchParams = useSafeSearchParams();
@@ -109,12 +164,15 @@ function AccountPageContent() {
   const [activeNav, setActiveNav] = React.useState<NavKey>(() => navKeyFromMuc(mucParam));
   const [editingProfile, setEditingProfile] = React.useState(false);
   const [displayName, setDisplayName] = React.useState(sessionMe?.name ?? 'Minh Khôi');
+  const [profileError, setProfileError] = React.useState<string | null>(null);
   const [savedDepartment, setSavedDepartment] = React.useState('Ban Giám đốc');
   const [departmentName, setDepartmentName] = React.useState('Ban Giám đốc');
 
   const [showPasswordForm, setShowPasswordForm] = React.useState(false);
   const [oldPassword, setOldPassword] = React.useState('');
   const [newPassword, setNewPassword] = React.useState('');
+  const [revealOldPw, setRevealOldPw] = React.useState(false);
+  const [revealNewPw, setRevealNewPw] = React.useState(false);
   const [passwordError, setPasswordError] = React.useState<string | null>(null);
   const [pending, setPending] = React.useState(false);
 
@@ -125,6 +183,7 @@ function AccountPageContent() {
   const [twoFactorEnabled] = React.useState(false);
   const profileRef = React.useRef<HTMLDivElement>(null);
   const securityRef = React.useRef<HTMLDivElement>(null);
+  const displayNameRef = React.useRef<HTMLInputElement>(null);
   const oldPasswordRef = React.useRef<HTMLInputElement>(null);
   const newPasswordRef = React.useRef<HTMLInputElement>(null);
 
@@ -155,7 +214,9 @@ function AccountPageContent() {
           email: response?.email || 'minhkhoi@qsystem.vn',
           role: response?.role ?? 'DIRECTOR',
           departmentId: response?.departmentId ?? null,
-          managedDepartmentIds: Array.isArray(response?.managedDepartmentIds) ? response.managedDepartmentIds : [],
+          managedDepartmentIds: Array.isArray(response?.managedDepartmentIds)
+            ? response.managedDepartmentIds
+            : [],
         };
         setMe(resolved);
         setDisplayName(resolved.name);
@@ -174,8 +235,14 @@ function AccountPageContent() {
         }
         const fallbackMe: MeResponse = {
           ...FALLBACK_ME,
-          name: typeof stored.name === 'string' && stored.name.trim() ? stored.name.trim() : FALLBACK_ME.name,
-          email: typeof stored.email === 'string' && stored.email.includes('@') ? stored.email.trim() : FALLBACK_ME.email,
+          name:
+            typeof stored.name === 'string' && stored.name.trim()
+              ? stored.name.trim()
+              : FALLBACK_ME.name,
+          email:
+            typeof stored.email === 'string' && stored.email.includes('@')
+              ? stored.email.trim()
+              : FALLBACK_ME.email,
         };
         setMe(fallbackMe);
         setDisplayName(fallbackMe.name);
@@ -185,7 +252,7 @@ function AccountPageContent() {
     return () => {
       active = false;
     };
-  }, [attempt]);
+  }, [attempt, sessionMe]);
 
   async function handlePasswordSubmit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -263,7 +330,13 @@ function AccountPageContent() {
   function handleSaveProfile(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!me) return;
-    const trimmed = displayName.trim() || me.name;
+    const trimmed = displayName.trim();
+    if (!trimmed) {
+      setProfileError('Vui lòng nhập họ và tên.');
+      displayNameRef.current?.focus();
+      return;
+    }
+    setProfileError(null);
     const nextDepartment = departmentName.trim() || 'Ban Giám đốc';
     setMe({ ...me, name: trimmed });
     updateMe({ ...me, name: trimmed });
@@ -282,7 +355,7 @@ function AccountPageContent() {
 
   if (!me) {
     return (
-      <StateRegion
+      <PageState
         state={loading ? 'loading' : 'error'}
         rows={3}
         errorDescription={loadError ?? undefined}
@@ -292,315 +365,405 @@ function AccountPageContent() {
   }
 
   const roleLabel = formatAccountRole(me.role);
-  const avatarText = initials(me.name);
+  const oldPasswordInvalid = Boolean(passwordError && !oldPassword.trim());
+  const newPasswordInvalid = Boolean(passwordError);
 
   return (
-    <section className="qx-page" aria-label="Tài khoản và bảo mật">
-      <header className="qx-page-head">
-        <div>
-          <h1>Tài khoản &amp; bảo mật</h1>
-          <p>Quản lý hồ sơ, đăng nhập và quyền riêng tư của bạn</p>
-        </div>
-      </header>
+    <section aria-label="Tài khoản và bảo mật" {...stylex.props(accountStyles.page)}>
+      <PageHeader
+        title="Tài khoản & bảo mật"
+        subtitle="Quản lý hồ sơ, đăng nhập và quyền riêng tư của bạn"
+      />
 
-      <div className="qa-grid">
-        <aside className="qx-card qa-profile" aria-label="Hồ sơ cá nhân">
-          <div className="qa-profile__head">
-            <span className="qa-avatar" aria-hidden="true">{avatarText}</span>
-            <p className="qa-profile__name">{me.name}</p>
-            <p className="qa-profile__email">{me.email}</p>
-            <span className="qx-badge qx-badge--amber qa-profile__badge">{roleLabel}</span>
-          </div>
-
-          <div className="qa-divider" role="separator" />
-
-          <nav className="qa-nav" aria-label="Điều hướng tài khoản">
-            <button
-              type="button"
-              className="qa-nav__item"
-              data-active={activeNav === 'profile'}
-              aria-current={activeNav === 'profile' ? 'page' : undefined}
-              onClick={() => handleNavClick('profile')}
-            >
-              <User size={16} strokeWidth={1.6} aria-hidden="true" />
-              <span>Thông tin cá nhân</span>
-            </button>
-            <button
-              type="button"
-              className="qa-nav__item"
-              data-active={activeNav === 'security'}
-              aria-current={activeNav === 'security' ? 'page' : undefined}
-              onClick={() => handleNavClick('security')}
-            >
-              <ShieldCheck size={16} strokeWidth={1.6} aria-hidden="true" />
-              <span>Bảo mật &amp; đăng nhập</span>
-            </button>
-            <button
-              type="button"
-              className="qa-nav__item"
-              data-active={activeNav === 'notifications'}
-              onClick={() => handleNavClick('notifications')}
-            >
-              <Bell size={16} strokeWidth={1.6} aria-hidden="true" />
-              <span>Thông báo</span>
-            </button>
-          </nav>
-        </aside>
-
-        <div className="qa-stack">
-          <div id="qa-profile" ref={profileRef} className="qx-card qa-card">
-            <div className="qa-card__head">
-              <h2>Thông tin cá nhân</h2>
-              <button
-                type="button"
-                className="qx-btn qx-btn--sm"
-                aria-expanded={editingProfile}
-                onClick={() => {
-                  if (editingProfile) {
-                    setDisplayName(me.name);
-                    setDepartmentName(savedDepartment);
-                  }
-                  setEditingProfile((prev) => !prev);
-                }}
-              >
-                <Settings size={14} strokeWidth={1.6} aria-hidden="true" />
-                {editingProfile ? 'Đóng' : 'Chỉnh sửa'}
-              </button>
-            </div>
-
-            <form onSubmit={handleSaveProfile}>
-              <div className="qa-form-grid">
-                <div className="qa-field">
-                  <label htmlFor="qa-name">Họ và tên</label>
-                  <input
-                    id="qa-name"
-                    name="name"
-                    autoComplete="name"
-                    className="qa-input"
-                    type="text"
-                    readOnly={!editingProfile}
-                    value={editingProfile ? displayName : me.name}
-                    onChange={(event) => setDisplayName(event.target.value)}
-                  />
-                </div>
-                <div className="qa-field">
-                  <label htmlFor="qa-email">Email công việc</label>
-                  <input
-                    id="qa-email"
-                    name="email"
-                    autoComplete="email"
-                    spellCheck={false}
-                    className="qa-input"
-                    type="email"
-                    readOnly
-                    value={me.email}
-                  />
-                </div>
-                <div className="qa-field">
-                  <label htmlFor="qa-role">Vai trò</label>
-                  <input
-                    id="qa-role"
-                    name="role"
-                    className="qa-input"
-                    type="text"
-                    readOnly
-                    value={roleLabel}
-                  />
-                </div>
-                <div className="qa-field">
-                  <label htmlFor="qa-department">Phòng ban</label>
-                  <input
-                    id="qa-department"
-                    name="organization"
-                    autoComplete="organization"
-                    className="qa-input"
-                    type="text"
-                    readOnly={!editingProfile}
-                    value={departmentName}
-                    onChange={(event) => setDepartmentName(event.target.value)}
-                  />
-                </div>
+      <div {...stylex.props(accountStyles.grid)}>
+        <Card padding={4} xstyle={accountStyles.profileCard}>
+          <aside aria-label="Hồ sơ cá nhân">
+            <VStack gap={4}>
+              <div {...stylex.props(accountStyles.profileHead)}>
+                <Avatar name={me.name} size="lg" tooltip={false} />
+                <Text as="p" weight="semibold" size="base">
+                  {me.name}
+                </Text>
+                <Text
+                  as="p"
+                  type="supporting"
+                  color="secondary"
+                  xstyle={accountStyles.profileEmail}
+                >
+                  {me.email}
+                </Text>
+                <Badge label={roleLabel} variant="warning" />
               </div>
 
-              {editingProfile ? (
-                <div className="qa-edit-actions">
-                  <button
+              <Divider />
+
+              <nav aria-label="Điều hướng tài khoản" {...stylex.props(accountStyles.navList)}>
+                <button
+                  type="button"
+                  aria-current={activeNav === 'profile' ? 'page' : undefined}
+                  onClick={() => handleNavClick('profile')}
+                  {...stylex.props(
+                    accountStyles.navItem,
+                    activeNav === 'profile' && accountStyles.navItemActive,
+                  )}
+                >
+                  <User size={16} strokeWidth={1.6} aria-hidden="true" />
+                  <span>Thông tin cá nhân</span>
+                </button>
+                <button
+                  type="button"
+                  aria-current={activeNav === 'security' ? 'page' : undefined}
+                  onClick={() => handleNavClick('security')}
+                  {...stylex.props(
+                    accountStyles.navItem,
+                    activeNav === 'security' && accountStyles.navItemActive,
+                  )}
+                >
+                  <ShieldCheck size={16} strokeWidth={1.6} aria-hidden="true" />
+                  <span>Bảo mật &amp; đăng nhập</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleNavClick('notifications')}
+                  {...stylex.props(accountStyles.navItem)}
+                >
+                  <Bell size={16} strokeWidth={1.6} aria-hidden="true" />
+                  <span>Thông báo</span>
+                </button>
+              </nav>
+            </VStack>
+          </aside>
+        </Card>
+
+        <div {...stylex.props(accountStyles.stack)}>
+          <div id="qa-profile" ref={profileRef}>
+            <Card padding={5} xstyle={accountStyles.sectionCard}>
+              <VStack gap={4}>
+                <HStack gap={3} vAlign="center" hAlign="between" wrap="wrap">
+                  <Heading level={2}>Thông tin cá nhân</Heading>
+                  <Button
                     type="button"
-                    className="qx-btn qx-btn--sm"
+                    variant="secondary"
+                    size="sm"
+                    aria-expanded={editingProfile}
+                    label={editingProfile ? 'Đóng' : 'Chỉnh sửa'}
+                    icon={<Settings size={14} strokeWidth={1.6} aria-hidden="true" />}
                     onClick={() => {
-                      setDisplayName(me.name);
-                      setDepartmentName(savedDepartment);
-                      setEditingProfile(false);
+                      if (editingProfile) {
+                        setDisplayName(me.name);
+                        setDepartmentName(savedDepartment);
+                        setProfileError(null);
+                      }
+                      setEditingProfile((prev) => !prev);
                     }}
-                  >
-                    Hủy
-                  </button>
-                  <button type="submit" className="qx-btn qx-btn--primary qx-btn--sm">
-                    Lưu thay đổi
-                  </button>
-                </div>
-              ) : null}
-            </form>
-          </div>
+                  />
+                </HStack>
 
-          <div id="qa-security" ref={securityRef} className="qx-card qa-card">
-            <div className="qa-card__head">
-              <h2>Bảo mật tài khoản</h2>
-              <span className={`qx-badge ${twoFactorEnabled ? 'qx-badge--green' : 'qx-badge--amber'} qa-sec-badge`}>
-                {twoFactorEnabled ? 'Bảo vệ tốt' : 'Cần bổ sung'}
-              </span>
-            </div>
-
-            <div className="qa-sec-list">
-              <div className="qa-sec-item">
-                <div className="qa-sec-row">
-                  <span className="qa-sec-icon" aria-hidden="true">
-                    <KeyRound size={17} strokeWidth={1.7} aria-hidden="true" />
-                  </span>
-                  <div className="qa-sec-main">
-                    <p className="qa-sec-title">Mật khẩu</p>
-                    <p className="qa-sec-desc">Cập nhật gần đây · 30 ngày trước</p>
+                <form onSubmit={handleSaveProfile} onKeyDown={guardImeEnter} noValidate>
+                  <div {...stylex.props(accountStyles.formGrid)}>
+                    <TextInput
+                      ref={displayNameRef}
+                      id="qa-name"
+                      htmlName="name"
+                      label="Họ và tên"
+                      autoComplete="name"
+                      isReadOnly={!editingProfile}
+                      value={editingProfile ? displayName : me.name}
+                      status={
+                        profileError ? { type: 'error', message: profileError } : undefined
+                      }
+                      onChange={(value) => {
+                        setDisplayName(value);
+                        if (profileError && value.trim()) setProfileError(null);
+                      }}
+                    />
+                    <TextInput
+                      id="qa-email"
+                      htmlName="email"
+                      type="email"
+                      label="Email công việc"
+                      autoComplete="email"
+                      hasSpellCheck={false}
+                      isReadOnly
+                      value={me.email}
+                    />
+                    <TextInput
+                      id="qa-role"
+                      htmlName="role"
+                      label="Vai trò"
+                      isReadOnly
+                      value={roleLabel}
+                    />
+                    <TextInput
+                      id="qa-department"
+                      htmlName="organization"
+                      label="Phòng ban"
+                      autoComplete="organization"
+                      isReadOnly={!editingProfile}
+                      value={departmentName}
+                      onChange={setDepartmentName}
+                    />
                   </div>
-                  <button
-                    type="button"
-                    className="qx-btn qx-btn--sm"
-                    aria-expanded={showPasswordForm}
-                    onClick={() => {
-                      setPasswordError(null);
-                      setShowPasswordForm((prev) => !prev);
-                    }}
-                  >
-                    Đổi mật khẩu
-                  </button>
-                </div>
 
-                {showPasswordForm ? (
-                  <form className="qa-pw-panel" onSubmit={handlePasswordSubmit} noValidate>
-                    <div className="qa-pw-fields">
-                      <div className="qa-field">
-                        <label htmlFor="qa-old-password">Mật khẩu hiện tại</label>
-                        <input
-                          ref={oldPasswordRef}
-                          id="qa-old-password"
-                          name="currentPassword"
-                          className="qa-input"
-                          type="password"
-                          autoComplete="current-password"
-                          aria-invalid={Boolean(passwordError && !oldPassword.trim())}
-                          value={oldPassword}
-                          disabled={pending}
-                          onChange={(event) => setOldPassword(event.target.value)}
-                        />
-                      </div>
-                      <div className="qa-field">
-                        <label htmlFor="qa-new-password">Mật khẩu mới</label>
-                        <p id="qa-new-password-hint" className="qa-helper">
-                          Ít nhất 8 ký tự.
-                        </p>
-                        <input
-                          ref={newPasswordRef}
-                          id="qa-new-password"
-                          name="newPassword"
-                          className="qa-input"
-                          type="password"
-                          autoComplete="new-password"
-                          aria-describedby="qa-new-password-hint"
-                          aria-invalid={Boolean(passwordError)}
-                          value={newPassword}
-                          disabled={pending}
-                          onChange={(event) => setNewPassword(event.target.value)}
-                        />
-                      </div>
-                    </div>
-                    {passwordError ? (
-                      <p role="alert" className="qa-error">
-                        {passwordError}
-                      </p>
-                    ) : null}
-                    <div className="qa-pw-actions">
-                      <button
+                  {editingProfile ? (
+                    <div {...stylex.props(accountStyles.formActions)}>
+                      <Button
                         type="button"
-                        className="qx-btn qx-btn--sm"
-                        disabled={pending}
+                        variant="secondary"
+                        size="sm"
+                        label="Hủy"
                         onClick={() => {
-                          setShowPasswordForm(false);
-                          setPasswordError(null);
-                          setOldPassword('');
-                          setNewPassword('');
+                          setDisplayName(me.name);
+                          setDepartmentName(savedDepartment);
+                          setProfileError(null);
+                          setEditingProfile(false);
                         }}
-                      >
-                        Hủy
-                      </button>
-                      <button type="submit" className="qx-btn qx-btn--primary qx-btn--sm" disabled={pending}>
-                        {pending ? 'Đang lưu…' : 'Cập nhật mật khẩu'}
-                      </button>
+                      />
+                      <Button type="submit" variant="primary" size="sm" label="Lưu thay đổi" />
                     </div>
-                  </form>
-                ) : null}
-              </div>
+                  ) : null}
+                </form>
+              </VStack>
+            </Card>
+          </div>
 
-              <div className="qa-sec-item">
-                <div className="qa-sec-row">
-                  <span className="qa-sec-icon" aria-hidden="true">
-                    <ShieldCheck size={17} strokeWidth={1.7} aria-hidden="true" />
-                  </span>
-                  <div className="qa-sec-main">
-                    <p className="qa-sec-title">Xác thực hai yếu tố</p>
-                    <p className="qa-sec-desc">Thêm một lớp bảo mật cho tài khoản</p>
+          <div id="qa-security" ref={securityRef}>
+            <Card padding={5} xstyle={accountStyles.sectionCard}>
+              <VStack gap={4}>
+                <HStack gap={3} vAlign="center" hAlign="between" wrap="wrap">
+                  <Heading level={2}>Bảo mật tài khoản</Heading>
+                  <Badge
+                    label={twoFactorEnabled ? 'Bảo vệ tốt' : 'Cần bổ sung'}
+                    variant={twoFactorEnabled ? 'success' : 'warning'}
+                  />
+                </HStack>
+
+                <div {...stylex.props(accountStyles.secList)}>
+                  <div {...stylex.props(accountStyles.secRow)}>
+                    <span aria-hidden="true" {...stylex.props(accountStyles.secIcon)}>
+                      <KeyRound size={17} strokeWidth={1.7} aria-hidden="true" />
+                    </span>
+                    <div {...stylex.props(accountStyles.secMain)}>
+                      <Text as="p" weight="semibold">
+                        Mật khẩu
+                      </Text>
+                      <Text as="p" type="supporting" color="secondary">
+                        Cập nhật gần đây · 30 ngày trước
+                      </Text>
+                    </div>
+                    <Button
+                      type="button"
+                      variant="secondary"
+                      size="sm"
+                      aria-expanded={showPasswordForm}
+                      label="Đổi mật khẩu"
+                      onClick={() => {
+                        setPasswordError(null);
+                        setShowPasswordForm((prev) => !prev);
+                      }}
+                    />
                   </div>
-                  <button
-                    type="button"
-                    className="qa-sec-toggle qs-switch"
-                    disabled
-                    aria-disabled="true"
-                    aria-pressed={twoFactorEnabled}
-                  >
-                    {twoFactorEnabled ? 'Đã bật' : 'Đang tắt'}
-                  </button>
-                </div>
-              </div>
 
-            </div>
+                  {showPasswordForm ? (
+                    <form
+                      onSubmit={handlePasswordSubmit}
+                      onKeyDown={guardImeEnter}
+                      noValidate
+                      {...stylex.props(accountStyles.pwPanel)}
+                    >
+                      <div {...stylex.props(accountStyles.pwFields)}>
+                        <InputGroup
+                          label="Mật khẩu hiện tại"
+                          isRequired
+                          isDisabled={pending}
+                          status={oldPasswordInvalid ? { type: 'error' } : undefined}
+                        >
+                          <TextInput
+                            ref={oldPasswordRef}
+                            id="qa-old-password"
+                            htmlName="currentPassword"
+                            label="Mật khẩu hiện tại"
+                            isLabelHidden
+                            isRequired
+                            isDisabled={pending}
+                            type={revealOldPw ? 'text' : 'password'}
+                            autoComplete="current-password"
+                            width="100%"
+                            value={oldPassword}
+                            status={oldPasswordInvalid ? { type: 'error' } : undefined}
+                            onChange={setOldPassword}
+                          />
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            isIconOnly
+                            isDisabled={pending}
+                            aria-pressed={revealOldPw}
+                            label={revealOldPw ? 'Ẩn mật khẩu hiện tại' : 'Hiện mật khẩu hiện tại'}
+                            icon={
+                              revealOldPw ? (
+                                <EyeOff size={16} aria-hidden="true" />
+                              ) : (
+                                <Eye size={16} aria-hidden="true" />
+                              )
+                            }
+                            onClick={() => setRevealOldPw((prev) => !prev)}
+                          />
+                        </InputGroup>
+
+                        <InputGroup
+                          label="Mật khẩu mới"
+                          description="Ít nhất 8 ký tự."
+                          isRequired
+                          isDisabled={pending}
+                          status={newPasswordInvalid ? { type: 'error' } : undefined}
+                        >
+                          <TextInput
+                            ref={newPasswordRef}
+                            id="qa-new-password"
+                            htmlName="newPassword"
+                            label="Mật khẩu mới"
+                            isLabelHidden
+                            isRequired
+                            isDisabled={pending}
+                            type={revealNewPw ? 'text' : 'password'}
+                            autoComplete="new-password"
+                            width="100%"
+                            value={newPassword}
+                            status={newPasswordInvalid ? { type: 'error' } : undefined}
+                            onChange={setNewPassword}
+                          />
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            isIconOnly
+                            isDisabled={pending}
+                            aria-pressed={revealNewPw}
+                            label={revealNewPw ? 'Ẩn mật khẩu mới' : 'Hiện mật khẩu mới'}
+                            icon={
+                              revealNewPw ? (
+                                <EyeOff size={16} aria-hidden="true" />
+                              ) : (
+                                <Eye size={16} aria-hidden="true" />
+                              )
+                            }
+                            onClick={() => setRevealNewPw((prev) => !prev)}
+                          />
+                        </InputGroup>
+                      </div>
+
+                      {passwordError ? (
+                        <div role="alert">
+                          <Banner status="error" title={passwordError} />
+                        </div>
+                      ) : null}
+
+                      <HStack gap={2} hAlign="end" wrap="wrap">
+                        <Button
+                          type="button"
+                          variant="secondary"
+                          size="sm"
+                          isDisabled={pending}
+                          label="Hủy"
+                          onClick={() => {
+                            setShowPasswordForm(false);
+                            setPasswordError(null);
+                            setOldPassword('');
+                            setNewPassword('');
+                          }}
+                        />
+                        <Button
+                          type="submit"
+                          variant="primary"
+                          size="sm"
+                          isLoading={pending}
+                          label={pending ? 'Đang lưu…' : 'Cập nhật mật khẩu'}
+                        />
+                      </HStack>
+                    </form>
+                  ) : null}
+
+                  <div {...stylex.props(accountStyles.secRowLast)}>
+                    <span aria-hidden="true" {...stylex.props(accountStyles.secIcon)}>
+                      <ShieldCheck size={17} strokeWidth={1.7} aria-hidden="true" />
+                    </span>
+                    <div {...stylex.props(accountStyles.secMain)}>
+                      <Switch
+                        label="Xác thực hai yếu tố"
+                        description="Thêm một lớp bảo mật cho tài khoản"
+                        labelPosition="start"
+                        labelSpacing="spread"
+                        width="100%"
+                        value={twoFactorEnabled}
+                        isDisabled
+                        disabledMessage="Tính năng xác thực hai yếu tố sẽ được kích hoạt khi hệ thống hỗ trợ đầy đủ."
+                      />
+                    </div>
+                  </div>
+                </div>
+              </VStack>
+            </Card>
           </div>
 
           {themeCtx ? (
-            <div className="qx-card qa-card">
-              <div className="qa-card__head">
-                <h2>Giao diện hiển thị</h2>
-              </div>
-              <p className="qa-sec-desc" style={{ marginBottom: '12px' }}>
-                Chọn chế độ màu hiển thị hoặc tự động đồng bộ theo cài đặt hệ điều hành.
-              </p>
-              <div
-                role="group"
-                aria-label="Chế độ giao diện"
-                style={{ display: 'inline-flex', flexWrap: 'wrap', gap: '8px' }}
-              >
-                {(
-                  [
-                    { id: 'light', label: 'Sáng', icon: Sun },
-                    { id: 'dark', label: 'Tối', icon: Moon },
-                    { id: 'system', label: 'Theo hệ thống', icon: Monitor },
-                  ] as Array<{ id: ThemePreference; label: string; icon: typeof Sun }>
-                ).map(({ id, label, icon: Icon }) => {
-                  const active = themeCtx.preference === id;
-                  return (
-                    <button
-                      key={id}
-                      type="button"
-                      className={active ? 'qx-btn qx-btn--primary qx-btn--sm' : 'qx-btn qx-btn--sm'}
-                      aria-pressed={active}
-                      onClick={() => themeCtx.setPreference(id)}
-                    >
-                      <Icon size={15} strokeWidth={1.6} aria-hidden="true" />
-                      <span>{label}</span>
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-          ) : null}
+            <Card padding={5} xstyle={accountStyles.sectionCard}>
+              <VStack gap={4}>
+                <VStack gap={1}>
+                  <Heading level={2}>Giao diện hiển thị</Heading>
+                  <Text as="p" type="supporting" color="secondary">
+                    Chọn chế độ màu hiển thị và chủ đề Astryx cho toàn bộ không gian làm việc.
+                  </Text>
+                </VStack>
 
+                <div {...stylex.props(accountStyles.appearanceGroup)}>
+                  <Text as="p" type="label">
+                    Chế độ màu
+                  </Text>
+                  <SegmentedControl
+                    label="Chế độ màu"
+                    value={themeCtx.preference}
+                    onChange={(next) => themeCtx.setPreference(next as ThemePreference)}
+                    size="sm"
+                  >
+                    <SegmentedControlItem
+                      value="light"
+                      label="Sáng"
+                      icon={<Sun size={15} strokeWidth={1.6} aria-hidden="true" />}
+                    />
+                    <SegmentedControlItem
+                      value="dark"
+                      label="Tối"
+                      icon={<Moon size={15} strokeWidth={1.6} aria-hidden="true" />}
+                    />
+                    <SegmentedControlItem
+                      value="system"
+                      label="Theo hệ thống"
+                      icon={<Monitor size={15} strokeWidth={1.6} aria-hidden="true" />}
+                    />
+                  </SegmentedControl>
+                </div>
+
+                <Divider />
+
+                <RadioList
+                  label="Chủ đề Astryx"
+                  description="Áp dụng bảng màu và độ bo góc trên toàn hệ thống."
+                  value={themeCtx.preset}
+                  onChange={(next) => themeCtx.setPreset(next as ThemePresetSlug)}
+                  size="sm"
+                >
+                  {PRESET_OPTIONS.map((option) => (
+                    <RadioListItem
+                      key={option.id}
+                      value={option.id}
+                      label={option.label}
+                      description={option.description}
+                    />
+                  ))}
+                </RadioList>
+              </VStack>
+            </Card>
+          ) : null}
         </div>
       </div>
     </section>
@@ -609,7 +772,7 @@ function AccountPageContent() {
 
 export default function AccountPage() {
   return (
-    <React.Suspense fallback={<StateRegion state="loading" rows={3} />}>
+    <React.Suspense fallback={<LoadingSkeleton rows={3} label="Đang tải thông tin tài khoản" />}>
       <AccountPageContent />
     </React.Suspense>
   );

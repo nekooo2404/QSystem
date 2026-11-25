@@ -1,12 +1,27 @@
+import type * as React from 'react';
 import { act, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import userEvent from '@testing-library/user-event';
 import NotificationsPage from '../src/app/(workspace)/notifications/page';
+import { ToastRegion, dismissToast } from '../src/components/ui';
+import { ThemeProvider } from '../src/lib/theme';
 
 const FORBIDDEN = /4W|WHO|PENDING|Presign|Audit trail|DIRECTOR|MANAGER|EMPLOYEE/;
 
 function json(status: number, body: unknown): Response {
-  return new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { 'Content-Type': 'application/json' },
+  });
+}
+
+function renderNotificationsPage(ui: React.ReactElement = <NotificationsPage />) {
+  return render(
+    <ThemeProvider>
+      {ui}
+      <ToastRegion position="bottom-right" />
+    </ThemeProvider>,
+  );
 }
 
 const ROWS = [
@@ -50,6 +65,7 @@ beforeEach(() => {
   calls = 0;
   readAllCalls = 0;
   hidden = false;
+  dismissToast();
   Object.defineProperty(document, 'hidden', { configurable: true, get: () => hidden });
   vi.stubGlobal(
     'fetch',
@@ -70,11 +86,12 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.useRealTimers();
+  vi.unstubAllGlobals();
 });
 
 describe('/notifications', () => {
   it('renders every notification with a Vietnamese status label', async () => {
-    render(<NotificationsPage />);
+    renderNotificationsPage();
 
     expect(await screen.findByText('Bạn có việc mới')).toBeInTheDocument();
     expect(screen.getByText('Chờ gửi')).toBeInTheDocument();
@@ -83,12 +100,14 @@ describe('/notifications', () => {
 
     const text = document.body.textContent ?? '';
     expect(text).not.toMatch(FORBIDDEN);
-    expect(within(screen.getByRole('list', { name: 'Danh sách thông báo' })).getAllByRole('listitem')).toHaveLength(3);
+    expect(
+      within(screen.getByRole('list', { name: 'Danh sách thông báo' })).getAllByRole('listitem'),
+    ).toHaveLength(3);
   });
 
   it('clears the unread state on the server via POST /api/notifications/read-all', async () => {
     const user = userEvent.setup();
-    render(<NotificationsPage />);
+    renderNotificationsPage();
     await screen.findByText('Bạn có việc mới');
 
     await user.click(screen.getAllByRole('button', { name: 'Đánh dấu đã đọc' })[0]);
@@ -103,7 +122,7 @@ describe('/notifications', () => {
 
   it('stops polling while the tab is hidden and resumes when it is visible again', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
-    render(<NotificationsPage />);
+    renderNotificationsPage();
 
     await act(async () => {
       await vi.advanceTimersByTimeAsync(0);
@@ -124,8 +143,11 @@ describe('/notifications', () => {
   });
 
   it('shows the server sentence when notifications cannot load', async () => {
-    vi.stubGlobal('fetch', vi.fn(async () => json(503, { code: 'UNAVAILABLE', message: 'down' })));
-    render(<NotificationsPage />);
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => json(503, { code: 'UNAVAILABLE', message: 'down' })),
+    );
+    renderNotificationsPage();
 
     expect(await screen.findByRole('alert')).toBeInTheDocument();
     expect(screen.getByRole('alert').textContent ?? '').toMatch(/Hệ thống đang gặp sự cố/);
@@ -143,7 +165,7 @@ describe('/notifications', () => {
     });
     vi.stubGlobal('fetch', fetcher);
     const user = userEvent.setup();
-    render(<NotificationsPage />);
+    renderNotificationsPage();
     await screen.findByRole('alert');
     await user.click(screen.getByRole('button', { name: 'Thử lại' }));
     await screen.findByRole('alert');
@@ -152,11 +174,11 @@ describe('/notifications', () => {
     const row = (await screen.findByText('Bạn có việc mới')).closest('li')!;
     const read = within(row).getByRole('button', { name: 'Đánh dấu đã đọc' });
     await user.dblClick(read);
-    expect(fetcher.mock.calls.filter(call => String(call[0]).endsWith('/n-1/read'))).toHaveLength(1);
-    expect(read).toBeDisabled();
+    expect(fetcher.mock.calls.filter((call) => String(call[0]).endsWith('/n-1/read'))).toHaveLength(1);
+    expect(read).toHaveAttribute('aria-disabled', 'true');
     await act(async () => readDeferred.reject(new Error('offline')));
     expect(await within(row).findByRole('alert')).toHaveTextContent('Vui lòng thử lại');
-    expect(read).toBeEnabled();
+    expect(read).not.toHaveAttribute('aria-disabled', 'true');
     listFailed = true;
     await act(async () => document.dispatchEvent(new Event('visibilitychange')));
     expect(await screen.findByRole('button', { name: 'Thử lại' })).toBeInTheDocument();

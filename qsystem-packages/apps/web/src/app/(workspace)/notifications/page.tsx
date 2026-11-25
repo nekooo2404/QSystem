@@ -2,8 +2,36 @@
 
 import * as React from 'react';
 import Link from 'next/link';
-import { ArrowRight, BarChart3, Bookmark, Check, Clock, FileText, MessageCircle, Settings, SquareCheck } from 'lucide-react';
-import { StateRegion, toast } from '@qsystem/ui';
+import {
+  ArrowRight,
+  BarChart3,
+  Bookmark,
+  Check,
+  Clock,
+  FileText,
+  MessageCircle,
+  Settings,
+  SquareCheck,
+} from 'lucide-react';
+import { Badge } from '@astryxdesign/core/Badge';
+import { Banner } from '@astryxdesign/core/Banner';
+import { Button } from '@astryxdesign/core/Button';
+import { Card } from '@astryxdesign/core/Card';
+import { Heading } from '@astryxdesign/core/Heading';
+import { HStack } from '@astryxdesign/core/HStack';
+import { StatusDot } from '@astryxdesign/core/StatusDot';
+import { Switch } from '@astryxdesign/core/Switch';
+import { Tab, TabList } from '@astryxdesign/core/TabList';
+import { Text } from '@astryxdesign/core/Text';
+import { VisuallyHidden } from '@astryxdesign/core/VisuallyHidden';
+import { VStack } from '@astryxdesign/core/VStack';
+import * as stylex from '@stylexjs/stylex';
+import {
+  ErrorState,
+  LoadingSkeleton,
+  PageHeader,
+  toast,
+} from '../../../components/ui';
 import {
   formatNotifyStatus,
   markAllRead,
@@ -14,7 +42,7 @@ import {
 } from '../../../lib/adapters/notifications.adapter';
 import { ApiError } from '../../../lib/api/client';
 import { humanizeApiError } from '../../../lib/errors/humanize';
-import '../../../components/notifications/notifications.css';
+import { notificationsStyles } from './notifications.styles';
 
 type Kind = 'clock' | 'mention' | 'task' | 'chart' | 'doc';
 
@@ -70,10 +98,6 @@ const TABS = [
 ] as const;
 
 const PREFS = ['QTask · Công việc', 'QHRM · Nhân sự', 'QCRM · Khách hàng', 'QSocial · Bảng tin'];
-
-function isTestEnvironment(): boolean {
-  return process.env.NODE_ENV === 'test';
-}
 
 function allowDevOfflineFallback(): boolean {
   return false;
@@ -170,9 +194,12 @@ export default function NotificationsPage() {
   const [rowErrors, setRowErrors] = React.useState<Record<string, string>>({});
   const [markingAll, setMarkingAll] = React.useState(false);
 
-  const firstPrefRef = React.useRef<HTMLButtonElement>(null);
+  const firstPrefRef = React.useRef<HTMLInputElement>(null);
   const rowsRef = React.useRef<Row[]>(rows);
   rowsRef.current = rows;
+
+  const tabIdPrefix = React.useId();
+  const panelId = React.useId();
 
   React.useEffect(() => {
     let active = true;
@@ -186,7 +213,10 @@ export default function NotificationsPage() {
       (next) => {
         if (!active) return;
         const stored = readStoredState();
-        const savedSet = allowDevOfflineFallback() && Array.isArray(stored.savedIds) ? new Set(stored.savedIds) : undefined;
+        const savedSet =
+          allowDevOfflineFallback() && Array.isArray(stored.savedIds)
+            ? new Set(stored.savedIds)
+            : undefined;
         setRows(next.map((item) => toRow(item, savedSet)));
         setLoading(false);
         setLoadError(null);
@@ -357,202 +387,192 @@ export default function NotificationsPage() {
   }
 
   return (
-    <section className="qx-page" aria-label="Trung tâm thông báo">
-      <header className="qx-page-head">
-        <div>
-          <h1>Trung tâm thông báo</h1>
-          <p>Không bỏ lỡ những cập nhật quan trọng từ QSystem</p>
-        </div>
-        <div className="qx-actions">
-          <button type="button" className="qx-btn" disabled={markingAll} onClick={() => void readEverything()}>
-            <Check size={15} aria-hidden="true" />
-            <span>Đánh dấu đã đọc</span>
-          </button>
-          <button type="button" className="qx-btn" onClick={focusPrefs}>
-            <Settings size={15} aria-hidden="true" />
-            <span>Cài đặt</span>
-          </button>
-        </div>
-      </header>
-      <p
-        role="status"
-        className="sr-only"
-        style={{ position: 'absolute', width: 1, height: 1, overflow: 'hidden', clip: 'rect(0 0 0 0)' }}
-      >
-        {status}
-      </p>
+    <section aria-label="Trung tâm thông báo" {...stylex.props(notificationsStyles.page)}>
+      <PageHeader
+        title="Trung tâm thông báo"
+        subtitle="Không bỏ lỡ những cập nhật quan trọng từ QSystem"
+        actions={
+          <HStack gap={2} wrap="wrap">
+            <Button
+              type="button"
+              variant="secondary"
+              size="md"
+              label="Đánh dấu đã đọc"
+              isDisabled={markingAll}
+              icon={<Check size={15} aria-hidden="true" />}
+              onClick={() => void readEverything()}
+            />
+            <Button
+              type="button"
+              variant="secondary"
+              size="md"
+              label="Cài đặt"
+              icon={<Settings size={15} aria-hidden="true" />}
+              onClick={focusPrefs}
+            />
+          </HStack>
+        }
+      />
 
-      <div className="qn-grid">
-        <div className="qx-card qn-list">
-          <div
-            className="qx-tabs"
-            role="tablist"
-            aria-label="Lọc thông báo"
-            onKeyDown={(event) => {
-              const idx = TABS.findIndex((t) => t.id === tab);
-              if (idx === -1) return;
-              let nextIdx = -1;
-              if (event.key === 'ArrowRight') nextIdx = (idx + 1) % TABS.length;
-              else if (event.key === 'ArrowLeft') nextIdx = (idx - 1 + TABS.length) % TABS.length;
-              else if (event.key === 'Home') nextIdx = 0;
-              else if (event.key === 'End') nextIdx = TABS.length - 1;
-              if (nextIdx !== -1) {
-                event.preventDefault();
-                setTab(TABS[nextIdx].id);
-                const buttons = event.currentTarget.querySelectorAll<HTMLButtonElement>('[role="tab"]');
-                buttons[nextIdx]?.focus();
-              }
-            }}
-          >
-            {TABS.map((t) => (
-              <button
-                key={t.id}
-                type="button"
-                role="tab"
-                tabIndex={tab === t.id ? 0 : -1}
-                className="qx-tab"
-                aria-selected={tab === t.id}
-                onClick={() => setTab(t.id)}
-              >
-                {t.label}
-                {t.id === 'priority' ? ` (${unreadCount})` : ''}
-              </button>
-            ))}
+      {status ? (
+        <VisuallyHidden as="div">
+          <p role="status">{status}</p>
+        </VisuallyHidden>
+      ) : null}
+
+      <div {...stylex.props(notificationsStyles.grid)}>
+        <Card padding={0} xstyle={notificationsStyles.listCard}>
+          <div {...stylex.props(notificationsStyles.tabsWrap)}>
+            <TabList
+              value={tab}
+              onChange={(nextTab) => setTab(nextTab as (typeof TABS)[number]['id'])}
+              size="md"
+              role="tablist"
+              aria-label="Lọc thông báo"
+            >
+              {TABS.map((t) => (
+                <Tab
+                  key={t.id}
+                  id={`${tabIdPrefix}-${t.id}`}
+                  value={t.id}
+                  label={t.label}
+                  panelId={panelId}
+                  endContent={
+                    t.id === 'priority' ? (
+                      <Badge label={unreadCount} variant={unreadCount > 0 ? 'info' : 'neutral'} />
+                    ) : undefined
+                  }
+                />
+              ))}
+            </TabList>
           </div>
 
-          <div role="tabpanel">
+          <div
+            id={panelId}
+            role="tabpanel"
+            aria-labelledby={`${tabIdPrefix}-${tab}`}
+          >
             {refreshError ? (
-              <div
-                role="alert"
-                style={{
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'space-between',
-                  gap: '12px',
-                  padding: '12px 20px',
-                  borderBottom: '1px solid var(--qs-border)',
-                  background: 'color-mix(in srgb, var(--qs-error) 10%, var(--qs-surface-1))',
-                  color: 'var(--qs-fg)',
-                  fontSize: '12.5px',
-                }}
-              >
-                <span>{refreshError}</span>
-                <button type="button" className="qx-btn qx-btn--sm" onClick={retryLoad}>
-                  Thử lại
-                </button>
+              <div role="alert" {...stylex.props(notificationsStyles.refreshBannerWrap)}>
+                <Banner
+                  status="error"
+                  title={refreshError}
+                  endContent={
+                    <Button label="Thử lại" variant="secondary" size="sm" onClick={retryLoad} />
+                  }
+                />
               </div>
             ) : null}
 
             {loading && rows.length === 0 ? (
-              <div style={{ padding: '20px' }}>
-                <StateRegion state="loading" rows={4} />
+              <div {...stylex.props(notificationsStyles.stateWrap)}>
+                <LoadingSkeleton rows={4} label="Đang tải thông báo" />
               </div>
             ) : loadError && rows.length === 0 ? (
-              <div style={{ padding: '20px' }}>
-                <StateRegion state="error" errorDescription={loadError} onRetry={retryLoad} />
+              <div {...stylex.props(notificationsStyles.stateWrap)}>
+                <ErrorState description={loadError} onRetry={retryLoad} />
               </div>
             ) : (
-              <ul className="qn-items" aria-label="Danh sách thông báo">
+              <ul aria-label="Danh sách thông báo" {...stylex.props(notificationsStyles.itemsList)}>
                 {visible.length === 0 ? (
-                  <li className="qn-empty">Không có thông báo nào trong mục này.</li>
+                  <li {...stylex.props(notificationsStyles.stateWrap)}>
+                    <Text as="p" color="secondary" justify="center">
+                      Không có thông báo nào trong mục này.
+                    </Text>
+                  </li>
                 ) : (
                   visible.map((row) => {
                     const rowPending = Boolean(pendingReadIds[row.id]);
                     const rowErr = rowErrors[row.id];
                     return (
-                      <li key={row.id} className="qn-item" data-unread={row.unread}>
-                        <div style={{ flex: 1, minWidth: 0, display: 'grid', gap: '6px' }}>
+                      <li
+                        key={row.id}
+                        data-unread={row.unread}
+                        {...stylex.props(
+                          notificationsStyles.itemRow,
+                          row.unread && notificationsStyles.itemRowUnread,
+                        )}
+                      >
+                        <div {...stylex.props(notificationsStyles.itemMainCol)}>
                           <button
                             type="button"
                             disabled={rowPending}
                             onClick={() => void readOne(row)}
-                            style={{
-                              width: '100%',
-                              display: 'flex',
-                              alignItems: 'center',
-                              gap: '16px',
-                              padding: 0,
-                              border: 0,
-                              background: 'transparent',
-                              textAlign: 'left',
-                              font: 'inherit',
-                              color: 'inherit',
-                              cursor: rowPending ? 'wait' : 'pointer',
-                            }}
+                            {...stylex.props(
+                              notificationsStyles.itemTrigger,
+                              rowPending && notificationsStyles.itemTriggerBusy,
+                            )}
                           >
                             <span
-                              className={`qn-icon${row.kind === 'clock' ? ' qn-icon--amber' : ''}`}
                               aria-hidden="true"
+                              {...stylex.props(
+                                notificationsStyles.itemIcon,
+                                row.kind === 'clock' && notificationsStyles.itemIconPriority,
+                              )}
                             >
                               {ICONS[row.kind]}
                             </span>
-                            <div className="qn-main">
-                              <p className="qn-title">{row.title}</p>
-                              {row.desc ? <p className="qn-desc">{row.desc}</p> : null}
+                            <div {...stylex.props(notificationsStyles.itemTextWrap)}>
+                              <Text as="p" weight="semibold">
+                                {row.title}
+                              </Text>
+                              {row.desc ? (
+                                <Text as="p" type="supporting" color="secondary">
+                                  {row.desc}
+                                </Text>
+                              ) : null}
                             </div>
                           </button>
                           {rowErr ? (
-                            <p
-                              role="alert"
-                              style={{
-                                margin: '0 0 0 53px',
-                                fontSize: '12px',
-                                color: 'var(--qs-error)',
-                              }}
-                            >
-                              {rowErr}
-                            </p>
+                            <div role="alert" {...stylex.props(notificationsStyles.itemErrorText)}>
+                              <Text as="p" type="supporting" color="inherit">
+                                {rowErr}
+                              </Text>
+                            </div>
                           ) : null}
                         </div>
 
-                        <div className="qn-meta">
+                        <div {...stylex.props(notificationsStyles.itemMeta)}>
                           {row.statusLabel ? (
-                            <span
-                              className="qx-badge"
-                              style={{
-                                fontSize: '11px',
-                                padding: '2px 8px',
-                                borderRadius: 'var(--qs-radius-sm)',
-                                border: '1px solid var(--qs-border)',
-                                color: 'var(--qs-fg-muted)',
-                                whiteSpace: 'nowrap',
-                              }}
-                            >
-                              {row.statusLabel}
-                            </span>
+                            <Badge label={row.statusLabel} variant="neutral" />
                           ) : null}
-                          <button
+                          <Button
                             type="button"
-                            className="qn-save-btn"
+                            variant="ghost"
+                            size="sm"
+                            isIconOnly
                             aria-pressed={Boolean(row.saved)}
-                            aria-label={row.saved ? 'Bỏ lưu thông báo' : 'Lưu thông báo'}
+                            label={row.saved ? 'Bỏ lưu thông báo' : 'Lưu thông báo'}
+                            icon={
+                              <Bookmark
+                                size={14}
+                                strokeWidth={1.7}
+                                fill={row.saved ? 'currentColor' : 'none'}
+                                aria-hidden="true"
+                              />
+                            }
                             onClick={() => toggleSaved(row)}
+                          />
+                          <Text
+                            as="span"
+                            type="supporting"
+                            color="secondary"
+                            hasTabularNumbers
+                            xstyle={notificationsStyles.itemTime}
                           >
-                            <Bookmark size={14} strokeWidth={1.7} aria-hidden="true" />
-                          </button>
-                          <span className="qn-time">{row.time}</span>
+                            {row.time}
+                          </Text>
                           {row.unread ? (
-                            <button
+                            <Button
                               type="button"
-                              aria-label="Đánh dấu đã đọc"
-                              disabled={rowPending}
+                              variant="ghost"
+                              size="sm"
+                              isIconOnly
+                              isDisabled={rowPending}
+                              label="Đánh dấu đã đọc"
+                              icon={<StatusDot variant="accent" label="Chưa đọc" />}
                               onClick={() => void readOne(row)}
-                              style={{
-                                display: 'inline-flex',
-                                alignItems: 'center',
-                                justifyContent: 'center',
-                                width: '28px',
-                                height: '28px',
-                                border: '1px solid transparent',
-                                borderRadius: '6px',
-                                background: 'transparent',
-                                padding: 0,
-                                cursor: rowPending ? 'not-allowed' : 'pointer',
-                                opacity: rowPending ? 0.5 : 1,
-                              }}
-                            >
-                              <span className="qn-dot" aria-hidden="true" />
-                            </button>
+                            />
                           ) : null}
                         </div>
                       </li>
@@ -564,54 +584,72 @@ export default function NotificationsPage() {
           </div>
 
           {allowDevOfflineFallback() ? (
-            <div className="qn-more">
-              <button type="button" className="qn-more-btn" disabled={olderLoaded} onClick={loadOlder}>
-                <span>{olderLoaded ? 'Đã hiển thị toàn bộ thông báo trước đó' : 'Xem các thông báo trước đó'}</span>
-                {olderLoaded ? null : <ArrowRight size={13} aria-hidden="true" />}
-              </button>
+            <div {...stylex.props(notificationsStyles.moreFooter)}>
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                isDisabled={olderLoaded}
+                label={
+                  olderLoaded
+                    ? 'Đã hiển thị toàn bộ thông báo trước đó'
+                    : 'Xem các thông báo trước đó'
+                }
+                endContent={olderLoaded ? undefined : <ArrowRight size={13} aria-hidden="true" />}
+                onClick={loadOlder}
+              />
             </div>
           ) : null}
-        </div>
+        </Card>
 
-        <aside className="qn-side">
-          <div className="qx-card">
-            <h2>Quản lý thông báo</h2>
-            <p>Chọn các cập nhật bạn muốn nhận từ từng phân hệ.</p>
-            <ul className="qn-pref">
-              {PREFS.map((label, i) => (
-                <li key={label}>
-                  <span>{label}</span>
-                  <button
-                    ref={i === 0 ? firstPrefRef : undefined}
-                    type="button"
-                    aria-pressed={prefs[i]}
-                    aria-label={`${label}: ${prefs[i] ? 'Bật' : 'Tắt'}`}
-                    onClick={() => {
-                      const nextOn = !prefs[i];
-                      setPrefs((cur) => {
-                        const next = cur.map((v, j) => (j === i ? nextOn : v));
-                        writeStoredState({ prefs: next });
-                        return next;
-                      });
-                      setStatus(`${label}: ${nextOn ? 'Đã bật' : 'Đã tắt'}.`);
-                    }}
-                  >
-                    {prefs[i] ? 'Bật' : 'Tắt'}
-                  </button>
-                </li>
-              ))}
-            </ul>
-          </div>
-          <div className="qx-card">
-            <h2>Cần chú ý</h2>
-            <Link href="/?view=overdue" className="qn-warn-link">
-              Công việc quá hạn
-            </Link>
-            <p>Hoàn thành hoặc cập nhật thời hạn để không bỏ lỡ tiến độ.</p>
-          </div>
+        <aside {...stylex.props(notificationsStyles.aside)}>
+          <Card padding={5} xstyle={notificationsStyles.sideCard}>
+            <VStack gap={3}>
+              <VStack gap={1}>
+                <Heading level={2}>Quản lý thông báo</Heading>
+                <Text as="p" type="supporting" color="secondary">
+                  Chọn các cập nhật bạn muốn nhận từ từng phân hệ.
+                </Text>
+              </VStack>
+              <ul {...stylex.props(notificationsStyles.prefsList)}>
+                {PREFS.map((label, i) => (
+                  <li key={label} {...stylex.props(notificationsStyles.prefRow)}>
+                    <Switch
+                      ref={i === 0 ? firstPrefRef : undefined}
+                      label={label}
+                      labelPosition="start"
+                      labelSpacing="spread"
+                      width="100%"
+                      size="sm"
+                      value={prefs[i]}
+                      onChange={(nextOn) => {
+                        setPrefs((cur) => {
+                          const next = cur.map((v, j) => (j === i ? nextOn : v));
+                          writeStoredState({ prefs: next });
+                          return next;
+                        });
+                        setStatus(`${label}: ${nextOn ? 'Đã bật' : 'Đã tắt'}.`);
+                      }}
+                    />
+                  </li>
+                ))}
+              </ul>
+            </VStack>
+          </Card>
+
+          <Card padding={5} xstyle={notificationsStyles.sideCard}>
+            <VStack gap={2}>
+              <Heading level={2}>Cần chú ý</Heading>
+              <Link href="/?view=overdue" {...stylex.props(notificationsStyles.overdueLink)}>
+                Công việc quá hạn
+              </Link>
+              <Text as="p" type="supporting" color="secondary">
+                Hoàn thành hoặc cập nhật thời hạn để không bỏ lỡ tiến độ.
+              </Text>
+            </VStack>
+          </Card>
         </aside>
       </div>
     </section>
   );
 }
-

@@ -1,9 +1,12 @@
-/** Placeholder body for routes whose real screens land in Web 5/6. */
+'use client';
+
+import { PageHeader } from '../../components/ui';
+
+/** Shared heading block for workspace routes. */
 export function PageHeading({ title, note }: { title: string; note: string }) {
   return (
-    <section className="qs-page">
-      <h1>{title}</h1>
-      <p className="qs-page__note">{note}</p>
+    <section aria-label={title}>
+      <PageHeader title={title} subtitle={note} />
     </section>
   );
 }

@@ -5,10 +5,15 @@ import NotFound from '../src/app/not-found';
 import RouteError from '../src/app/error';
 import GlobalError from '../src/app/global-error';
 import WorkspaceLoading from '../src/app/(workspace)/loading';
+import { ThemeProvider } from '../src/lib/theme';
 
 describe('App Route Boundaries', () => {
   it('renders not-found boundary with Vietnamese operator copy and navigation links', () => {
-    render(<NotFound />);
+    render(
+      <ThemeProvider>
+        <NotFound />
+      </ThemeProvider>,
+    );
     expect(screen.getByRole('heading', { level: 1, name: 'Không tìm thấy trang' })).toBeInTheDocument();
     expect(screen.getByText('404')).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Về không gian làm việc' })).toHaveAttribute('href', '/');
@@ -21,7 +26,11 @@ describe('App Route Boundaries', () => {
     const reset = vi.fn();
     const error = Object.assign(new Error('Boom'), { digest: 'ERR-42' });
 
-    render(<RouteError error={error} reset={reset} />);
+    render(
+      <ThemeProvider>
+        <RouteError error={error} reset={reset} />
+      </ThemeProvider>,
+    );
     expect(screen.getByRole('alert')).toBeInTheDocument();
     expect(screen.getByRole('heading', { level: 1, name: 'Đã xảy ra sự cố ngoài ý muốn' })).toBeInTheDocument();
     expect(screen.getByText('ERR-42')).toBeInTheDocument();
@@ -32,7 +41,7 @@ describe('App Route Boundaries', () => {
     consoleSpy.mockRestore();
   });
 
-  it('renders global error boundary with Steel-Cobalt tokens and triggers reset() on Tải lại ứng dụng', async () => {
+  it('renders standalone global error boundary with resilient color-scheme tokens and triggers reset() on Tải lại ứng dụng', async () => {
     const user = userEvent.setup();
     const consoleSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
     const reset = vi.fn();
@@ -42,10 +51,10 @@ describe('App Route Boundaries', () => {
     expect(screen.getByRole('alert')).toBeInTheDocument();
     expect(screen.getByRole('heading', { level: 1, name: 'Hệ thống đang khôi phục' })).toBeInTheDocument();
     expect(screen.getByText('ROOT-99')).toBeInTheDocument();
-    // React 19 hoists <style> elements rendered in <GlobalError> into document.head.
+    // React 19 hoists <style> and <meta> elements rendered in <GlobalError> into document.head.
     const renderedHtml = `${document.head.innerHTML}${container.innerHTML}`;
-    expect(renderedHtml).toContain('#111317');
-    expect(renderedHtml).toContain('#f6f8fb');
+    expect(renderedHtml).toContain('color-scheme');
+    expect(renderedHtml).toContain('light-dark(');
     expect(screen.getByRole('link', { name: 'Về trang đăng nhập' })).toHaveAttribute('href', '/login');
 
     await user.click(screen.getByRole('button', { name: 'Tải lại ứng dụng' }));
@@ -53,13 +62,17 @@ describe('App Route Boundaries', () => {
     consoleSpy.mockRestore();
   });
 
-  it('renders workspace loading skeleton boundary with status role', () => {
-    const { container } = render(<WorkspaceLoading />);
+  it('renders workspace loading skeleton boundary with Astryx status role', () => {
+    const { container } = render(
+      <ThemeProvider>
+        <WorkspaceLoading />
+      </ThemeProvider>,
+    );
     const statuses = screen.getAllByRole('status', { name: 'Đang tải không gian làm việc' });
     expect(statuses.length).toBeGreaterThanOrEqual(1);
     for (const status of statuses) {
       expect(status).toHaveAttribute('aria-busy', 'true');
     }
-    expect(container.querySelectorAll('.qs-skeleton')).toHaveLength(6);
+    expect(container.querySelectorAll('.astryx-skeleton')).toHaveLength(6);
   });
 });

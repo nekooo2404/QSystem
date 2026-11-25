@@ -11,18 +11,49 @@ import {
   LayoutGrid,
   List,
   ListFilter,
-  MoreHorizontal,
   Pencil,
   Search,
+  Share2,
   Star,
   Trash2,
   Upload,
 } from 'lucide-react';
-import { toast, useFloatingLayer } from '@qsystem/ui';
+import { Badge } from '@astryxdesign/core/Badge';
+import { BreadcrumbItem, Breadcrumbs } from '@astryxdesign/core/Breadcrumbs';
+import { Button } from '@astryxdesign/core/Button';
+import { Card } from '@astryxdesign/core/Card';
+import { Dialog, DialogHeader } from '@astryxdesign/core/Dialog';
+import { DropdownMenu } from '@astryxdesign/core/DropdownMenu';
+import { Heading } from '@astryxdesign/core/Heading';
+import { HStack } from '@astryxdesign/core/HStack';
+import { Layout, LayoutContent, LayoutFooter } from '@astryxdesign/core/Layout';
+import { MoreMenu } from '@astryxdesign/core/MoreMenu';
+import { SegmentedControl, SegmentedControlItem } from '@astryxdesign/core/SegmentedControl';
+import { Switch } from '@astryxdesign/core/Switch';
+import { Tab, TabList } from '@astryxdesign/core/TabList';
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHeader,
+  TableHeaderCell,
+  TableRow,
+} from '@astryxdesign/core/Table';
+import { Text } from '@astryxdesign/core/Text';
+import { TextInput } from '@astryxdesign/core/TextInput';
+import { VStack } from '@astryxdesign/core/VStack';
+import * as stylex from '@stylexjs/stylex';
+import {
+  ConfirmDialog,
+  ErrorState,
+  LoadingSkeleton,
+  PageHeader,
+  toast,
+} from '../../../components/ui';
 import { ApiError, apiFetch } from '../../../lib/api/client';
-import { addLocalDaysIso, diffCalendarDays, formatRelativeViDate } from '../../../lib/date';
+import { diffCalendarDays, formatRelativeViDate } from '../../../lib/date';
 import { humanizeApiError } from '../../../lib/errors/humanize';
-import '../../../components/files/files.css';
+import { filesStyles } from './files.styles';
 
 type FileKind = 'PDF' | 'XLSX' | 'DOCX' | 'JSON' | 'OTHER';
 type ScopeTab = 'all' | 'recent' | 'shared' | 'starred';
@@ -104,79 +135,19 @@ const INITIAL_FOLDERS: FolderItem[] = [
   { id: 'nhan-su', name: 'Nhân sự / HRM', count: 12 },
 ];
 
-function getSampleFiles(): FileRow[] {
-  return [
-    {
-      id: 'sample-1',
-      title: 'Hợp đồng dịch vụ 2026.pdf',
-      ext: 'PDF',
-      kind: 'PDF',
-      sizeLabel: '1.8 MB',
-      uploader: 'Minh Khôi',
-      updatedLabel: formatRelativeViDate(addLocalDaysIso(0)),
-      folderId: 'chung',
-      recent: true,
-      shared: true,
-      starred: true,
-      real: false,
-    },
-    {
-      id: 'sample-2',
-      title: 'Kế hoạch triển khai QSystem.xlsx',
-      ext: 'XLSX',
-      kind: 'XLSX',
-      sizeLabel: '384 KB',
-      uploader: 'Lan Anh',
-      updatedLabel: formatRelativeViDate(addLocalDaysIso(-1)),
-      folderId: 'du-an',
-      recent: true,
-      shared: true,
-      starred: false,
-      real: false,
-    },
-    {
-      id: 'sample-3',
-      title: 'Hướng dẫn sử dụng HRM.docx',
-      ext: 'DOCX',
-      kind: 'DOCX',
-      sizeLabel: '692 KB',
-      uploader: 'Đức Anh',
-      updatedLabel: formatRelativeViDate(addLocalDaysIso(-5)),
-      folderId: 'nhan-su',
-      recent: false,
-      shared: true,
-      starred: false,
-      real: false,
-    },
-    {
-      id: 'sample-4',
-      title: 'Báo cáo tiến độ dự án.pdf',
-      ext: 'PDF',
-      kind: 'PDF',
-      sizeLabel: '2.4 MB',
-      uploader: 'Hà My',
-      updatedLabel: formatRelativeViDate(addLocalDaysIso(-7)),
-      folderId: 'du-an',
-      recent: false,
-      shared: false,
-      starred: true,
-      real: false,
-    },
-    {
-      id: 'sample-5',
-      title: 'QSystem_Design_Tokens.json',
-      ext: 'JSON',
-      kind: 'JSON',
-      sizeLabel: '12 KB',
-      uploader: 'Minh Khôi',
-      updatedLabel: formatRelativeViDate(addLocalDaysIso(-9)),
-      folderId: 'chung',
-      recent: false,
-      shared: true,
-      starred: false,
-      real: false,
-    },
-  ];
+function kindBadgeStyle(kind: FileKind) {
+  switch (kind) {
+    case 'PDF':
+      return filesStyles.typeBadgePdf;
+    case 'XLSX':
+      return filesStyles.typeBadgeXlsx;
+    case 'DOCX':
+      return filesStyles.typeBadgeDocx;
+    case 'JSON':
+      return filesStyles.typeBadgeJson;
+    default:
+      return filesStyles.typeBadgeOther;
+  }
 }
 
 /** Object keys must be relative and unique; a timestamp keeps re-uploads apart. */
@@ -348,33 +319,9 @@ function writeLocalStorage(key: string, value: unknown) {
   }
 }
 
-function handleRovingMenuKeyDown(
-  event: React.KeyboardEvent<HTMLElement>,
-  onClose: () => void,
-) {
-  const items = Array.from(
-    event.currentTarget.querySelectorAll<HTMLElement>(
-      '[role="menuitem"]:not(:disabled), [role="menuitemradio"]:not(:disabled)',
-    ),
-  );
-  if (items.length === 0) return;
-  const active = document.activeElement as HTMLElement | null;
-  const index = active ? items.indexOf(active) : -1;
-  if (event.key === 'ArrowDown') {
+function guardImeEnter(event: React.KeyboardEvent<HTMLFormElement>) {
+  if (event.key === 'Enter' && (event.nativeEvent.isComposing || event.keyCode === 229)) {
     event.preventDefault();
-    items[(index + 1) % items.length]?.focus();
-  } else if (event.key === 'ArrowUp') {
-    event.preventDefault();
-    items[(index - 1 + items.length) % items.length]?.focus();
-  } else if (event.key === 'Home') {
-    event.preventDefault();
-    items[0]?.focus();
-  } else if (event.key === 'End') {
-    event.preventDefault();
-    items[items.length - 1]?.focus();
-  } else if (event.key === 'Escape') {
-    event.preventDefault();
-    onClose();
   }
 }
 
@@ -392,17 +339,25 @@ export default function FilesPage() {
   const [query, setQuery] = React.useState('');
   const [selectedFolder, setSelectedFolder] = React.useState<string | null>(null);
   const [typeFilter, setTypeFilter] = React.useState<'ALL' | FileKind>('ALL');
-  const [filterOpen, setFilterOpen] = React.useState(false);
   const [viewMode, setViewMode] = React.useState<'list' | 'grid'>('list');
 
   const [folderModalOpen, setFolderModalOpen] = React.useState(false);
   const [folderDraft, setFolderDraft] = React.useState('');
-  const [openMenuId, setOpenMenuId] = React.useState<string | null>(null);
+  const [folderError, setFolderError] = React.useState<string | null>(null);
+
   const [renameTarget, setRenameTarget] = React.useState<FileRow | null>(null);
   const [renameDraft, setRenameDraft] = React.useState('');
+  const [renameError, setRenameError] = React.useState<string | null>(null);
+
+  const [shareTarget, setShareTarget] = React.useState<FileRow | null>(null);
+  const [deleteTarget, setDeleteTarget] = React.useState<FileRow | null>(null);
+  const [deleting, setDeleting] = React.useState(false);
+
   const [renamedTitles, setRenamedTitles] = React.useState<Record<string, string>>({});
   const [starredMap, setStarredMap] = React.useState<Record<string, boolean>>({});
+  const [sharedMap, setSharedMap] = React.useState<Record<string, boolean>>({});
   const [deletedIds, setDeletedIds] = React.useState<Set<string>>(() => new Set());
+
   const [quotaModalOpen, setQuotaModalOpen] = React.useState(false);
   const [quotaRequested, setQuotaRequested] = React.useState<boolean>(() =>
     isDemoMode ? Boolean(readLocalStorage<boolean>(STORAGE_QUOTA_KEY, false)) : false,
@@ -415,15 +370,11 @@ export default function FilesPage() {
   const uploadGuard = React.useRef(false);
   const openGuard = React.useRef(new Set<string>());
   const inputRef = React.useRef<HTMLInputElement>(null);
-  const filterRef = React.useRef<HTMLDivElement>(null);
-  const rowMenuRef = React.useRef<HTMLDivElement>(null);
-  const folderModalRef = React.useRef<HTMLFormElement>(null);
-  const renameModalRef = React.useRef<HTMLFormElement>(null);
-  const quotaModalRef = React.useRef<HTMLDivElement>(null);
+  const folderInputRef = React.useRef<HTMLInputElement>(null);
+  const renameInputRef = React.useRef<HTMLInputElement>(null);
 
-  useFloatingLayer(folderModalOpen, () => setFolderModalOpen(false), true, { root: folderModalRef });
-  useFloatingLayer(Boolean(renameTarget), () => setRenameTarget(null), true, { root: renameModalRef });
-  useFloatingLayer(quotaModalOpen, () => setQuotaModalOpen(false), true, { root: quotaModalRef });
+  const tabIdPrefix = React.useId();
+  const panelId = React.useId();
 
   React.useEffect(() => {
     alive.current = true;
@@ -454,38 +405,6 @@ export default function FilesPage() {
   React.useEffect(() => {
     loadFiles();
   }, [loadFiles]);
-
-  React.useEffect(() => {
-    if (!filterOpen) return;
-    const onDown = (event: MouseEvent) => {
-      if (!filterRef.current?.contains(event.target as Node)) setFilterOpen(false);
-    };
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') setFilterOpen(false);
-    };
-    document.addEventListener('mousedown', onDown);
-    document.addEventListener('keydown', onKey);
-    return () => {
-      document.removeEventListener('mousedown', onDown);
-      document.removeEventListener('keydown', onKey);
-    };
-  }, [filterOpen]);
-
-  React.useEffect(() => {
-    if (!openMenuId) return;
-    const onDown = (event: MouseEvent) => {
-      if (!rowMenuRef.current?.contains(event.target as Node)) setOpenMenuId(null);
-    };
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') setOpenMenuId(null);
-    };
-    document.addEventListener('mousedown', onDown);
-    document.addEventListener('keydown', onKey);
-    return () => {
-      document.removeEventListener('mousedown', onDown);
-      document.removeEventListener('keydown', onKey);
-    };
-  }, [openMenuId]);
 
   async function handleFile(file: File) {
     if (uploadGuard.current) return;
@@ -570,7 +489,6 @@ export default function FilesPage() {
   }
 
   async function downloadOrOpen(row: FileRow) {
-    setOpenMenuId(null);
     if (!row.real) {
       triggerLocalBlobDownload(row);
       return;
@@ -606,21 +524,24 @@ export default function FilesPage() {
   function toggleStar(row: FileRow) {
     const next = !row.starred;
     setStarredMap((current) => ({ ...current, [row.id]: next }));
-    setOpenMenuId(null);
     toast.success(next ? `Đã đánh dấu sao "${row.title}"` : `Đã bỏ đánh dấu "${row.title}"`);
   }
 
   function startRename(row: FileRow) {
-    setOpenMenuId(null);
     setRenameTarget(row);
     setRenameDraft(row.title);
+    setRenameError(null);
   }
 
   async function handleRenameSubmit(event: React.FormEvent) {
     event.preventDefault();
     if (!renameTarget) return;
     const nextTitle = renameDraft.trim();
-    if (!nextTitle) return;
+    if (!nextTitle) {
+      setRenameError('Vui lòng nhập tên tài liệu.');
+      renameInputRef.current?.focus();
+      return;
+    }
     const target = renameTarget;
     if (target.real) {
       try {
@@ -630,33 +551,51 @@ export default function FilesPage() {
           body: JSON.stringify({ displayName: nextTitle }),
         });
       } catch (error) {
-        toast.error(error instanceof ApiError ? humanizeApiError(error.code, error.status) : 'Không thể đổi tên tài liệu.');
+        toast.error(
+          error instanceof ApiError
+            ? humanizeApiError(error.code, error.status)
+            : 'Không thể đổi tên tài liệu.',
+        );
         return;
       }
     }
     setRenamedTitles((current) => ({ ...current, [target.id]: nextTitle }));
     toast.success(`Đã đổi tên thành "${nextTitle}"`);
     setRenameTarget(null);
+    setRenameError(null);
   }
 
-  async function deleteFile(row: FileRow) {
-    setOpenMenuId(null);
+  async function confirmDeleteFile() {
+    if (!deleteTarget) return;
+    const row = deleteTarget;
+    setDeleting(true);
     if (row.real) {
       try {
         await apiFetch(`/api/files/${row.id}`, { method: 'DELETE' });
       } catch (error) {
-        toast.error(error instanceof ApiError ? humanizeApiError(error.code, error.status) : 'Không thể xóa tài liệu.');
+        setDeleting(false);
+        toast.error(
+          error instanceof ApiError
+            ? humanizeApiError(error.code, error.status)
+            : 'Không thể xóa tài liệu.',
+        );
         return;
       }
     }
     setDeletedIds((current) => new Set(current).add(row.id));
+    setDeleting(false);
+    setDeleteTarget(null);
     toast.success(`Đã xóa "${row.title}"`);
   }
 
   function handleCreateFolder(event: React.FormEvent) {
     event.preventDefault();
     const name = folderDraft.trim();
-    if (!name) return;
+    if (!name) {
+      setFolderError('Vui lòng nhập tên thư mục.');
+      folderInputRef.current?.focus();
+      return;
+    }
     const id = `folder-${Date.now()}`;
     setFolders((current) => {
       const next = [{ id, name, count: 0 }, ...current];
@@ -664,6 +603,7 @@ export default function FilesPage() {
       return next;
     });
     setFolderDraft('');
+    setFolderError(null);
     setFolderModalOpen(false);
     toast.success(`Đã tạo thư mục "${name}"`);
   }
@@ -681,15 +621,17 @@ export default function FilesPage() {
         const title = renamedTitles[row.id] ?? row.title;
         const ext = extOf(title);
         const starred = row.id in starredMap ? starredMap[row.id] : row.starred;
+        const shared = row.id in sharedMap ? sharedMap[row.id] : row.shared;
         return {
           ...row,
           title,
           ext: title === row.title ? row.ext : ext,
           kind: title === row.title ? row.kind : kindOf(ext),
           starred,
+          shared,
         };
       });
-  }, [localRows, remoteRows, uploadedRows, deletedIds, renamedTitles, starredMap]);
+  }, [localRows, remoteRows, uploadedRows, deletedIds, renamedTitles, starredMap, sharedMap]);
 
   React.useEffect(() => {
     const serializable = baseRows.map(({ localUrl: _blobUrl, ...rest }) => rest);
@@ -720,6 +662,8 @@ export default function FilesPage() {
     });
   }, [baseRows, tab, selectedFolder, typeFilter, query]);
 
+  const activeFolder = folders.find((f) => f.id === selectedFolder) ?? null;
+
   const isDefaultScope =
     tab === 'all' &&
     !selectedFolder &&
@@ -733,516 +677,711 @@ export default function FilesPage() {
     ? '5 tệp gần nhất · Dung lượng sử dụng 1,8 / 10 GB'
     : `${visibleRows.length} tệp · Dung lượng sử dụng 1,8 / 10 GB`;
 
-  const renderRowMenu = (row: FileRow, openUp: boolean) => {
+  const renderRowMenu = (row: FileRow) => {
     const isOpening = opening.has(row.id);
-    const isMenuOpen = openMenuId === row.id;
     return (
-      <div
-        className="qfl__row-wrap"
-        ref={isMenuOpen ? rowMenuRef : undefined}
-        onClick={(event) => event.stopPropagation()}
-      >
-        <button
-          type="button"
-          className="qfl__more"
-          aria-label={`Tùy chọn cho ${row.title}`}
-          aria-haspopup="menu"
-          aria-expanded={isMenuOpen}
-          disabled={isOpening}
-          aria-busy={isOpening}
-          onClick={() => setOpenMenuId(isMenuOpen ? null : row.id)}
-        >
-          <MoreHorizontal size={16} strokeWidth={1.7} aria-hidden="true" />
-        </button>
-        {isMenuOpen ? (
-          <div
-            className="qfl__row-menu"
-            role="menu"
-            data-up={openUp ? 'true' : undefined}
-            aria-label={`Thao tác ${row.title}`}
-            onKeyDown={(event) => handleRovingMenuKeyDown(event, () => setOpenMenuId(null))}
-          >
-            <button
-              type="button"
-              role="menuitem"
-              className="qfl__row-opt"
-              onClick={() => void downloadOrOpen(row)}
-            >
-              <Download size={14} aria-hidden="true" />
-              Tải xuống
-            </button>
-            <button
-              type="button"
-              role="menuitem"
-              className="qfl__row-opt"
-              onClick={() => toggleStar(row)}
-            >
+      <MoreMenu
+        label={`Tùy chọn cho ${row.title}`}
+        size="sm"
+        variant="ghost"
+        placement="below"
+        alignment="end"
+        isDisabled={isOpening}
+        items={[
+          {
+            id: 'download',
+            label: 'Tải xuống',
+            icon: <Download size={14} aria-hidden="true" />,
+            onClick: () => void downloadOrOpen(row),
+          },
+          {
+            id: 'star',
+            label: row.starred ? 'Bỏ đánh dấu sao' : 'Đánh dấu sao',
+            icon: (
               <Star
                 size={14}
                 aria-hidden="true"
                 fill={row.starred ? 'currentColor' : 'none'}
               />
-              {row.starred ? 'Bỏ đánh dấu sao' : 'Đánh dấu sao'}
-            </button>
-            <button
-              type="button"
-              role="menuitem"
-              className="qfl__row-opt"
-              onClick={() => startRename(row)}
-            >
-              <Pencil size={14} aria-hidden="true" />
-              Đổi tên
-            </button>
-            <button
-              type="button"
-              role="menuitem"
-              className="qfl__row-opt qfl__row-opt--danger"
-              onClick={() => deleteFile(row)}
-            >
-              <Trash2 size={14} aria-hidden="true" />
-              Xóa
-            </button>
-          </div>
-        ) : null}
-      </div>
+            ),
+            onClick: () => toggleStar(row),
+          },
+          {
+            id: 'rename',
+            label: 'Đổi tên',
+            icon: <Pencil size={14} aria-hidden="true" />,
+            onClick: () => startRename(row),
+          },
+          {
+            id: 'share',
+            label: 'Chia sẻ',
+            icon: <Share2 size={14} aria-hidden="true" />,
+            onClick: () => setShareTarget(row),
+          },
+          { type: 'divider' },
+          {
+            id: 'delete',
+            label: 'Xóa',
+            variant: 'destructive',
+            icon: <Trash2 size={14} aria-hidden="true" />,
+            onClick: () => setDeleteTarget(row),
+          },
+        ]}
+      />
     );
   };
 
+  const renderEmptyOrLoadingContent = () => {
+    if (listStatus === 'loading') {
+      return <LoadingSkeleton rows={4} label="Đang tải danh sách tệp" />;
+    }
+    if (listStatus === 'error') {
+      return (
+        <ErrorState
+          title="Không thể tải danh sách tệp."
+          onRetry={loadFiles}
+        />
+      );
+    }
+    return (
+      <Text as="p" color="secondary" justify="center">
+        {baseRows.length === 0
+          ? 'Chưa có tệp nào'
+          : 'Không tìm thấy tài liệu phù hợp với bộ lọc hiện tại.'}
+      </Text>
+    );
+  };
+
+  const activeFilterLabel =
+    typeFilter === 'ALL'
+      ? 'Bộ lọc'
+      : TYPE_FILTERS.find((opt) => opt.id === typeFilter)?.label ?? 'Bộ lọc';
+
   return (
-    <section className="qx-page qfl" aria-label="Tài liệu">
-      <header className="qx-page-head">
-        <div>
-          <h1>Tài liệu</h1>
-          <p>Lưu trữ và chia sẻ tài liệu an toàn giữa các phân hệ</p>
-        </div>
-        <div className="qx-actions">
-          <button
-            type="button"
-            className="qx-btn qfl__btn-sec"
-            onClick={() => setFolderModalOpen(true)}
-          >
-            <FolderPlus size={15} strokeWidth={1.6} aria-hidden="true" />
-            Tạo thư mục
-          </button>
-          <label className={uploading ? 'qx-btn qx-btn--primary is-loading' : 'qx-btn qx-btn--primary'}>
-            <Upload size={15} strokeWidth={1.6} aria-hidden="true" />
-            {uploading ? 'Đang tải lên…' : 'Tải tệp lên'}
+    <section aria-label="Tài liệu" {...stylex.props(filesStyles.page)}>
+      <PageHeader
+        title="Tài liệu"
+        subtitle="Lưu trữ và chia sẻ tài liệu an toàn giữa các phân hệ"
+        actions={
+          <HStack gap={2} wrap="wrap">
+            <Button
+              type="button"
+              variant="secondary"
+              size="md"
+              label="Tạo thư mục"
+              icon={<FolderPlus size={15} strokeWidth={1.6} aria-hidden="true" />}
+              onClick={() => {
+                setFolderError(null);
+                setFolderModalOpen(true);
+              }}
+            />
+            <Button
+              type="button"
+              variant="primary"
+              size="md"
+              label={uploading ? 'Đang tải lên…' : 'Tải tệp lên'}
+              isLoading={uploading}
+              icon={<Upload size={15} strokeWidth={1.6} aria-hidden="true" />}
+              onClick={() => inputRef.current?.click()}
+            />
             <input
               ref={inputRef}
               type="file"
-              className="qs-visually-hidden"
               aria-label="Chọn tệp để tải lên"
               disabled={uploading}
+              {...stylex.props(filesStyles.hiddenInput)}
               onChange={(event) => {
                 const file = event.target.files?.[0];
                 if (file) void handleFile(file);
               }}
             />
-          </label>
-        </div>
-      </header>
+          </HStack>
+        }
+      />
 
-      <div className="qfl__toolbar">
-        <div
-          className="qx-tabs qfl__tabs"
+      <div {...stylex.props(filesStyles.toolbar)}>
+        <TabList
+          value={tab}
+          onChange={(nextTab) => setTab(nextTab as ScopeTab)}
+          size="md"
+          hasDivider
           role="tablist"
           aria-label="Phân loại tài liệu"
-          onKeyDown={(event) => {
-            const idx = TABS.findIndex((t) => t.id === tab);
-            if (idx === -1) return;
-            let nextIdx = -1;
-            if (event.key === 'ArrowRight') nextIdx = (idx + 1) % TABS.length;
-            else if (event.key === 'ArrowLeft') nextIdx = (idx - 1 + TABS.length) % TABS.length;
-            else if (event.key === 'Home') nextIdx = 0;
-            else if (event.key === 'End') nextIdx = TABS.length - 1;
-            if (nextIdx !== -1) {
-              event.preventDefault();
-              setTab(TABS[nextIdx]!.id);
-              const buttons = event.currentTarget.querySelectorAll<HTMLButtonElement>('[role="tab"]');
-              buttons[nextIdx]?.focus();
-            }
-          }}
+          xstyle={filesStyles.tabs}
         >
           {TABS.map((t) => (
-            <button
+            <Tab
               key={t.id}
-              type="button"
-              role="tab"
-              tabIndex={tab === t.id ? 0 : -1}
-              className="qx-tab"
-              aria-selected={tab === t.id}
-              onClick={() => setTab(t.id)}
-            >
-              {t.label}
-            </button>
+              id={`${tabIdPrefix}-${t.id}`}
+              value={t.id}
+              label={t.label}
+              panelId={panelId}
+            />
           ))}
-        </div>
-        <search className="qx-field-search qfl__search">
-          <Search size={14} strokeWidth={1.7} aria-hidden="true" />
-          <input
+        </TabList>
+
+        <form
+          role="search"
+          onSubmit={(event) => event.preventDefault()}
+          {...stylex.props(filesStyles.searchForm)}
+        >
+          <TextInput
             type="search"
-            spellCheck={false}
-            autoCorrect="off"
-            value={query}
-            onChange={(event) => setQuery(event.target.value)}
+            label="Tìm tài liệu"
+            isLabelHidden
+            width="100%"
             placeholder="Tìm tài liệu..."
-            aria-label="Tìm tài liệu"
+            value={query}
+            onChange={setQuery}
+            hasSpellCheck={false}
+            hasAutoCorrect={false}
+            hasClear
+            startIcon={<Search size={14} strokeWidth={1.7} aria-hidden="true" />}
           />
-        </search>
+        </form>
       </div>
 
-      <section className="qfl__folders-sec" aria-label="Thư mục được truy cập gần đây">
-        <h2 className="qfl__sec-title">Thư mục được truy cập gần đây</h2>
-        <div className="qfl__folders">
-          {folders.map((folder) => {
-            const active = selectedFolder === folder.id;
-            return (
-              <button
-                key={folder.id}
-                type="button"
-                className="qx-card qfl__folder"
-                aria-pressed={active}
-                onClick={() => setSelectedFolder(active ? null : folder.id)}
-              >
-                <Folder size={20} strokeWidth={1.6} className="qfl__folder-icon" aria-hidden="true" />
-                <span className="qfl__folder-meta">
-                  <strong>{folder.name}</strong>
-                  <span>{folder.count} tài liệu</span>
-                </span>
-                <ChevronRight size={15} strokeWidth={1.7} className="qfl__folder-chev" aria-hidden="true" />
-              </button>
-            );
-          })}
-        </div>
-      </section>
-
-      <section className="qx-card qfl__card" aria-label="Danh sách tệp">
-        <div className="qx-card__head">
-          <h2 className="qx-card__title">Danh sách tệp</h2>
-          <div className="qfl__card-actions" ref={filterRef}>
-            <button
-              type="button"
-              className="qx-btn qx-btn--sm qfl__tool-btn"
-              aria-expanded={filterOpen}
-              aria-haspopup="menu"
-              onClick={() => setFilterOpen((openState) => !openState)}
-            >
-              <ListFilter size={14} strokeWidth={1.7} aria-hidden="true" />
-              Bộ lọc
-            </button>
-            <button
-              type="button"
-              className="qx-btn qx-btn--sm qfl__tool-btn"
-              aria-pressed={viewMode === 'grid'}
-              onClick={() => setViewMode((mode) => (mode === 'list' ? 'grid' : 'list'))}
-            >
-              {viewMode === 'list' ? (
-                <List size={14} strokeWidth={1.7} aria-hidden="true" />
-              ) : (
-                <LayoutGrid size={14} strokeWidth={1.7} aria-hidden="true" />
-              )}
-              {viewMode === 'list' ? 'Danh sách' : 'Lưới'}
-            </button>
-            {filterOpen ? (
-              <div
-                className="qfl__filter-pop"
-                role="menu"
-                aria-label="Lọc theo định dạng"
-                onKeyDown={(event) => handleRovingMenuKeyDown(event, () => setFilterOpen(false))}
-              >
-                {TYPE_FILTERS.map((opt) => (
-                  <button
-                    key={opt.id}
-                    type="button"
-                    role="menuitemradio"
-                    aria-checked={typeFilter === opt.id}
-                    className="qfl__filter-opt"
-                    onClick={() => {
-                      setTypeFilter(opt.id);
-                      setFilterOpen(false);
-                    }}
+      <div
+        id={panelId}
+        role="tabpanel"
+        aria-labelledby={`${tabIdPrefix}-${tab}`}
+      >
+        <VStack gap={5}>
+          {folders.length > 0 ? (
+            <section aria-label="Thư mục được truy cập gần đây" {...stylex.props(filesStyles.foldersSection)}>
+              <div {...stylex.props(filesStyles.foldersHeader)}>
+                <Heading level={2} type="display-3" weight="semibold">
+                  Thư mục được truy cập gần đây
+                </Heading>
+                <Breadcrumbs label="Đường dẫn thư mục" variant="supporting">
+                  <BreadcrumbItem
+                    isCurrent={!activeFolder}
+                    onClick={() => setSelectedFolder(null)}
                   >
-                    <span>{opt.label}</span>
-                    {typeFilter === opt.id ? <Check size={13} aria-hidden="true" /> : null}
-                  </button>
-                ))}
+                    Tất cả thư mục
+                  </BreadcrumbItem>
+                  {activeFolder ? (
+                    <BreadcrumbItem isCurrent>{activeFolder.name}</BreadcrumbItem>
+                  ) : null}
+                </Breadcrumbs>
               </div>
-            ) : null}
-          </div>
-        </div>
-
-        {viewMode === 'list' ? (
-          <div className="qfl__table-wrap">
-            <table className="qx-table qfl__table">
-              <thead>
-                <tr>
-                  <th scope="col">Tên tệp</th>
-                  <th scope="col">Loại</th>
-                  <th scope="col">Kích thước</th>
-                  <th scope="col">Người tải lên</th>
-                  <th scope="col">Cập nhật</th>
-                  <th scope="col" aria-label="Thao tác" />
-                </tr>
-              </thead>
-              <tbody>
-                {visibleRows.length === 0 ? (
-                  <tr>
-                    <td colSpan={6} className="qfl__empty">
-                      {listStatus === 'loading' ? (
-                        <div role="status">Đang tải danh sách tệp…</div>
-                      ) : listStatus === 'error' ? (
-                        <div role="alert" className="qfl__alert-inline">
-                          <span>Không thể tải danh sách tệp.</span>
-                          <button type="button" className="qx-btn qx-btn--sm" onClick={loadFiles}>
-                            Thử lại
-                          </button>
-                        </div>
-                      ) : baseRows.length === 0 ? (
-                        'Chưa có tệp nào'
-                      ) : (
-                        'Không tìm thấy tài liệu phù hợp với bộ lọc hiện tại.'
+              <div {...stylex.props(filesStyles.foldersGrid)}>
+                {folders.map((folder) => {
+                  const active = selectedFolder === folder.id;
+                  return (
+                    <button
+                      key={folder.id}
+                      type="button"
+                      aria-pressed={active}
+                      onClick={() => setSelectedFolder(active ? null : folder.id)}
+                      {...stylex.props(
+                        filesStyles.folderButton,
+                        active && filesStyles.folderButtonActive,
                       )}
-                    </td>
-                  </tr>
-                ) : (
-                  visibleRows.map((row, idx) => {
+                    >
+                      <Folder size={20} strokeWidth={1.6} {...stylex.props(filesStyles.folderIcon)} aria-hidden="true" />
+                      <span {...stylex.props(filesStyles.folderMeta)}>
+                        <span {...stylex.props(filesStyles.folderName)}>{folder.name}</span>
+                        <span {...stylex.props(filesStyles.folderCount)}>{folder.count} tài liệu</span>
+                      </span>
+                      <ChevronRight size={15} strokeWidth={1.7} {...stylex.props(filesStyles.folderChevron)} aria-hidden="true" />
+                    </button>
+                  );
+                })}
+              </div>
+            </section>
+          ) : null}
+
+          <section aria-label="Danh sách tệp">
+            <Card padding={0} xstyle={filesStyles.listCard}>
+              <div {...stylex.props(filesStyles.cardHeader)}>
+                <Heading level={2}>Danh sách tệp</Heading>
+                <div {...stylex.props(filesStyles.cardActions)}>
+                  <DropdownMenu
+                    button={{
+                      label: activeFilterLabel,
+                      variant: 'secondary',
+                      size: 'sm',
+                      icon: <ListFilter size={14} strokeWidth={1.7} aria-hidden="true" />,
+                    }}
+                    placement="below"
+                    alignment="end"
+                    items={TYPE_FILTERS.map((opt) => ({
+                      id: opt.id,
+                      label: opt.label,
+                      icon: typeFilter === opt.id ? <Check size={14} aria-hidden="true" /> : undefined,
+                      onClick: () => setTypeFilter(opt.id),
+                    }))}
+                  />
+                  <SegmentedControl
+                    value={viewMode}
+                    onChange={(next) => setViewMode(next as 'list' | 'grid')}
+                    label="Chế độ hiển thị"
+                    size="sm"
+                  >
+                    <SegmentedControlItem
+                      value="list"
+                      label="Danh sách"
+                      icon={<List size={14} strokeWidth={1.7} aria-hidden="true" />}
+                    />
+                    <SegmentedControlItem
+                      value="grid"
+                      label="Lưới"
+                      icon={<LayoutGrid size={14} strokeWidth={1.7} aria-hidden="true" />}
+                    />
+                  </SegmentedControl>
+                </div>
+              </div>
+
+              {viewMode === 'list' ? (
+                <div {...stylex.props(filesStyles.tableWrap)}>
+                  <Table density="balanced" hasHover={visibleRows.length > 0} xstyle={filesStyles.table}>
+                    <TableHeader>
+                      <TableRow>
+                        <TableHeaderCell>Tên tệp</TableHeaderCell>
+                        <TableHeaderCell>Loại</TableHeaderCell>
+                        <TableHeaderCell>Kích thước</TableHeaderCell>
+                        <TableHeaderCell>Người tải lên</TableHeaderCell>
+                        <TableHeaderCell>Cập nhật</TableHeaderCell>
+                        <TableHeaderCell>Thao tác</TableHeaderCell>
+                      </TableRow>
+                    </TableHeader>
+                    <TableBody>
+                      {visibleRows.length === 0 ? (
+                        <TableRow>
+                          <TableCell colSpan={6}>
+                            <div {...stylex.props(filesStyles.emptyCell)}>
+                              {renderEmptyOrLoadingContent()}
+                            </div>
+                          </TableCell>
+                        </TableRow>
+                      ) : (
+                        visibleRows.map((row) => {
+                          const isOpening = opening.has(row.id);
+                          return (
+                            <TableRow key={row.id}>
+                              <TableCell>
+                                <div {...stylex.props(filesStyles.nameCell)}>
+                                  <Button
+                                    type="button"
+                                    variant="ghost"
+                                    size="sm"
+                                    isIconOnly
+                                    isDisabled={isOpening}
+                                    label="Mở tệp"
+                                    xstyle={[filesStyles.typeIconButton, kindBadgeStyle(row.kind)]}
+                                    icon={<FileText size={15} strokeWidth={1.7} aria-hidden="true" />}
+                                    onClick={() => void downloadOrOpen(row)}
+                                  />
+                                  <button
+                                    type="button"
+                                    disabled={isOpening}
+                                    onClick={() => void downloadOrOpen(row)}
+                                    {...stylex.props(filesStyles.fileTitleButton)}
+                                  >
+                                    {row.title}
+                                  </button>
+                                  {row.starred ? (
+                                    <Star size={14} aria-label="Đã đánh dấu sao" fill="currentColor" />
+                                  ) : null}
+                                </div>
+                              </TableCell>
+                              <TableCell>
+                                <Badge label={row.ext} variant="neutral" />
+                              </TableCell>
+                              <TableCell>
+                                <Text as="span" type="supporting" color="secondary" hasTabularNumbers>
+                                  {row.sizeLabel}
+                                </Text>
+                              </TableCell>
+                              <TableCell>
+                                <Text as="span" type="supporting" color="secondary">
+                                  {row.uploader}
+                                </Text>
+                              </TableCell>
+                              <TableCell>
+                                <Text as="span" type="supporting" color="secondary" hasTabularNumbers>
+                                  {row.updatedLabel}
+                                </Text>
+                              </TableCell>
+                              <TableCell>{renderRowMenu(row)}</TableCell>
+                            </TableRow>
+                          );
+                        })
+                      )}
+                    </TableBody>
+                  </Table>
+                </div>
+              ) : visibleRows.length === 0 ? (
+                <div {...stylex.props(filesStyles.emptyCell)}>
+                  {renderEmptyOrLoadingContent()}
+                </div>
+              ) : (
+                <div {...stylex.props(filesStyles.gridView)}>
+                  {visibleRows.map((row) => {
                     const isOpening = opening.has(row.id);
-                    const openUp = idx >= Math.max(2, visibleRows.length - 2);
                     return (
-                      <tr
-                        key={row.id}
-                        className="is-clickable"
-                        tabIndex={0}
-                        onClick={() => void downloadOrOpen(row)}
-                        onKeyDown={(event) => {
-                          if (
-                            (event.key === 'Enter' || event.key === ' ') &&
-                            event.target === event.currentTarget
-                          ) {
-                            event.preventDefault();
-                            void downloadOrOpen(row);
-                          }
-                        }}
-                      >
-                        <td>
-                          <div className="qfl__name-cell">
+                      <div key={row.id} {...stylex.props(filesStyles.gridItemCard)}>
+                        <div {...stylex.props(filesStyles.gridItemMain)}>
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="sm"
+                            isIconOnly
+                            isDisabled={isOpening}
+                            label="Mở tệp"
+                            xstyle={[filesStyles.typeIconButton, kindBadgeStyle(row.kind)]}
+                            icon={<FileText size={15} strokeWidth={1.7} aria-hidden="true" />}
+                            onClick={() => void downloadOrOpen(row)}
+                          />
+                          <div {...stylex.props(filesStyles.gridItemMeta)}>
                             <button
                               type="button"
-                              className="qfl__type-icon"
-                              data-kind={row.kind}
-                              aria-label="Mở tệp"
                               disabled={isOpening}
-                              onClick={(event) => {
-                                event.stopPropagation();
-                                void downloadOrOpen(row);
-                              }}
+                              onClick={() => void downloadOrOpen(row)}
+                              {...stylex.props(filesStyles.fileTitleButton)}
                             >
-                              <FileText size={15} strokeWidth={1.7} aria-hidden="true" />
+                              {row.title}
                             </button>
-                            <span className="qfl__file-name">{row.title}</span>
+                            <Text as="span" type="supporting" color="secondary" hasTabularNumbers>
+                              {row.ext} · {row.sizeLabel} · {row.updatedLabel}
+                            </Text>
                           </div>
-                        </td>
-                        <td className="qfl__muted">{row.ext}</td>
-                        <td className="qfl__muted">{row.sizeLabel}</td>
-                        <td className="qfl__uploader">{row.uploader}</td>
-                        <td className="qfl__muted">{row.updatedLabel}</td>
-                        <td>{renderRowMenu(row, openUp)}</td>
-                      </tr>
+                        </div>
+                        {renderRowMenu(row)}
+                      </div>
                     );
-                  })
-                )}
-              </tbody>
-            </table>
-          </div>
-        ) : visibleRows.length === 0 ? (
-          <div className="qfl__empty">
-            {listStatus === 'loading' ? (
-              <div role="status">Đang tải danh sách tệp…</div>
-            ) : listStatus === 'error' ? (
-              <div role="alert" className="qfl__alert-inline">
-                <span>Không thể tải danh sách tệp.</span>
-                <button type="button" className="qx-btn qx-btn--sm" onClick={loadFiles}>
-                  Thử lại
-                </button>
+                  })}
+                </div>
+              )}
+
+              <div {...stylex.props(filesStyles.cardFooter)}>
+                <Text as="span" type="supporting" color="secondary" hasTabularNumbers>
+                  {footerSummary}
+                </Text>
+                <Button
+                  type="button"
+                  variant="secondary"
+                  size="sm"
+                  label={quotaRequested ? 'Đã gửi yêu cầu mở rộng' : '18% dung lượng'}
+                  onClick={() => setQuotaModalOpen(true)}
+                />
               </div>
-            ) : baseRows.length === 0 ? (
-              'Chưa có tệp nào'
-            ) : (
-              'Không tìm thấy tài liệu phù hợp với bộ lọc hiện tại.'
-            )}
-          </div>
-        ) : (
-          <div className="qfl__grid-view">
-            {visibleRows.map((row, idx) => {
-              const openUp = idx >= Math.max(2, visibleRows.length - 2);
-              return (
-                <div
-                  key={row.id}
-                  role="button"
-                  tabIndex={0}
-                  className="qfl__grid-item"
-                  onClick={() => void downloadOrOpen(row)}
-                  onKeyDown={(event) => {
-                    if (
-                      (event.key === 'Enter' || event.key === ' ') &&
-                      event.target === event.currentTarget
-                    ) {
-                      event.preventDefault();
-                      void downloadOrOpen(row);
+            </Card>
+          </section>
+        </VStack>
+      </div>
+
+      <Dialog
+        isOpen={folderModalOpen}
+        onOpenChange={(open) => {
+          setFolderModalOpen(open);
+          if (!open) setFolderError(null);
+        }}
+        width={440}
+        padding={0}
+        purpose="form"
+      >
+        <form
+          onSubmit={handleCreateFolder}
+          onKeyDown={guardImeEnter}
+          noValidate
+          {...stylex.props(filesStyles.formColumn)}
+        >
+          <Layout
+            header={
+              <DialogHeader
+                title="Tạo thư mục mới"
+                subtitle="Thư mục giúp phân nhóm tài liệu theo phòng ban hoặc dự án."
+                onOpenChange={(open) => {
+                  if (!open) {
+                    setFolderModalOpen(false);
+                    setFolderError(null);
+                  }
+                }}
+              />
+            }
+            content={
+              <LayoutContent padding={4}>
+                <TextInput
+                  ref={folderInputRef}
+                  label="Tên thư mục"
+                  isRequired
+                  hasAutoFocus
+                  placeholder="Ví dụ: Quy trình vận hành Q4"
+                  value={folderDraft}
+                  status={folderError ? { type: 'error', message: folderError } : undefined}
+                  onChange={(value) => {
+                    setFolderDraft(value);
+                    if (folderError && value.trim()) setFolderError(null);
+                  }}
+                />
+              </LayoutContent>
+            }
+            footer={
+              <LayoutFooter padding={4} hasDivider>
+                <div {...stylex.props(filesStyles.dialogFooterActions)}>
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    size="md"
+                    label="Hủy"
+                    onClick={() => {
+                      setFolderModalOpen(false);
+                      setFolderError(null);
+                    }}
+                  />
+                  <Button
+                    type="submit"
+                    variant="primary"
+                    size="md"
+                    label="Tạo thư mục"
+                  />
+                </div>
+              </LayoutFooter>
+            }
+          />
+        </form>
+      </Dialog>
+
+      <Dialog
+        isOpen={Boolean(renameTarget)}
+        onOpenChange={(open) => {
+          if (!open) {
+            setRenameTarget(null);
+            setRenameError(null);
+          }
+        }}
+        width={440}
+        padding={0}
+        purpose="form"
+      >
+        {renameTarget ? (
+          <form
+            onSubmit={handleRenameSubmit}
+            onKeyDown={guardImeEnter}
+            noValidate
+            {...stylex.props(filesStyles.formColumn)}
+          >
+            <Layout
+              header={
+                <DialogHeader
+                  title="Đổi tên tài liệu"
+                  subtitle={`Nhập tên mới cho tệp "${renameTarget.title}".`}
+                  onOpenChange={(open) => {
+                    if (!open) {
+                      setRenameTarget(null);
+                      setRenameError(null);
                     }
                   }}
-                >
-                  <span className="qfl__type-icon" data-kind={row.kind} aria-hidden="true">
-                    <FileText size={15} strokeWidth={1.7} aria-hidden="true" />
-                  </span>
-                  <span className="qfl__grid-meta">
-                    <span className="qfl__file-name">{row.title}</span>
-                    <span className="qfl__muted">
-                      {row.ext} · {row.sizeLabel} · {row.updatedLabel}
-                    </span>
-                  </span>
-                  {renderRowMenu(row, openUp)}
-                </div>
-              );
-            })}
-          </div>
-        )}
-
-        <footer className="qx-card__foot qfl__foot">
-          <span>{footerSummary}</span>
-          <button
-            type="button"
-            className="qx-badge qx-badge--blue qfl__quota qfl__quota-btn"
-            onClick={() => setQuotaModalOpen(true)}
-          >
-            {quotaRequested ? 'Đã gửi yêu cầu mở rộng' : '18% dung lượng'}
-          </button>
-        </footer>
-      </section>
-
-      {folderModalOpen ? (
-        <div
-          className="qfl__overlay"
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="qfl-folder-title"
-          onClick={(event) => {
-            if (event.target === event.currentTarget) setFolderModalOpen(false);
-          }}
-        >
-          <form ref={folderModalRef} className="qfl__modal" onSubmit={handleCreateFolder}>
-            <h2 id="qfl-folder-title">Tạo thư mục mới</h2>
-            <p>Thư mục giúp phân nhóm tài liệu theo phòng ban hoặc dự án.</p>
-            <input
-              type="text"
-              className="qfl__modal-input"
-              placeholder="Ví dụ: Quy trình vận hành Q4"
-              value={folderDraft}
-              onChange={(event) => setFolderDraft(event.target.value)}
-              autoFocus
+                />
+              }
+              content={
+                <LayoutContent padding={4}>
+                  <TextInput
+                    ref={renameInputRef}
+                    label="Tên tài liệu mới"
+                    isRequired
+                    hasAutoFocus
+                    value={renameDraft}
+                    status={renameError ? { type: 'error', message: renameError } : undefined}
+                    onChange={(value) => {
+                      setRenameDraft(value);
+                      if (renameError && value.trim()) setRenameError(null);
+                    }}
+                  />
+                </LayoutContent>
+              }
+              footer={
+                <LayoutFooter padding={4} hasDivider>
+                  <div {...stylex.props(filesStyles.dialogFooterActions)}>
+                    <Button
+                      type="button"
+                      variant="secondary"
+                      size="md"
+                      label="Hủy"
+                      onClick={() => {
+                        setRenameTarget(null);
+                        setRenameError(null);
+                      }}
+                    />
+                    <Button
+                      type="submit"
+                      variant="primary"
+                      size="md"
+                      label="Lưu tên mới"
+                    />
+                  </div>
+                </LayoutFooter>
+              }
             />
-            <div className="qfl__modal-foot">
-              <button
-                type="button"
-                className="qx-btn"
-                onClick={() => setFolderModalOpen(false)}
-              >
-                Hủy
-              </button>
-              <button type="submit" className="qx-btn qx-btn--primary" disabled={!folderDraft.trim()}>
-                Tạo thư mục
-              </button>
-            </div>
           </form>
-        </div>
-      ) : null}
+        ) : null}
+      </Dialog>
 
-      {renameTarget ? (
-        <div
-          className="qfl__overlay"
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="qfl-rename-title"
-          onClick={(event) => {
-            if (event.target === event.currentTarget) setRenameTarget(null);
-          }}
-        >
-          <form ref={renameModalRef} className="qfl__modal" onSubmit={handleRenameSubmit}>
-            <h2 id="qfl-rename-title">Đổi tên tài liệu</h2>
-            <p>Nhập tên mới cho tệp &ldquo;{renameTarget.title}&rdquo;.</p>
-            <input
-              type="text"
-              className="qfl__modal-input"
-              value={renameDraft}
-              onChange={(event) => setRenameDraft(event.target.value)}
-              autoFocus
-            />
-            <div className="qfl__modal-foot">
-              <button
-                type="button"
-                className="qx-btn"
-                onClick={() => setRenameTarget(null)}
-              >
-                Hủy
-              </button>
-              <button type="submit" className="qx-btn qx-btn--primary" disabled={!renameDraft.trim()}>
-                Lưu tên mới
-              </button>
-            </div>
-          </form>
-        </div>
-      ) : null}
-
-      {quotaModalOpen ? (
-        <div
-          className="qfl__overlay"
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="qfl-quota-title"
-          onClick={(event) => {
-            if (event.target === event.currentTarget) setQuotaModalOpen(false);
-          }}
-        >
-          <div ref={quotaModalRef} className="qfl__modal">
-            <h2 id="qfl-quota-title">Dung lượng lưu trữ</h2>
-            <p>Không gian lưu trữ dùng chung của QTS Workspace.</p>
-            <div className="qfl__quota-summary">
-              <div className="qfl__quota-row">
-                <span>Đã sử dụng</span>
-                <strong>1,8 GB / 10 GB (18%)</strong>
-              </div>
-              <div className="qfl__quota-row">
-                <span>Số tệp hiện có</span>
-                <strong>{baseRows.length} tệp</strong>
-              </div>
-              <div className="qfl__quota-row">
-                <span>Trạng thái yêu cầu</span>
-                <strong>{quotaRequested ? 'Đã gửi (+10 GB)' : 'Gói tiêu chuẩn'}</strong>
-              </div>
-            </div>
-            <div className="qfl__modal-foot">
-              <button
-                type="button"
-                className="qx-btn"
-                onClick={() => setQuotaModalOpen(false)}
-              >
-                Đóng
-              </button>
-              <button
-                type="button"
-                className="qx-btn qx-btn--primary"
-                disabled={quotaRequested}
-                onClick={() => {
-                  setQuotaRequested(true);
-                  toast.success('Đã gửi yêu cầu mở rộng dung lượng tới quản trị viên');
+      <Dialog
+        isOpen={Boolean(shareTarget)}
+        onOpenChange={(open) => {
+          if (!open) setShareTarget(null);
+        }}
+        width={460}
+        padding={0}
+        purpose="info"
+      >
+        {shareTarget ? (
+          <Layout
+            header={
+              <DialogHeader
+                title="Chia sẻ tài liệu"
+                subtitle={shareTarget.title}
+                onOpenChange={(open) => {
+                  if (!open) setShareTarget(null);
                 }}
-              >
-                {quotaRequested ? 'Đã gửi yêu cầu' : 'Gửi yêu cầu mở rộng dung lượng'}
-              </button>
-            </div>
-          </div>
-        </div>
-      ) : null}
+              />
+            }
+            content={
+              <LayoutContent padding={4}>
+                <VStack gap={4}>
+                  <Switch
+                    label="Cho phép thành viên nội bộ truy cập"
+                    description="Tài liệu sẽ xuất hiện trong mục Đã chia sẻ."
+                    value={Boolean(
+                      shareTarget.id in sharedMap ? sharedMap[shareTarget.id] : shareTarget.shared,
+                    )}
+                    onChange={(checked) => {
+                      setSharedMap((prev) => ({ ...prev, [shareTarget.id]: checked }));
+                      toast.success(
+                        checked
+                          ? `Đã bật chia sẻ nội bộ cho "${shareTarget.title}"`
+                          : `Đã tắt chia sẻ "${shareTarget.title}"`,
+                      );
+                    }}
+                  />
+                  <TextInput
+                    label="Liên kết nội bộ"
+                    isReadOnly
+                    value={`https://qsystem.vn/files/${shareTarget.id}`}
+                  />
+                </VStack>
+              </LayoutContent>
+            }
+            footer={
+              <LayoutFooter padding={4} hasDivider>
+                <div {...stylex.props(filesStyles.dialogFooterActions)}>
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    size="md"
+                    label="Đóng"
+                    onClick={() => setShareTarget(null)}
+                  />
+                  <Button
+                    type="button"
+                    variant="primary"
+                    size="md"
+                    label="Sao chép liên kết"
+                    onClick={() => {
+                      if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
+                        void navigator.clipboard.writeText(`https://qsystem.vn/files/${shareTarget.id}`);
+                      }
+                      toast.success(`Đã sao chép liên kết cho "${shareTarget.title}"`);
+                    }}
+                  />
+                </div>
+              </LayoutFooter>
+            }
+          />
+        ) : null}
+      </Dialog>
+
+      <Dialog
+        isOpen={quotaModalOpen}
+        onOpenChange={setQuotaModalOpen}
+        width={440}
+        padding={0}
+        purpose="info"
+      >
+        <Layout
+          header={
+            <DialogHeader
+              title="Dung lượng lưu trữ"
+              subtitle="Không gian lưu trữ dùng chung của QTS Workspace."
+              onOpenChange={setQuotaModalOpen}
+            />
+          }
+          content={
+            <LayoutContent padding={4}>
+              <div {...stylex.props(filesStyles.quotaSummary)}>
+                <div {...stylex.props(filesStyles.quotaRow)}>
+                  <Text as="span" type="supporting" color="secondary">
+                    Đã sử dụng
+                  </Text>
+                  <Text as="span" weight="semibold" hasTabularNumbers>
+                    1,8 GB / 10 GB (18%)
+                  </Text>
+                </div>
+                <div {...stylex.props(filesStyles.quotaRow)}>
+                  <Text as="span" type="supporting" color="secondary">
+                    Số tệp hiện có
+                  </Text>
+                  <Text as="span" weight="semibold" hasTabularNumbers>
+                    {baseRows.length} tệp
+                  </Text>
+                </div>
+                <div {...stylex.props(filesStyles.quotaRow)}>
+                  <Text as="span" type="supporting" color="secondary">
+                    Trạng thái yêu cầu
+                  </Text>
+                  <Text as="span" weight="semibold">
+                    {quotaRequested ? 'Đã gửi (+10 GB)' : 'Gói tiêu chuẩn'}
+                  </Text>
+                </div>
+              </div>
+            </LayoutContent>
+          }
+          footer={
+            <LayoutFooter padding={4} hasDivider>
+              <div {...stylex.props(filesStyles.dialogFooterActions)}>
+                <Button
+                  type="button"
+                  variant="secondary"
+                  size="md"
+                  label="Đóng"
+                  onClick={() => setQuotaModalOpen(false)}
+                />
+                <Button
+                  type="button"
+                  variant="primary"
+                  size="md"
+                  isDisabled={quotaRequested}
+                  label={quotaRequested ? 'Đã gửi yêu cầu' : 'Gửi yêu cầu mở rộng dung lượng'}
+                  onClick={() => {
+                    setQuotaRequested(true);
+                    toast.success('Đã gửi yêu cầu mở rộng dung lượng tới quản trị viên');
+                  }}
+                />
+              </div>
+            </LayoutFooter>
+          }
+        />
+      </Dialog>
+
+      <ConfirmDialog
+        open={Boolean(deleteTarget)}
+        onOpenChange={(open) => {
+          if (!open) setDeleteTarget(null);
+        }}
+        title="Xóa tài liệu"
+        description={
+          deleteTarget
+            ? `Bạn có chắc muốn xóa "${deleteTarget.title}"? Hành động này không thể hoàn tác.`
+            : ''
+        }
+        confirmLabel="Xóa tài liệu"
+        destructive
+        loading={deleting}
+        onConfirm={confirmDeleteFile}
+      />
     </section>
   );
 }
