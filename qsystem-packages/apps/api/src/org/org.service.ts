@@ -2,15 +2,19 @@ import { HttpException, HttpStatus, Inject, Injectable } from '@nestjs/common';
 import { Prisma, type CrmCustomer as PrismaCrmCustomer } from '@prisma/client';
 import * as argon2 from 'argon2';
 import {
+  AddTaskDependencySchema,
   ConvertChecklistItemSchema,
   CreateChecklistItemSchema,
+  CreateTagSchema,
   CreateTaskSchema,
   CreateProjectSchema,
   CreateWorkPackageSchema,
   CreateUserSchema,
+  SetTaskTagsSchema,
   TaskQuerySchema,
   TaskStatusSchema,
   UpdateChecklistItemSchema,
+  UpdateTagSchema,
   UpdateTaskSchema,
   UpdateProjectSchema,
   UpdateWorkPackageSchema,
@@ -91,6 +95,40 @@ const VALID_WORKFLOW_STATUSES = new Set<string>(['Cần làm', 'Đang làm', 'Ch
 
 function canAdvanceTaskStatus(_current: string, next: string): boolean {
   return VALID_WORKFLOW_STATUSES.has(next);
+}
+
+function computeNextRecurrenceIsoDate(dueDate: string, rule: string): string | null {
+  const trimmed = dueDate.trim();
+  let year: number;
+  let month: number;
+  let day: number;
+  const isoMatch = /^(\d{4})-(\d{2})-(\d{2})$/.exec(trimmed);
+  if (isoMatch) {
+    year = Number(isoMatch[1]);
+    month = Number(isoMatch[2]);
+    day = Number(isoMatch[3]);
+  } else {
+    const parsed = new Date(trimmed);
+    if (Number.isNaN(parsed.getTime())) return null;
+    year = parsed.getUTCFullYear();
+    month = parsed.getUTCMonth() + 1;
+    day = parsed.getUTCDate();
+  }
+
+  if (rule === 'DAILY' || rule === 'WEEKLY') {
+    const delta = rule === 'DAILY' ? 1 : 7;
+    const next = new Date(Date.UTC(year, month - 1, day + delta));
+    return `${next.getUTCFullYear()}-${String(next.getUTCMonth() + 1).padStart(2, '0')}-${String(next.getUTCDate()).padStart(2, '0')}`;
+  }
+  if (rule === 'MONTHLY') {
+    const totalMonths = month - 1 + 1;
+    const targetYear = year + Math.floor(totalMonths / 12);
+    const targetMonth0 = ((totalMonths % 12) + 12) % 12;
+    const maxDay = new Date(Date.UTC(targetYear, targetMonth0 + 1, 0)).getUTCDate();
+    const clampedDay = Math.min(day, maxDay);
+    return `${targetYear}-${String(targetMonth0 + 1).padStart(2, '0')}-${String(clampedDay).padStart(2, '0')}`;
+  }
+  return null;
 }
 
 const TASK_ENRICH_INCLUDE = {
@@ -954,6 +992,402 @@ export class OrgService {
     return rows.map((r) => serializeEnrichedTask(r));
   }
 
+  async listTaskDependencies(viewer: ScopeViewer, taskId: string) {
+    await this.assertTaskVisible(viewer, taskId);
+    const [blockedBy, blocking] = await Promise.all([
+      this.client(viewer).taskDependency.findMany({
+        where: { taskId },
+        orderBy: { createdAt: 'asc' },
+        include: {
+          dependsOnTask: {
+            select: {
+              id: true,
+              code: true,
+              title: true,
+              status: true,
+              dueDate: true,
+              assigneeName: true,
+            },
+          },
+        },
+      }),
+      this.client(viewer).taskDependency.findMany({
+        where: { dependsOnTaskId: taskId },
+        orderBy: { createdAt: 'asc' },
+        include: {
+          task: {
+            select: {
+              id: true,
+              code: true,
+              title: true,
+              status: true,
+              dueDate: true,
+              assigneeName: true,
+            },
+          },
+        },
+      }),
+    ]);
+    const activeBlockerCount = blockedBy.filter(
+      (dep) => dep.dependsOnTask && dep.dependsOnTask.status !== 'Hoàn thành',
+    ).length;
+    return { blockedBy, blocking, activeBlockerCount };
+  }
+
+  async addTaskDependency(viewer: ScopeViewer, taskId: string, raw: unknown) {
+    const parsed = AddTaskDependencySchema.safeParse(raw ?? {});
+    if (!parsed.success) {
+      throw new HttpException(
+        { code: 'INVALID_INPUT', message: 'Invalid dependency payload', details: parsed.error.issues },
+        HttpStatus.BAD_REQUEST,
+      );
+    }
+    const { dependsOnTaskId } = parsed.data;
+    if (taskId === dependsOnTaskId) {
+      throw error('DEPENDENCY_CYCLE', 'Task cannot depend on itself', HttpStatus.CONFLICT);
+    }
+    await this.assertTaskVisible(viewer, taskId);
+    const blockerTask = await this.assertTaskVisible(viewer, dependsOnTaskId);
+
+    // Multi-hop BFS cycle detection: ensure `taskId` is not already a prerequisite of `dependsOnTaskId`
+    await this.prisma.withIdentity(viewer.id, async (tx) => {
+      const visited = new Set<string>();
+      const queue: string[] = [dependsOnTaskId];
+      while (queue.length > 0 && visited.size < 256) {
+        const current = queue.shift()!;
+        if (current === taskId) {
+          throw error('DEPENDENCY_CYCLE', 'Circular task dependency detected', HttpStatus.CONFLICT);
+        }
+        if (visited.has(current)) continue;
+        visited.add(current);
+        const upstream = await tx.taskDependency.findMany({
+          where: { taskId: current },
+          select: { dependsOnTaskId: true },
+        });
+        for (const edge of upstream) {
+          if (!visited.has(edge.dependsOnTaskId)) {
+            queue.push(edge.dependsOnTaskId);
+          }
+        }
+      }
+    });
+
+    try {
+      const dependency = await this.client(viewer).taskDependency.create({
+        data: { taskId, dependsOnTaskId },
+        include: {
+          dependsOnTask: {
+            select: {
+              id: true,
+              code: true,
+              title: true,
+              status: true,
+              dueDate: true,
+              assigneeName: true,
+            },
+          },
+        },
+      });
+      await this.client(viewer).taskHistory.create({
+        data: {
+          taskId,
+          actorId: viewer.id,
+          text: `${viewer.id} đã thêm phụ thuộc vào ${blockerTask.code}`,
+        },
+      });
+      return { ok: true as const, dependency };
+    } catch (err) {
+      if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2002') {
+        throw error('CONFLICT', 'Dependency already exists', HttpStatus.CONFLICT);
+      }
+      throw err;
+    }
+  }
+
+  async removeTaskDependency(viewer: ScopeViewer, taskId: string, dependsOnTaskId: string) {
+    await this.assertTaskVisible(viewer, taskId);
+    const deleted = await this.client(viewer).taskDependency.deleteMany({
+      where: { taskId, dependsOnTaskId },
+    });
+    if (deleted.count === 0) {
+      throw error('NOT_FOUND', 'Dependency not found', HttpStatus.NOT_FOUND);
+    }
+    return { ok: true as const, taskId, dependsOnTaskId };
+  }
+
+  async listTags(viewer: ScopeViewer) {
+    const rows = await this.client(viewer).tag.findMany({
+      orderBy: { name: 'asc' },
+      include: { _count: { select: { taskTags: true } } },
+    });
+    return rows.map(({ _count, ...tag }) => ({
+      ...tag,
+      taskCount: _count.taskTags,
+    }));
+  }
+
+  async createTag(viewer: ScopeViewer, raw: unknown) {
+    if (viewer.role === 'EMPLOYEE') {
+      throw error('FORBIDDEN', 'Only DIRECTOR or MANAGER may create company tags', HttpStatus.FORBIDDEN);
+    }
+    const parsed = CreateTagSchema.safeParse(raw ?? {});
+    if (!parsed.success) {
+      throw new HttpException(
+        { code: 'INVALID_INPUT', message: 'Invalid tag payload', details: parsed.error.issues },
+        HttpStatus.BAD_REQUEST,
+      );
+    }
+    const existing = await this.client(viewer).tag.findFirst({
+      where: { name: { equals: parsed.data.name, mode: 'insensitive' } },
+      select: { id: true },
+    });
+    if (existing) {
+      throw error('CONFLICT', 'Tag name already exists', HttpStatus.CONFLICT);
+    }
+    try {
+      const tag = await this.client(viewer).tag.create({
+        data: {
+          name: parsed.data.name,
+          color: parsed.data.color,
+          createdById: viewer.id,
+          tenantId: null,
+        },
+      });
+      await this.recordAudit({
+        actorId: viewer.id,
+        action: 'CREATE',
+        entity: 'Tag',
+        entityId: tag.id,
+        newData: { name: tag.name, color: tag.color },
+      });
+      return { ok: true as const, tag };
+    } catch (err) {
+      if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2002') {
+        throw error('CONFLICT', 'Tag name already exists', HttpStatus.CONFLICT);
+      }
+      throw err;
+    }
+  }
+
+  async updateTag(viewer: ScopeViewer, id: string, raw: unknown) {
+    if (viewer.role === 'EMPLOYEE') {
+      throw error('FORBIDDEN', 'Only DIRECTOR or MANAGER may update company tags', HttpStatus.FORBIDDEN);
+    }
+    const parsed = UpdateTagSchema.safeParse(raw ?? {});
+    if (!parsed.success) {
+      throw new HttpException(
+        { code: 'INVALID_INPUT', message: 'Invalid tag update payload', details: parsed.error.issues },
+        HttpStatus.BAD_REQUEST,
+      );
+    }
+    const current = await this.client(viewer).tag.findUnique({ where: { id } });
+    if (!current) {
+      throw error('NOT_FOUND', 'Tag not found', HttpStatus.NOT_FOUND);
+    }
+    if (parsed.data.name !== undefined) {
+      const dup = await this.client(viewer).tag.findFirst({
+        where: {
+          id: { not: id },
+          name: { equals: parsed.data.name, mode: 'insensitive' },
+        },
+        select: { id: true },
+      });
+      if (dup) {
+        throw error('CONFLICT', 'Tag name already exists', HttpStatus.CONFLICT);
+      }
+    }
+    try {
+      const tag = await this.client(viewer).tag.update({
+        where: { id },
+        data: {
+          ...(parsed.data.name !== undefined ? { name: parsed.data.name } : {}),
+          ...(parsed.data.color !== undefined ? { color: parsed.data.color } : {}),
+        },
+      });
+      return { ok: true as const, tag };
+    } catch (err) {
+      if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2002') {
+        throw error('CONFLICT', 'Tag name already exists', HttpStatus.CONFLICT);
+      }
+      throw err;
+    }
+  }
+
+  async deleteTag(viewer: ScopeViewer, id: string) {
+    if (viewer.role === 'EMPLOYEE') {
+      throw error('FORBIDDEN', 'Only DIRECTOR or MANAGER may delete company tags', HttpStatus.FORBIDDEN);
+    }
+    const current = await this.client(viewer).tag.findUnique({ where: { id } });
+    if (!current) {
+      throw error('NOT_FOUND', 'Tag not found', HttpStatus.NOT_FOUND);
+    }
+    await this.client(viewer).tag.delete({ where: { id } });
+    await this.recordAudit({
+      actorId: viewer.id,
+      action: 'DELETE',
+      entity: 'Tag',
+      entityId: id,
+      oldData: { name: current.name },
+    });
+    return { ok: true as const, id };
+  }
+
+  async setTaskTags(viewer: ScopeViewer, taskId: string, raw: unknown) {
+    await this.assertTaskVisible(viewer, taskId);
+    const parsed = SetTaskTagsSchema.safeParse(raw ?? {});
+    if (!parsed.success) {
+      throw new HttpException(
+        { code: 'INVALID_INPUT', message: 'Invalid tagIds payload', details: parsed.error.issues },
+        HttpStatus.BAD_REQUEST,
+      );
+    }
+    const uniqueTagIds = Array.from(new Set(parsed.data.tagIds));
+    if (uniqueTagIds.length > 0) {
+      const foundCount = await this.client(viewer).tag.count({
+        where: { id: { in: uniqueTagIds } },
+      });
+      if (foundCount !== uniqueTagIds.length) {
+        throw error('BAD_REQUEST', 'One or more tagIds do not exist', HttpStatus.BAD_REQUEST);
+      }
+    }
+    await this.client(viewer).taskTag.deleteMany({ where: { taskId } });
+    if (uniqueTagIds.length > 0) {
+      await this.client(viewer).taskTag.createMany({
+        data: uniqueTagIds.map((tagId) => ({ taskId, tagId })),
+        skipDuplicates: true,
+      });
+    }
+    await this.client(viewer).task.update({
+      where: { id: taskId },
+      data: { version: { increment: 1 } },
+    });
+    const updatedRow = await this.client(viewer).task.findUniqueOrThrow({
+      where: { id: taskId },
+      include: TASK_ENRICH_INCLUDE,
+    });
+    return { ok: true as const, task: serializeEnrichedTask(updatedRow) };
+  }
+
+  private async maybeSpawnNextRecurringTask(
+    viewer: ScopeViewer,
+    completedRow: EnrichedPrismaTask,
+  ) {
+    if (!completedRow.recurrenceRule || completedRow.nextSpawnedTaskId) {
+      return null;
+    }
+    const nextDueDate = computeNextRecurrenceIsoDate(
+      completedRow.dueDate,
+      completedRow.recurrenceRule,
+    );
+    if (!nextDueDate) return null;
+    if (
+      completedRow.recurrenceEndDate &&
+      nextDueDate > completedRow.recurrenceEndDate.trim()
+    ) {
+      return null;
+    }
+
+    const checklistTemplate = await this.client(viewer).taskChecklistItem.findMany({
+      where: { taskId: completedRow.id },
+      orderBy: [{ position: 'asc' }, { createdAt: 'asc' }],
+    });
+    const tagIds = completedRow.taskTags.map((tt) => tt.tag.id);
+    const nextCode = await this.prisma.nextTaskCode();
+
+    try {
+      const spawnedRow = await this.prisma.withIdentity(viewer.id, async (tx) => {
+        const fresh = await tx.task.findUnique({
+          where: { id: completedRow.id },
+          select: { nextSpawnedTaskId: true },
+        });
+        if (!fresh || fresh.nextSpawnedTaskId) {
+          return null;
+        }
+        const created = await tx.task.create({
+          data: {
+            code: nextCode,
+            title: completedRow.title,
+            what: completedRow.what,
+            who: completedRow.who,
+            when: nextDueDate,
+            where: completedRow.where,
+            status: 'Cần làm',
+            priority: completedRow.priority,
+            flow: completedRow.flow,
+            dueDate: nextDueDate,
+            assigneeId: completedRow.assigneeId,
+            assigneeName: completedRow.assigneeName,
+            ownerId: completedRow.ownerId,
+            departmentId: completedRow.departmentId,
+            tenantId: completedRow.tenantId,
+            projectId: completedRow.projectId,
+            workPackageId: completedRow.workPackageId,
+            assignmentMode: completedRow.assignmentMode,
+            progress: 0,
+            parentTaskId: completedRow.parentTaskId,
+            recurrenceRule: completedRow.recurrenceRule,
+            recurrenceEndDate: completedRow.recurrenceEndDate,
+            recurrenceSourceId: completedRow.recurrenceSourceId ?? completedRow.id,
+            ...(checklistTemplate.length > 0
+              ? {
+                  checklistItems: {
+                    create: checklistTemplate.map((item, idx) => ({
+                      title: item.title,
+                      position: idx,
+                      isDone: false,
+                      convertedTaskId: null,
+                    })),
+                  },
+                }
+              : {}),
+            ...(tagIds.length > 0
+              ? {
+                  taskTags: {
+                    create: tagIds.map((tagId) => ({ tagId })),
+                  },
+                }
+              : {}),
+          },
+          include: TASK_ENRICH_INCLUDE,
+        });
+        const linked = await tx.task.updateMany({
+          where: { id: completedRow.id, nextSpawnedTaskId: null },
+          data: { nextSpawnedTaskId: created.id },
+        });
+        if (linked.count === 0) {
+          throw new Error('RECURRENCE_ALREADY_SPAWNED');
+        }
+        return created;
+      });
+      return spawnedRow ? serializeEnrichedTask(spawnedRow) : null;
+    } catch (err) {
+      if (err instanceof Error && err.message === 'RECURRENCE_ALREADY_SPAWNED') {
+        return null;
+      }
+      throw err;
+    }
+  }
+
+  async runDueRecurringTasks(viewer: ScopeViewer) {
+    if (viewer.role === 'EMPLOYEE') {
+      throw error('FORBIDDEN', 'Only DIRECTOR or MANAGER may run due recurring tasks', HttpStatus.FORBIDDEN);
+    }
+    const candidates = await this.client(viewer).task.findMany({
+      where: {
+        recurrenceRule: { not: null },
+        nextSpawnedTaskId: null,
+        dueDate: { lte: todayIsoDate() },
+      },
+      include: TASK_ENRICH_INCLUDE,
+    });
+    const spawned = [];
+    for (const row of candidates) {
+      const next = await this.maybeSpawnNextRecurringTask(viewer, row);
+      if (next) spawned.push(next);
+    }
+    return { ok: true as const, spawnedCount: spawned.length, spawned };
+  }
+
   async listLeaves(viewer: ScopeViewer) {
     return this.client(viewer).leaveRequest.findMany({
       orderBy: { createdAt: 'desc' },
@@ -1445,6 +1879,10 @@ export class OrgService {
         where: { id },
         include: TASK_ENRICH_INCLUDE,
       });
+      let spawnedNextTask: ReturnType<typeof serializeEnrichedTask> | null = null;
+      if (existing.status !== 'Hoàn thành' && updatedRow.status === 'Hoàn thành') {
+        spawnedNextTask = await this.maybeSpawnNextRecurringTask(viewer, updatedRow);
+      }
       const task = serializeEnrichedTask(updatedRow);
       await this.recordAudit({
         actorId: viewer.id,
@@ -1464,7 +1902,7 @@ export class OrgService {
           assigneeId: task.assigneeId,
         },
       });
-      return { ok: true as const, task };
+      return { ok: true as const, task, spawnedNextTask };
     } catch (err) {
       if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2003') {
         throw error('BAD_REQUEST', 'Unknown departmentId', HttpStatus.BAD_REQUEST);

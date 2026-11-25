@@ -333,4 +333,254 @@ describe('QTask Phase 1 Expansion API (Workflow, Checklists, Subtasks, Dependenc
       .expect(200);
     expect(subtasksRes.body.map((s: { id: string }) => s.id)).toContain(p2Id);
   });
+
+  it('tracks soft-guard task dependencies, filters blocked tasks, and rejects multi-hop DAG cycles', async () => {
+    const mkTask = async (label: string) => {
+      const res = await request(app.getHttpServer())
+        .post('/org/tasks')
+        .set('Authorization', `Bearer ${managerToken}`)
+        .send({
+          title: `${label} ${runId}`,
+          what: `${label} ${runId}`,
+          who: employeeAId,
+          when: '2026-12-28',
+          where: 'QTask',
+          dueDate: '2026-12-28',
+          assigneeId: employeeAId,
+          departmentId: deptAId,
+        })
+        .expect(201);
+      return res.body.task.id as string;
+    };
+
+    const aId = await mkTask('Dep A');
+    const bId = await mkTask('Dep B');
+    const cId = await mkTask('Dep C');
+
+    // B depends on A; C depends on B
+    await request(app.getHttpServer())
+      .post(`/org/tasks/${bId}/dependencies`)
+      .set('Authorization', `Bearer ${empAToken}`)
+      .send({ dependsOnTaskId: aId })
+      .expect(201);
+
+    await request(app.getHttpServer())
+      .post(`/org/tasks/${cId}/dependencies`)
+      .set('Authorization', `Bearer ${empAToken}`)
+      .send({ dependsOnTaskId: bId })
+      .expect(201);
+
+    // Self-dependency rejected
+    const selfRes = await request(app.getHttpServer())
+      .post(`/org/tasks/${aId}/dependencies`)
+      .set('Authorization', `Bearer ${empAToken}`)
+      .send({ dependsOnTaskId: aId })
+      .expect(409);
+    expect(selfRes.body.code).toBe('DEPENDENCY_CYCLE');
+
+    // 3-hop cycle (A depends on C while C -> B -> A) rejected
+    const cycleRes = await request(app.getHttpServer())
+      .post(`/org/tasks/${aId}/dependencies`)
+      .set('Authorization', `Bearer ${empAToken}`)
+      .send({ dependsOnTaskId: cId })
+      .expect(409);
+    expect(cycleRes.body.code).toBe('DEPENDENCY_CYCLE');
+
+    const depInfo = await request(app.getHttpServer())
+      .get(`/org/tasks/${bId}/dependencies`)
+      .set('Authorization', `Bearer ${empAToken}`)
+      .expect(200);
+    expect(depInfo.body.activeBlockerCount).toBe(1);
+    expect(depInfo.body.blockedBy[0].dependsOnTask.id).toBe(aId);
+
+    const blockedList = await request(app.getHttpServer())
+      .get(`/org/tasks?q=${encodeURIComponent(`Dep `)}&blocked=true`)
+      .set('Authorization', `Bearer ${empAToken}`)
+      .expect(200);
+    const blockedIds = blockedList.body.items.map((t: { id: string }) => t.id);
+    expect(blockedIds).toContain(bId);
+    expect(blockedIds).toContain(cId);
+    expect(blockedIds).not.toContain(aId);
+
+    // Soft guard allows advancing B to 'Chờ duyệt' while A is still open
+    await request(app.getHttpServer())
+      .patch(`/org/tasks/${bId}`)
+      .set('Authorization', `Bearer ${empAToken}`)
+      .send({ status: 'Chờ duyệt' })
+      .expect(200);
+
+    // Completing A clears B's active blocker count
+    await request(app.getHttpServer())
+      .patch(`/org/tasks/${aId}`)
+      .set('Authorization', `Bearer ${empAToken}`)
+      .send({ status: 'Hoàn thành' })
+      .expect(200);
+
+    const depInfoAfter = await request(app.getHttpServer())
+      .get(`/org/tasks/${bId}/dependencies`)
+      .set('Authorization', `Bearer ${empAToken}`)
+      .expect(200);
+    expect(depInfoAfter.body.activeBlockerCount).toBe(0);
+
+    await request(app.getHttpServer())
+      .delete(`/org/tasks/${cId}/dependencies/${bId}`)
+      .set('Authorization', `Bearer ${empAToken}`)
+      .expect(200);
+  });
+
+  it('enforces company-wide tag RBAC, case-insensitive uniqueness, task attachment, and tagId filtering', async () => {
+    await request(app.getHttpServer())
+      .post('/org/tags')
+      .set('Authorization', `Bearer ${empAToken}`)
+      .send({ name: `Tag Forbidden ${runId}`, color: 'red' })
+      .expect(403);
+
+    const createdTag = await request(app.getHttpServer())
+      .post('/org/tags')
+      .set('Authorization', `Bearer ${managerToken}`)
+      .send({ name: `Khẩn Cấp ${runId}`, color: 'red' })
+      .expect(201);
+    const tagId = createdTag.body.tag.id as string;
+
+    // Case-insensitive duplicate rejected with 409 CONFLICT
+    const dupRes = await request(app.getHttpServer())
+      .post('/org/tags')
+      .set('Authorization', `Bearer ${directorToken}`)
+      .send({ name: `khẩn cấp ${runId.toLowerCase()}`, color: 'amber' })
+      .expect(409);
+    expect(dupRes.body.code).toBe('CONFLICT');
+
+    const spareTag = await request(app.getHttpServer())
+      .post('/org/tags')
+      .set('Authorization', `Bearer ${directorToken}`)
+      .send({ name: `Tạm ${runId}`, color: 'neutral' })
+      .expect(201);
+
+    await request(app.getHttpServer())
+      .patch(`/org/tags/${tagId}`)
+      .set('Authorization', `Bearer ${managerToken}`)
+      .send({ color: 'amber' })
+      .expect(200);
+
+    const taskRes = await request(app.getHttpServer())
+      .post('/org/tasks')
+      .set('Authorization', `Bearer ${managerToken}`)
+      .send({
+        title: `Tagged Task ${runId}`,
+        what: `Tagged Task ${runId}`,
+        who: employeeAId,
+        when: '2026-12-29',
+        where: 'QTask',
+        dueDate: '2026-12-29',
+        assigneeId: employeeAId,
+        departmentId: deptAId,
+      })
+      .expect(201);
+    const taskId = taskRes.body.task.id as string;
+
+    // Assigned employee CAN attach existing company tags to their own task
+    const putTags = await request(app.getHttpServer())
+      .put(`/org/tasks/${taskId}/tags`)
+      .set('Authorization', `Bearer ${empAToken}`)
+      .send({ tagIds: [tagId] })
+      .expect(200);
+    expect(putTags.body.task.tags).toEqual([
+      expect.objectContaining({ id: tagId, color: 'amber' }),
+    ]);
+
+    const filtered = await request(app.getHttpServer())
+      .get(`/org/tasks?tagId=${encodeURIComponent(tagId)}`)
+      .set('Authorization', `Bearer ${empAToken}`)
+      .expect(200);
+    expect(filtered.body.items.map((t: { id: string }) => t.id)).toEqual([taskId]);
+
+    const allTags = await request(app.getHttpServer())
+      .get('/org/tags')
+      .set('Authorization', `Bearer ${empBToken}`)
+      .expect(200);
+    expect(allTags.body.some((t: { id: string }) => t.id === tagId)).toBe(true);
+
+    await request(app.getHttpServer())
+      .delete(`/org/tags/${spareTag.body.tag.id}`)
+      .set('Authorization', `Bearer ${directorToken}`)
+      .expect(200);
+  });
+
+  it('spawns recurring tasks idempotently on completion with month-end clamping, reset checklists, and end-date stop', async () => {
+    const tagRes = await request(app.getHttpServer())
+      .post('/org/tags')
+      .set('Authorization', `Bearer ${directorToken}`)
+      .send({ name: `Định kỳ ${runId}`, color: 'green' })
+      .expect(201);
+    const tagId = tagRes.body.tag.id as string;
+
+    const createRec = await request(app.getHttpServer())
+      .post('/org/tasks')
+      .set('Authorization', `Bearer ${managerToken}`)
+      .send({
+        title: `Báo cáo cuối tháng ${runId}`,
+        what: `Báo cáo cuối tháng ${runId}`,
+        who: employeeAId,
+        when: '2026-01-31',
+        where: 'QTask',
+        dueDate: '2026-01-31',
+        assigneeId: employeeAId,
+        departmentId: deptAId,
+        recurrenceRule: 'MONTHLY',
+        recurrenceEndDate: '2026-03-01',
+        tagIds: [tagId],
+      })
+      .expect(201);
+    const firstId = createRec.body.task.id as string;
+
+    const chk = await request(app.getHttpServer())
+      .post(`/org/tasks/${firstId}/checklist`)
+      .set('Authorization', `Bearer ${empAToken}`)
+      .send({ title: `Đối soát số liệu ${runId}` })
+      .expect(201);
+    await request(app.getHttpServer())
+      .patch(`/org/tasks/${firstId}/checklist/${chk.body.item.id}`)
+      .set('Authorization', `Bearer ${empAToken}`)
+      .send({ isDone: true })
+      .expect(200);
+
+    // First completion spawns Feb 28 occurrence with reset checklist & copied tags
+    const complete1 = await request(app.getHttpServer())
+      .patch(`/org/tasks/${firstId}`)
+      .set('Authorization', `Bearer ${empAToken}`)
+      .send({ status: 'Hoàn thành' })
+      .expect(200);
+
+    expect(complete1.body.spawnedNextTask).toBeTruthy();
+    const secondTask = complete1.body.spawnedNextTask;
+    expect(secondTask.id).not.toBe(firstId);
+    expect(secondTask.code).not.toBe(createRec.body.task.code);
+    expect(secondTask.status).toBe('Cần làm');
+    expect(secondTask.dueDate).toBe('2026-02-28');
+    expect(secondTask.progress).toBe(0);
+    expect(secondTask.checklistTotal).toBe(1);
+    expect(secondTask.checklistDone).toBe(0);
+    expect(secondTask.tags.map((t: { id: string }) => t.id)).toEqual([tagId]);
+
+    // Reopening and re-completing firstId must NOT spawn a second copy
+    await request(app.getHttpServer())
+      .patch(`/org/tasks/${firstId}`)
+      .set('Authorization', `Bearer ${empAToken}`)
+      .send({ status: 'Đang làm' })
+      .expect(200);
+    const recomplete1 = await request(app.getHttpServer())
+      .patch(`/org/tasks/${firstId}`)
+      .set('Authorization', `Bearer ${empAToken}`)
+      .send({ status: 'Hoàn thành' })
+      .expect(200);
+    expect(recomplete1.body.spawnedNextTask).toBeNull();
+
+    // Completing Feb 28 occurrence does NOT spawn March 28 because recurrenceEndDate is 2026-03-01
+    const complete2 = await request(app.getHttpServer())
+      .patch(`/org/tasks/${secondTask.id}`)
+      .set('Authorization', `Bearer ${empAToken}`)
+      .send({ status: 'Hoàn thành' })
+      .expect(200);
+    expect(complete2.body.spawnedNextTask).toBeNull();
+  });
 });

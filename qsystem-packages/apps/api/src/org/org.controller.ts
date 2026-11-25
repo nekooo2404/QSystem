@@ -1,4 +1,4 @@
-import { Body, Controller, Delete, Get, HttpException, HttpStatus, Inject, Param, Patch, Post, Query } from '@nestjs/common';
+import { Body, Controller, Delete, Get, HttpException, HttpStatus, Inject, Param, Patch, Post, Put, Query } from '@nestjs/common';
 import {
   CreateDepartmentSchema,
   CreateProjectSchema,
@@ -114,6 +114,11 @@ export class OrgController {
     @Body() body: Record<string, unknown>,
   ) {
     return this.org.createTask(await this.viewer(user), body);
+  }
+
+  @Post('tasks/recurring/run-due')
+  async runDueRecurringTasks(@CurrentUser() user: RequestViewer | undefined) {
+    return this.org.runDueRecurringTasks(await this.viewer(user));
   }
 
   /** PATCH /org/tasks/:id: LDP-guarded by SensorsInterceptor; persisted in Postgres. */
@@ -232,6 +237,71 @@ export class OrgController {
   @Get('tasks/:id/subtasks')
   async listTaskSubtasks(@CurrentUser() user: RequestViewer | undefined, @Param('id') id: string) {
     return this.org.listTaskSubtasks(await this.viewer(user), id);
+  }
+
+  @Get('tasks/:id/dependencies')
+  async listTaskDependencies(
+    @CurrentUser() user: RequestViewer | undefined,
+    @Param('id') id: string,
+  ) {
+    return this.org.listTaskDependencies(await this.viewer(user), id);
+  }
+
+  @Post('tasks/:id/dependencies')
+  async addTaskDependency(
+    @CurrentUser() user: RequestViewer | undefined,
+    @Param('id') id: string,
+    @Body() body: unknown,
+  ) {
+    return this.org.addTaskDependency(await this.viewer(user), id, body);
+  }
+
+  @Delete('tasks/:id/dependencies/:depTaskId')
+  async removeTaskDependency(
+    @CurrentUser() user: RequestViewer | undefined,
+    @Param('id') id: string,
+    @Param('depTaskId') depTaskId: string,
+  ) {
+    return this.org.removeTaskDependency(await this.viewer(user), id, depTaskId);
+  }
+
+  @Put('tasks/:id/tags')
+  async setTaskTags(
+    @CurrentUser() user: RequestViewer | undefined,
+    @Param('id') id: string,
+    @Body() body: unknown,
+  ) {
+    return this.org.setTaskTags(await this.viewer(user), id, body);
+  }
+
+  @Get('tags')
+  async listTags(@CurrentUser() user: RequestViewer | undefined) {
+    return this.org.listTags(await this.viewer(user));
+  }
+
+  @Post('tags')
+  async createTag(
+    @CurrentUser() user: RequestViewer | undefined,
+    @Body() body: unknown,
+  ) {
+    return this.org.createTag(await this.viewer(user), body);
+  }
+
+  @Patch('tags/:id')
+  async updateTag(
+    @CurrentUser() user: RequestViewer | undefined,
+    @Param('id') id: string,
+    @Body() body: unknown,
+  ) {
+    return this.org.updateTag(await this.viewer(user), id, body);
+  }
+
+  @Delete('tags/:id')
+  async deleteTag(
+    @CurrentUser() user: RequestViewer | undefined,
+    @Param('id') id: string,
+  ) {
+    return this.org.deleteTag(await this.viewer(user), id);
   }
 
   @Get('leaves')
