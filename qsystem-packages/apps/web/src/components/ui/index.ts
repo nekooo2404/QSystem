@@ -33,3 +33,6 @@ export type { ConfirmDialogProps } from './ConfirmDialog';
 
 export { DetailDrawer } from './DetailDrawer';
 export type { DetailDrawerProps } from './DetailDrawer';
+
+export { PasswordInput } from './PasswordInput';
+export type { PasswordInputProps } from './PasswordInput';

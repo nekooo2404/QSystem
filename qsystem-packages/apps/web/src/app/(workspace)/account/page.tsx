@@ -4,8 +4,6 @@ import * as React from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import {
   Bell,
-  Eye,
-  EyeOff,
   KeyRound,
   Monitor,
   Moon,
@@ -22,7 +20,6 @@ import { Card } from '@astryxdesign/core/Card';
 import { Divider } from '@astryxdesign/core/Divider';
 import { Heading } from '@astryxdesign/core/Heading';
 import { HStack } from '@astryxdesign/core/HStack';
-import { InputGroup } from '@astryxdesign/core/InputGroup';
 import { RadioList, RadioListItem } from '@astryxdesign/core/RadioList';
 import { SegmentedControl, SegmentedControlItem } from '@astryxdesign/core/SegmentedControl';
 import { Switch } from '@astryxdesign/core/Switch';
@@ -31,7 +28,7 @@ import { TextInput } from '@astryxdesign/core/TextInput';
 import { VStack } from '@astryxdesign/core/VStack';
 import * as stylex from '@stylexjs/stylex';
 import { ChangePasswordSchema, type MeResponse } from '@qsystem/contracts';
-import { LoadingSkeleton, PageHeader, PageState, toast } from '../../../components/ui';
+import { LoadingSkeleton, PageHeader, PageState, PasswordInput, toast } from '../../../components/ui';
 import { ApiError, apiFetch, setAccessToken } from '../../../lib/api/client';
 import { useSession } from '../../../lib/auth/session-context';
 import { humanizeApiError } from '../../../lib/errors/humanize';
@@ -171,8 +168,6 @@ function AccountPageContent() {
   const [showPasswordForm, setShowPasswordForm] = React.useState(false);
   const [oldPassword, setOldPassword] = React.useState('');
   const [newPassword, setNewPassword] = React.useState('');
-  const [revealOldPw, setRevealOldPw] = React.useState(false);
-  const [revealNewPw, setRevealNewPw] = React.useState(false);
   const [passwordError, setPasswordError] = React.useState<string | null>(null);
   const [pending, setPending] = React.useState(false);
 
@@ -572,84 +567,36 @@ function AccountPageContent() {
                       {...stylex.props(accountStyles.pwPanel)}
                     >
                       <div {...stylex.props(accountStyles.pwFields)}>
-                        <InputGroup
+                        <PasswordInput
+                          ref={oldPasswordRef}
+                          id="qa-old-password"
+                          htmlName="currentPassword"
                           label="Mật khẩu hiện tại"
                           isRequired
                           isDisabled={pending}
+                          autoComplete="current-password"
+                          value={oldPassword}
                           status={oldPasswordInvalid ? { type: 'error' } : undefined}
-                        >
-                          <TextInput
-                            ref={oldPasswordRef}
-                            id="qa-old-password"
-                            htmlName="currentPassword"
-                            label="Mật khẩu hiện tại"
-                            isLabelHidden
-                            isRequired
-                            isDisabled={pending}
-                            type={revealOldPw ? 'text' : 'password'}
-                            autoComplete="current-password"
-                            width="100%"
-                            value={oldPassword}
-                            status={oldPasswordInvalid ? { type: 'error' } : undefined}
-                            onChange={setOldPassword}
-                          />
-                          <Button
-                            type="button"
-                            variant="ghost"
-                            isIconOnly
-                            isDisabled={pending}
-                            aria-pressed={revealOldPw}
-                            label={revealOldPw ? 'Ẩn mật khẩu hiện tại' : 'Hiện mật khẩu hiện tại'}
-                            icon={
-                              revealOldPw ? (
-                                <EyeOff size={16} aria-hidden="true" />
-                              ) : (
-                                <Eye size={16} aria-hidden="true" />
-                              )
-                            }
-                            onClick={() => setRevealOldPw((prev) => !prev)}
-                          />
-                        </InputGroup>
+                          revealLabel="Hiện mật khẩu hiện tại"
+                          hideLabel="Ẩn mật khẩu hiện tại"
+                          onChange={setOldPassword}
+                        />
 
-                        <InputGroup
+                        <PasswordInput
+                          ref={newPasswordRef}
+                          id="qa-new-password"
+                          htmlName="newPassword"
                           label="Mật khẩu mới"
                           description="Ít nhất 8 ký tự."
                           isRequired
                           isDisabled={pending}
+                          autoComplete="new-password"
+                          value={newPassword}
                           status={newPasswordInvalid ? { type: 'error' } : undefined}
-                        >
-                          <TextInput
-                            ref={newPasswordRef}
-                            id="qa-new-password"
-                            htmlName="newPassword"
-                            label="Mật khẩu mới"
-                            isLabelHidden
-                            isRequired
-                            isDisabled={pending}
-                            type={revealNewPw ? 'text' : 'password'}
-                            autoComplete="new-password"
-                            width="100%"
-                            value={newPassword}
-                            status={newPasswordInvalid ? { type: 'error' } : undefined}
-                            onChange={setNewPassword}
-                          />
-                          <Button
-                            type="button"
-                            variant="ghost"
-                            isIconOnly
-                            isDisabled={pending}
-                            aria-pressed={revealNewPw}
-                            label={revealNewPw ? 'Ẩn mật khẩu mới' : 'Hiện mật khẩu mới'}
-                            icon={
-                              revealNewPw ? (
-                                <EyeOff size={16} aria-hidden="true" />
-                              ) : (
-                                <Eye size={16} aria-hidden="true" />
-                              )
-                            }
-                            onClick={() => setRevealNewPw((prev) => !prev)}
-                          />
-                        </InputGroup>
+                          revealLabel="Hiện mật khẩu mới"
+                          hideLabel="Ẩn mật khẩu mới"
+                          onChange={setNewPassword}
+                        />
                       </div>
 
                       {passwordError ? (

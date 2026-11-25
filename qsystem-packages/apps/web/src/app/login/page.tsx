@@ -2,8 +2,6 @@
 
 import * as React from 'react';
 import {
-  Eye,
-  EyeOff,
   Layers,
   Lock,
   LogIn,
@@ -23,7 +21,6 @@ import { Divider } from '@astryxdesign/core/Divider';
 import { Grid } from '@astryxdesign/core/Grid';
 import { Heading } from '@astryxdesign/core/Heading';
 import { HStack } from '@astryxdesign/core/HStack';
-import { InputGroup } from '@astryxdesign/core/InputGroup';
 import { Layout, LayoutContent } from '@astryxdesign/core/Layout';
 import { Link } from '@astryxdesign/core/Link';
 import { Text } from '@astryxdesign/core/Text';
@@ -31,6 +28,7 @@ import { TextInput } from '@astryxdesign/core/TextInput';
 import { VStack } from '@astryxdesign/core/VStack';
 import * as stylex from '@stylexjs/stylex';
 import { LoginSchema } from '@qsystem/contracts';
+import { PasswordInput } from '../../components/ui';
 import { apiFetch, setAccessToken, ApiError } from '../../lib/api/client';
 import { humanizeApiError } from '../../lib/errors/humanize';
 import { useTheme } from '../../lib/theme';
@@ -51,7 +49,6 @@ export default function LoginPage() {
   const { theme, setTheme } = useTheme();
   const [email, setEmail] = React.useState('');
   const [password, setPassword] = React.useState('');
-  const [revealed, setRevealed] = React.useState(false);
   const [remember, setRemember] = React.useState(true);
   const [error, setError] = React.useState<string | null>(null);
   const [fieldErrors, setFieldErrors] = React.useState<{ email?: string; password?: string }>({});
@@ -318,53 +315,30 @@ export default function LoginPage() {
                   }
                 />
 
-                <InputGroup
+                <PasswordInput
+                  ref={passwordInputRef}
+                  id="password"
+                  htmlName="password"
                   label="Mật khẩu"
                   isRequired
+                  autoComplete="current-password"
+                  enterKeyHint="done"
+                  placeholder="Nhập mật khẩu"
+                  startIcon={<Lock size={18} strokeWidth={1.5} aria-hidden="true" />}
+                  iconSize={18}
+                  value={password}
                   status={
                     fieldErrors.password
                       ? { type: 'error', message: fieldErrors.password }
                       : undefined
                   }
-                >
-                  <TextInput
-                    ref={passwordInputRef}
-                    id="password"
-                    htmlName="password"
-                    label=""
-                    isLabelHidden
-                    isRequired
-                    type={revealed ? 'text' : 'password'}
-                    autoComplete="current-password"
-                    enterKeyHint="done"
-                    placeholder="Nhập mật khẩu"
-                    width="100%"
-                    startIcon={<Lock size={18} strokeWidth={1.5} aria-hidden="true" />}
-                    value={password}
-                    status={fieldErrors.password ? { type: 'error' } : undefined}
-                    onChange={(nextValue) => {
-                      setPassword(nextValue);
-                      if (fieldErrors.password && nextValue.trim().length > 0) {
-                        setFieldErrors((prev) => ({ ...prev, password: undefined }));
-                      }
-                    }}
-                  />
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    isIconOnly
-                    aria-pressed={revealed}
-                    label={revealed ? 'Ẩn mật khẩu' : 'Hiện mật khẩu'}
-                    icon={
-                      revealed ? (
-                        <EyeOff size={18} strokeWidth={1.5} aria-hidden="true" />
-                      ) : (
-                        <Eye size={18} strokeWidth={1.5} aria-hidden="true" />
-                      )
+                  onChange={(nextValue) => {
+                    setPassword(nextValue);
+                    if (fieldErrors.password && nextValue.trim().length > 0) {
+                      setFieldErrors((prev) => ({ ...prev, password: undefined }));
                     }
-                    onClick={() => setRevealed((v) => !v)}
-                  />
-                </InputGroup>
+                  }}
+                />
 
                 <div {...stylex.props(loginStyles.optionsRow)}>
                   <CheckboxInput

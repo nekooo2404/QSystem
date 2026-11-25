@@ -1,17 +1,17 @@
 'use client';
 
 import * as React from 'react';
-import { Eye, EyeOff, Plus, ShieldCheck } from 'lucide-react';
+import { Plus, ShieldCheck } from 'lucide-react';
 import { Banner } from '@astryxdesign/core/Banner';
 import { Button } from '@astryxdesign/core/Button';
 import { Dialog, DialogHeader } from '@astryxdesign/core/Dialog';
-import { InputGroup } from '@astryxdesign/core/InputGroup';
 import { Layout, LayoutContent, LayoutFooter } from '@astryxdesign/core/Layout';
 import { Selector, type SelectorProps } from '@astryxdesign/core/Selector';
 import { Text } from '@astryxdesign/core/Text';
 import { TextInput } from '@astryxdesign/core/TextInput';
 import * as stylex from '@stylexjs/stylex';
 import type { MeResponse, Role } from '@qsystem/contracts';
+import { PasswordInput } from '../ui';
 import { ApiError, apiFetch } from '../../lib/api/client';
 import { qhrmStyles } from './qhrm.styles';
 
@@ -121,7 +121,6 @@ function CreateUserDialog({
   const [role, setRole] = React.useState<Role>('EMPLOYEE');
   const [reportsToId, setReportsToId] = React.useState<string>(defaultManager);
   const [password, setPassword] = React.useState('');
-  const [showPassword, setShowPassword] = React.useState(false);
   const [errors, setErrors] = React.useState<{
     name?: string;
     email?: string;
@@ -366,49 +365,23 @@ function CreateUserDialog({
               </div>
 
               <div {...stylex.props(qhrmStyles.modalFullSpan)}>
-                <InputGroup
+                <PasswordInput
+                  ref={passwordInputRef}
+                  id="hr-user-password"
+                  htmlName="newPassword"
                   label="Mật khẩu tạm"
                   isRequired
                   description="Người dùng sẽ được yêu cầu đổi mật khẩu ở lần đăng nhập đầu tiên."
                   isDisabled={saving}
+                  autoComplete="new-password"
+                  value={password}
+                  onChange={(val) => {
+                    setPassword(val);
+                    if (errors.password) setErrors((prev) => ({ ...prev, password: undefined }));
+                  }}
+                  placeholder="••••••••••••"
                   status={errors.password ? { type: 'error', message: errors.password } : undefined}
-                >
-                  <TextInput
-                    ref={passwordInputRef}
-                    id="hr-user-password"
-                    htmlName="newPassword"
-                    label=""
-                    isLabelHidden
-                    isRequired
-                    autoComplete="new-password"
-                    type={showPassword ? 'text' : 'password'}
-                    width="100%"
-                    value={password}
-                    onChange={(val) => {
-                      setPassword(val);
-                      if (errors.password) setErrors((prev) => ({ ...prev, password: undefined }));
-                    }}
-                    placeholder="••••••••••••"
-                    status={errors.password ? { type: 'error' } : undefined}
-                    isDisabled={saving}
-                  />
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    isIconOnly
-                    aria-pressed={showPassword}
-                    label={showPassword ? 'Ẩn mật khẩu' : 'Hiện mật khẩu'}
-                    icon={
-                      showPassword ? (
-                        <EyeOff size={16} strokeWidth={1.5} aria-hidden="true" />
-                      ) : (
-                        <Eye size={16} strokeWidth={1.5} aria-hidden="true" />
-                      )
-                    }
-                    onClick={() => setShowPassword((prev) => !prev)}
-                    isDisabled={saving}
-                  />
-                </InputGroup>
+                />
               </div>
 
               <div {...stylex.props(qhrmStyles.modalFullSpan, qhrmStyles.infoCallout)}>
