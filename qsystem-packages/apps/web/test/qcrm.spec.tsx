@@ -574,4 +574,32 @@ describe('QCRM Astryx UI migration verification', () => {
     expect(within(table).getByText('CH-2003')).toBeInTheDocument();
     expect(within(table).queryByText('CH-2001')).toBeNull();
   });
+
+  it('collects all validation errors and focuses the first invalid field in OpportunityDetailContent', async () => {
+    const user = userEvent.setup();
+    renderCrm('co-hoi');
+
+    const table = await screen.findByRole('table', { name: 'Danh sách cơ hội bán hàng' });
+    await user.click(within(table).getByRole('button', { name: /Triển khai hệ thống quản trị QTS/ }));
+    const drawer = await screen.findByRole('region', { name: 'Triển khai hệ thống quản trị QTS' });
+
+    const amountInput = within(drawer).getByLabelText('Giá trị dự kiến (VNĐ)');
+    const closeInput = within(drawer).getByLabelText('Ngày dự kiến chốt');
+    const saveBtn = within(drawer).getByRole('button', { name: 'Lưu thay đổi' });
+
+    await user.clear(amountInput);
+    await user.clear(closeInput);
+    await user.click(saveBtn);
+
+    expect(within(drawer).getByText('Giá trị dự kiến phải lớn hơn 0 VNĐ.')).toBeInTheDocument();
+    expect(within(drawer).getByText('Ngày dự kiến chốt chưa hợp lệ.')).toBeInTheDocument();
+    expect(amountInput).toHaveFocus();
+
+    await user.type(amountInput, '500000000');
+    await user.click(saveBtn);
+
+    expect(within(drawer).queryByText('Giá trị dự kiến phải lớn hơn 0 VNĐ.')).toBeNull();
+    expect(within(drawer).getByText('Ngày dự kiến chốt chưa hợp lệ.')).toBeInTheDocument();
+    expect(closeInput).toHaveFocus();
+  });
 });

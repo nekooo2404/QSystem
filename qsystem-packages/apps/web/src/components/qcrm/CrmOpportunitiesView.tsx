@@ -238,7 +238,6 @@ function CreateOpportunityDialog({
       {...stylex.props(qcrmStyles.formColumn)}
     >
       <Layout
-        height="auto"
         header={
           <DialogHeader
             title="Thêm cơ hội bán hàng"
@@ -429,6 +428,8 @@ function OpportunityDetailContent({
     amount?: string;
     expectedCloseIso?: string;
   }>({});
+  const amountInputRef = React.useRef<HTMLInputElement>(null);
+  const closeInputRef = React.useRef<HTMLInputElement>(null);
 
   React.useEffect(() => {
     setStage(opportunity.stage);
@@ -458,19 +459,23 @@ function OpportunityDetailContent({
     event.preventDefault();
     const parsedAmount = Number(amountInput.replace(/[^\d]/g, ''));
     const parsedProb = Math.max(0, Math.min(100, Number(probabilityInput) || 0));
+    const nextErrors: { amount?: string; expectedCloseIso?: string } = {};
     if (!Number.isFinite(parsedAmount) || parsedAmount <= 0) {
-      const msg = 'Giá trị dự kiến phải lớn hơn 0 VNĐ.';
-      setErrors({ amount: msg });
-      toast.error(msg);
-      return;
+      nextErrors.amount = 'Giá trị dự kiến phải lớn hơn 0 VNĐ.';
     }
     if (!/^\d{4}-\d{2}-\d{2}$/.test(expectedCloseIso)) {
-      const msg = 'Ngày dự kiến chốt chưa hợp lệ.';
-      setErrors({ expectedCloseIso: msg });
-      toast.error(msg);
+      nextErrors.expectedCloseIso = 'Ngày dự kiến chốt chưa hợp lệ.';
+    }
+    setErrors(nextErrors);
+    if (Object.keys(nextErrors).length > 0) {
+      toast.error(nextErrors.amount ?? nextErrors.expectedCloseIso!);
+      if (nextErrors.amount) {
+        amountInputRef.current?.focus();
+      } else if (nextErrors.expectedCloseIso) {
+        closeInputRef.current?.focus();
+      }
       return;
     }
-    setErrors({});
     const todayIso = getLocalDateIso();
     const isClosed = stage === 'Chốt thành công' || stage === 'Thất bại';
     onSave({
@@ -524,6 +529,7 @@ function OpportunityDetailContent({
 
       <div {...stylex.props(qcrmStyles.drawerGrid2)}>
         <TextInput
+          ref={amountInputRef}
           id="opp-detail-amount"
           label="Giá trị dự kiến (VNĐ)"
           inputMode="numeric"
@@ -548,6 +554,7 @@ function OpportunityDetailContent({
 
       <div {...stylex.props(qcrmStyles.drawerGrid2)}>
         <DateInput
+          ref={closeInputRef}
           id="opp-detail-close"
           label="Ngày dự kiến chốt"
           width="100%"

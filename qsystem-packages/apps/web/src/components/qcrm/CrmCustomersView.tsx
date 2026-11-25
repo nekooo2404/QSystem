@@ -444,7 +444,6 @@ function CreateCustomerDialog({
       {...stylex.props(qcrmStyles.formColumn)}
     >
       <Layout
-        height="auto"
         header={
           <DialogHeader
             title="Thêm khách hàng mới"

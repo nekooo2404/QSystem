@@ -221,7 +221,6 @@ function CreateContactDialog({
       {...stylex.props(qcrmStyles.formColumn)}
     >
       <Layout
-        height="auto"
         header={
           <DialogHeader
             title="Thêm đầu mối liên hệ"

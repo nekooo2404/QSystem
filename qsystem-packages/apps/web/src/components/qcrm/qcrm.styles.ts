@@ -352,6 +352,9 @@ export const qcrmStyles = stylex.create({
     display: 'flex',
     flexDirection: 'column',
     flexGrow: 1,
+    flexShrink: 1,
+    height: '100%',
+    maxHeight: '100%',
     minHeight: 0,
   },
   modalGrid: {
