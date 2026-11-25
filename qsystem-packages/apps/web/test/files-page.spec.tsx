@@ -46,8 +46,10 @@ it('keeps a completed upload when an older list response arrives and deduplicate
   const user = userEvent.setup();
   const open = vi.spyOn(window, 'open').mockImplementation(() => null);
   renderFilesPage();
+  const fileInput = screen.getByLabelText('Chọn tệp để tải lên') as HTMLInputElement;
+  expect(fileInput.tabIndex).toBe(-1);
   await user.upload(
-    screen.getByLabelText('Chọn tệp để tải lên'),
+    fileInput,
     new File(['data'], 'Báo cáo mới.pdf', { type: 'application/pdf' }),
   );
   expect(await screen.findByText('Báo cáo mới.pdf')).toBeInTheDocument();

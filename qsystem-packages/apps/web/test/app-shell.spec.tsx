@@ -226,17 +226,21 @@ describe('AppWorkspaceShell', () => {
     const trigger = screen.getByRole('button', { name: 'Tài khoản' });
     trigger.focus();
     await user.keyboard('{ArrowDown}');
-    const menu = screen.getByRole('menu', { name: 'Tài khoản' });
-    expect(trigger).toHaveAttribute('aria-expanded', 'true');
-    expect(menu.closest('[data-popover-open="true"]')).not.toBeNull();
+    const menu = await screen.findByRole('menu', { name: 'Tài khoản' });
+    await waitFor(() => {
+      expect(trigger).toHaveAttribute('aria-expanded', 'true');
+      expect(menu.closest('[data-popover-open="true"]')).not.toBeNull();
+    });
     await waitFor(() => expect(screen.getByRole('menuitem', { name: 'Trang tài khoản' })).toHaveFocus());
     await user.keyboard('{End}');
     expect(screen.getByRole('menuitem', { name: 'Đăng xuất' })).toHaveFocus();
     await user.keyboard('{ArrowDown}');
     expect(screen.getByRole('menuitem', { name: 'Trang tài khoản' })).toHaveFocus();
     await user.keyboard('{Escape}');
-    await waitFor(() => expect(trigger).toHaveAttribute('aria-expanded', 'false'));
-    expect(menu.closest('[data-popover-open="true"]')).toBeNull();
+    await waitFor(() => {
+      expect(trigger).toHaveAttribute('aria-expanded', 'false');
+      expect(menu.closest('[data-popover-open="true"]')).toBeNull();
+    });
     await waitFor(() => expect(trigger).toHaveFocus());
   });
 

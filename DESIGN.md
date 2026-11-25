@@ -82,7 +82,7 @@ Ba họ chữ tiếng Việt được tải qua `next/font/google` trong `apps/w
 Các mẫu giao diện dùng chung giữa `QTask`, `QHRM`, `QCRM`, `QSocial` và các trang hệ thống được chuẩn hóa trên Astryx:
 - `DetailDrawer` (`DetailDrawer.tsx`): **kiến trúc hai chế độ (dual-mode)** — tại độ rộng `>= 1280px` (`desktopBreakpointPx = 1280`) hiển thị dạng panel chia cột inline rộng `390px` (`Card`, `role="region"`) để người vận hành tiếp tục quét và chọn dòng trong bảng; dưới `1280px` tự động chuyển thành Astryx `<Drawer>` dạng overlay (`role="dialog"`, `width={390}`, `hasScrim`), đóng bằng `Escape` hoặc chạm nền mờ.
 - `PageHeader`, `KpiGrid` / `KpiCard`, `PageState` (`LoadingSkeleton`, `EmptyState`, `ErrorState`), `ConfirmDialog`, và hệ thông báo `ToastRegion` / `toast` (`ToastHost.tsx`).
-- **Tỉ lệ Shell Hợp nhất (`AppWorkspaceShell`):** Thanh bên điều hướng, thanh trên tích hợp tìm nhanh `CommandPalette` (`Ctrl+K`), `Sáng/Tối`, `Thông báo`, `Tài khoản`; trang `/login` giữ bố cục 2 cột gọn nhẹ với logo `public/qts-logo.png`.
+- **Tỉ lệ Shell Hợp nhất (`AppWorkspaceShell`):** Thanh bên điều hướng, thanh trên tích hợp `AppLauncher`, tìm nhanh `CommandPalette` (`Ctrl+K`), `+ Giao việc mới`, `Thông báo`, `Tài khoản` (chuyển đổi chế độ `Sáng`/`Tối`/`Theo hệ thống` và preset Astryx `QSystem`/`Stone`/`Neutral` đặt tập trung trong `/account`); trang `/login` giữ bố cục 2 cột gọn nhẹ với logo `public/qts-logo.png`.
 
 ---
 

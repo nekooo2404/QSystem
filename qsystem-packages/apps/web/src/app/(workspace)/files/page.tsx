@@ -787,6 +787,7 @@ export default function FilesPage() {
             <input
               ref={inputRef}
               type="file"
+              tabIndex={-1}
               aria-label="Chọn tệp để tải lên"
               disabled={uploading}
               {...stylex.props(filesStyles.hiddenInput)}
