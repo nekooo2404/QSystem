@@ -1,7 +1,6 @@
 'use client';
 
 import * as React from 'react';
-import { createPortal } from 'react-dom';
 import { useRouter } from 'next/navigation';
 import {
   Briefcase,
@@ -10,15 +9,24 @@ import {
   Folder,
   MessageSquare,
   Plus,
-  Search,
   SquareCheck,
   Users,
 } from 'lucide-react';
-import { toast, useCommandPaletteHotkey, useFloatingLayer } from '@qsystem/ui';
+import { Banner } from '@astryxdesign/core/Banner';
+import { Button } from '@astryxdesign/core/Button';
+import {
+  CommandPalette,
+  CommandPaletteInput,
+} from '@astryxdesign/core/CommandPalette';
+import { useHotkeys } from '@astryxdesign/core/hooks';
+import { Kbd } from '@astryxdesign/core/Kbd';
+import { VStack } from '@astryxdesign/core/VStack';
+import type { SearchSource, SearchableItem } from '@astryxdesign/core/Typeahead';
+import * as stylex from '@stylexjs/stylex';
 import { SearchResultSchema, type Role } from '@qsystem/contracts';
 import { apiFetch } from '../../lib/api/client';
-import { canAccessModule } from '../shell/AppLauncher';
-import './palette.css';
+import { canAccessModule, foldVietnamese } from '../shell/AppLauncher';
+import { shellStyles } from '../shell/shell.styles';
 
 const DEBOUNCE_MS = 250;
 
@@ -27,22 +35,17 @@ interface Hit {
   title: string;
 }
 
-interface PaletteItem {
-  id: string;
-  label: string;
+interface PaletteAuxData {
+  group: string;
+  href: string;
   hint?: string;
   keywords?: string;
   icon: React.ReactNode;
   boldLabel?: boolean;
   hasChevron?: boolean;
-  onSelect: () => void;
 }
 
-interface PaletteGroup {
-  id: string;
-  label: string;
-  items: PaletteItem[];
-}
+type PaletteSearchItem = SearchableItem<PaletteAuxData>;
 
 function toHits(hits: Array<Record<string, unknown>>): Hit[] {
   return hits.flatMap((hit) =>
@@ -50,23 +53,15 @@ function toHits(hits: Array<Record<string, unknown>>): Hit[] {
   );
 }
 
-function fold(text: string): string {
-  return text
-    .normalize('NFD')
-    .replace(/[\u0300-\u036f]/g, '')
-    .replace(/đ/g, 'd')
-    .replace(/Đ/g, 'D')
-    .toLowerCase();
-}
-
 function matchesText(hay: string, query: string): boolean {
   const needle = query.trim();
   if (!needle) return true;
-  return hay.toLowerCase().includes(needle.toLowerCase()) || fold(hay).includes(fold(needle));
+  return hay.toLowerCase().includes(needle.toLowerCase()) || foldVietnamese(hay).includes(foldVietnamese(needle));
 }
 
-function matches(item: PaletteItem, query: string): boolean {
-  return matchesText(`${item.label} ${item.hint ?? ''} ${item.keywords ?? ''}`, query);
+function matchesItem(item: PaletteSearchItem, query: string): boolean {
+  const aux = item.auxiliaryData;
+  return matchesText(`${item.label} ${aux?.hint ?? ''} ${aux?.keywords ?? ''}`, query);
 }
 
 interface LocalStoreConfig {
@@ -102,14 +97,13 @@ function extractRecordItems(raw: unknown): Array<Record<string, unknown>> {
 
 function searchWorkspaceRecords(
   query: string,
-  go: (href: string) => void,
   role?: Role,
   allowedModuleIds?: readonly string[],
-): PaletteItem[] {
+): PaletteSearchItem[] {
   const needle = query.trim();
   const demoMode = process.env.NODE_ENV !== 'production' || process.env.NEXT_PUBLIC_DEMO_MODE === 'true';
   if (!needle || typeof window === 'undefined' || process.env.NODE_ENV === 'test' || !demoMode) return [];
-  const matchesList: PaletteItem[] = [];
+  const matchesList: PaletteSearchItem[] = [];
   const seen = new Set<string>();
 
   for (const cfg of LOCAL_STORE_CONFIGS) {
@@ -154,15 +148,145 @@ function searchWorkspaceRecords(
       matchesList.push({
         id: itemId,
         label,
-        hint: cfg.hint,
-        icon: <span className="qp-row__icon">{iconNode}</span>,
-        onSelect: () => go(cfg.href(baseTitle)),
+        auxiliaryData: {
+          group: 'Dữ liệu workspace',
+          hint: cfg.hint,
+          href: cfg.href(baseTitle),
+          icon: iconNode,
+        },
       });
 
       if (matchesList.length >= 8) return matchesList;
     }
   }
   return matchesList;
+}
+
+function buildStaticItems(role?: Role, allowedModuleIds?: readonly string[]): PaletteSearchItem[] {
+  const goItems: PaletteSearchItem[] = [
+    {
+      id: 'recent-org',
+      label: 'Danh bạ nhân sự',
+      auxiliaryData: {
+        group: 'Đi tới',
+        hint: 'QHRM',
+        href: '/org',
+        icon: <Users size={16} strokeWidth={1.5} aria-hidden="true" />,
+      },
+    },
+    {
+      id: 'recent-tasks',
+      label: 'Tất cả công việc',
+      auxiliaryData: {
+        group: 'Đi tới',
+        hint: 'QTask',
+        href: '/',
+        icon: <SquareCheck size={16} strokeWidth={1.5} aria-hidden="true" />,
+      },
+    },
+    {
+      id: 'recent-project',
+      label: 'Dự án QSystem Core',
+      auxiliaryData: {
+        group: 'Đi tới',
+        hint: 'Dự án',
+        href: '/projects',
+        icon: <Folder size={16} strokeWidth={1.5} aria-hidden="true" />,
+      },
+    },
+  ];
+
+  const appEntries: Array<{ moduleId: string; item: PaletteSearchItem }> = [
+    {
+      moduleId: 'qtask',
+      item: {
+        id: 'app-qtask',
+        label: 'QTask',
+        auxiliaryData: {
+          group: 'Chuyển ứng dụng',
+          hint: 'Công việc & dự án',
+          href: '/',
+          boldLabel: true,
+          hasChevron: true,
+          icon: <SquareCheck size={16} strokeWidth={1.5} aria-hidden="true" />,
+        },
+      },
+    },
+    {
+      moduleId: 'qhrm',
+      item: {
+        id: 'app-qhrm',
+        label: 'QHRM',
+        auxiliaryData: {
+          group: 'Chuyển ứng dụng',
+          hint: 'Nhân sự & tổ chức',
+          href: '/org',
+          boldLabel: true,
+          hasChevron: true,
+          icon: <Users size={16} strokeWidth={1.5} aria-hidden="true" />,
+        },
+      },
+    },
+    {
+      moduleId: 'qcrm',
+      item: {
+        id: 'app-qcrm',
+        label: 'QCRM',
+        auxiliaryData: {
+          group: 'Chuyển ứng dụng',
+          hint: 'Khách hàng & bán hàng',
+          href: '/crm',
+          boldLabel: true,
+          hasChevron: true,
+          icon: <Briefcase size={16} strokeWidth={1.5} aria-hidden="true" />,
+        },
+      },
+    },
+    {
+      moduleId: 'qsocial',
+      item: {
+        id: 'app-qsocial',
+        label: 'QSocial',
+        auxiliaryData: {
+          group: 'Chuyển ứng dụng',
+          hint: 'Giao tiếp nội bộ',
+          href: '/social',
+          boldLabel: true,
+          hasChevron: true,
+          icon: <MessageSquare size={16} strokeWidth={1.5} aria-hidden="true" />,
+        },
+      },
+    },
+  ];
+
+  const appItems = appEntries
+    .filter((entry) => canAccessModule(entry.moduleId, role, allowedModuleIds))
+    .map((entry) => entry.item);
+
+  const actionItems: PaletteSearchItem[] = [
+    {
+      id: 'action-add-task',
+      label: 'Tạo công việc mới',
+      auxiliaryData: {
+        group: 'Thao tác nhanh',
+        href: '/?giao-viec=1',
+        keywords: 'giao việc mới tạo công việc',
+        icon: <Plus size={16} strokeWidth={1.5} aria-hidden="true" />,
+      },
+    },
+    {
+      id: 'action-add-person',
+      label: 'Thêm nhân sự',
+      auxiliaryData: {
+        group: 'Thao tác nhanh',
+        href: '/org?them-nhan-su=1',
+        keywords: 'thêm nhân sự mới nhân viên',
+        icon: <Users size={16} strokeWidth={1.5} aria-hidden="true" />,
+      },
+    },
+  ];
+
+  return [...goItems, ...appItems, ...actionItems];
 }
 
 export interface GlobalCommandHostProps {
@@ -175,341 +299,227 @@ export interface GlobalCommandHostProps {
 
 export function GlobalCommandHost({ open, onOpenChange, role, allowedModuleIds }: GlobalCommandHostProps) {
   const router = useRouter();
-  const panelRef = React.useRef<HTMLDivElement>(null);
-  const inputRef = React.useRef<HTMLInputElement>(null);
-  const [query, setQuery] = React.useState('');
-  const [hits, setHits] = React.useState<Hit[]>([]);
   const [loading, setLoading] = React.useState(false);
   const [error, setError] = React.useState<string>();
   const [attempt, setAttempt] = React.useState(0);
-  const [activeIndex, setActiveIndex] = React.useState(0);
 
-  useCommandPaletteHotkey({ open, onOpenChange });
+  const itemsHrefRef = React.useRef<Map<string, string>>(new Map());
+  const pendingCancelRef = React.useRef<(() => void) | null>(null);
+  const immediateRetryRef = React.useRef(false);
 
-  const close = React.useCallback(
+  const togglePalette = React.useCallback(() => {
+    onOpenChange(!open);
+  }, [onOpenChange, open]);
+
+  useHotkeys([
+    { keys: 'mod+k', onPress: togglePalette },
+    { keys: 'ctrl+k', onPress: togglePalette },
+  ]);
+
+  const handleOpenChange = React.useCallback(
     (next: boolean) => {
-      onOpenChange(next);
       if (!next) {
-        setQuery('');
-        setHits([]);
+        pendingCancelRef.current?.();
+        pendingCancelRef.current = null;
         setLoading(false);
         setError(undefined);
-        setActiveIndex(0);
       }
+      onOpenChange(next);
     },
     [onOpenChange],
   );
 
-  const closePalette = React.useCallback(() => close(false), [close]);
-  useFloatingLayer(open, closePalette, true, { root: panelRef, initialFocus: inputRef });
-
-  React.useEffect(() => {
-    setActiveIndex(0);
-  }, [query, open]);
-
-  React.useEffect(() => {
-    const needle = query.trim();
-    setError(undefined);
-    setHits([]);
-    if (!open || !needle) {
-      setHits([]);
-      setLoading(false);
-      return;
-    }
-    let active = true;
-    setLoading(true);
-    // One request per typing burst, not per keystroke.
-    const timer = setTimeout(() => {
-      apiFetch(`/api/search?q=${encodeURIComponent(needle)}`, { schema: SearchResultSchema }).then(
-        (result) => {
-          if (!active) return;
-          setHits(toHits(result.hits));
-          setLoading(false);
-        },
-        () => {
-          if (!active) return;
-          setHits([]);
-          setError('Chưa tìm được tài liệu từ máy chủ — vẫn hiển thị lối tắt nhanh.');
-          setLoading(false);
-        },
-      );
-    }, DEBOUNCE_MS);
-    return () => {
-      active = false;
-      clearTimeout(timer);
-    };
-  }, [query, open, attempt]);
-
-  const go = React.useCallback(
-    (href: string) => {
-      close(false);
-      router.push(href);
-    },
-    [close, router],
+  const baseItems = React.useMemo(
+    () => buildStaticItems(role, allowedModuleIds),
+    [role, allowedModuleIds],
   );
 
-  const groups = React.useMemo<PaletteGroup[]>(() => {
-    const base: PaletteGroup[] = [
-      {
-        id: 'recent',
-        label: 'Đi tới',
-        items: [
-          {
-            id: 'recent-org',
-            label: 'Danh bạ nhân sự',
-            hint: 'QHRM',
-            icon: <span className="qp-row__icon"><Users size={16} strokeWidth={1.5} aria-hidden="true" /></span>,
-            onSelect: () => go('/org'),
-          },
-          {
-            id: 'recent-tasks',
-            label: 'Tất cả công việc',
-            hint: 'QTask',
-            icon: <span className="qp-row__icon"><SquareCheck size={16} strokeWidth={1.5} aria-hidden="true" /></span>,
-            onSelect: () => go('/'),
-          },
-          {
-            id: 'recent-project',
-            label: 'Dự án QSystem Core',
-            hint: 'Dự án',
-            icon: <span className="qp-row__icon"><Folder size={16} strokeWidth={1.5} aria-hidden="true" /></span>,
-            onSelect: () => go('/projects'),
-          },
-        ],
-      },
-      {
-        id: 'apps',
-        label: 'Chuyển ứng dụng',
-        items: [
-          {
-            moduleId: 'qtask',
-            id: 'app-qtask',
-            label: 'QTask',
-            hint: 'Công việc & dự án',
-            boldLabel: true,
-            hasChevron: true,
-            icon: <span className="qp-row__icon"><SquareCheck size={16} strokeWidth={1.5} aria-hidden="true" /></span>,
-            onSelect: () => go('/'),
-          },
-          {
-            moduleId: 'qhrm',
-            id: 'app-qhrm',
-            label: 'QHRM',
-            hint: 'Nhân sự & tổ chức',
-            boldLabel: true,
-            hasChevron: true,
-            icon: <span className="qp-row__icon"><Users size={16} strokeWidth={1.5} aria-hidden="true" /></span>,
-            onSelect: () => go('/org'),
-          },
-          {
-            moduleId: 'qcrm',
-            id: 'app-qcrm',
-            label: 'QCRM',
-            hint: 'Khách hàng & bán hàng',
-            boldLabel: true,
-            hasChevron: true,
-            icon: <span className="qp-row__icon"><Briefcase size={16} strokeWidth={1.5} aria-hidden="true" /></span>,
-            onSelect: () => go('/crm'),
-          },
-          {
-            moduleId: 'qsocial',
-            id: 'app-qsocial',
-            label: 'QSocial',
-            hint: 'Giao tiếp nội bộ',
-            boldLabel: true,
-            hasChevron: true,
-            icon: <span className="qp-row__icon"><MessageSquare size={16} strokeWidth={1.5} aria-hidden="true" /></span>,
-            onSelect: () => go('/social'),
-          },
-        ]
-          .filter((entry) => canAccessModule(entry.moduleId, role, allowedModuleIds))
-          .map(({ moduleId: _moduleId, ...item }) => item),
-      },
-      {
-        id: 'actions',
-        label: 'Thao tác nhanh',
-        items: [
-          {
-            id: 'action-add-task',
-            label: 'Tạo công việc mới',
-            keywords: 'giao việc mới tạo công việc',
-            icon: <span className="qp-row__icon"><Plus size={16} strokeWidth={1.5} aria-hidden="true" /></span>,
-            onSelect: () => go('/?giao-viec=1'),
-          },
-          {
-            id: 'action-add-person',
-            label: 'Thêm nhân sự',
-            keywords: 'thêm nhân sự mới nhân viên',
-            icon: <span className="qp-row__icon"><Users size={16} strokeWidth={1.5} aria-hidden="true" /></span>,
-            onSelect: () => go('/org?them-nhan-su=1'),
-          },
-        ],
-      },
-    ];
+  const registerHrefs = React.useCallback((items: readonly PaletteSearchItem[]) => {
+    const nextMap = new Map<string, string>();
+    for (const item of items) {
+      if (item.auxiliaryData?.href) {
+        nextMap.set(item.id, item.auxiliaryData.href);
+      }
+    }
+    itemsHrefRef.current = nextMap;
+  }, []);
 
-    if (hits.length > 0) {
-      base.unshift({
-        id: 'documents',
-        label: 'Tài liệu',
-        items: hits.map((hit) => ({
-          id: `hit-${hit.id}`,
-          label: hit.title,
-          hint: 'Tài liệu',
-          icon: <span className="qp-row__icon"><FileText size={16} strokeWidth={1.5} aria-hidden="true" /></span>,
-          onSelect: () => go(`/files?q=${encodeURIComponent(hit.title)}`),
-        })),
+  const searchSource = React.useMemo<SearchSource<PaletteSearchItem>>(() => {
+    const retryRun = attempt;
+    void retryRun;
+
+    const cancel = () => {
+      pendingCancelRef.current?.();
+      pendingCancelRef.current = null;
+    };
+
+    const bootstrap = () => {
+      setError(undefined);
+      setLoading(false);
+      registerHrefs(baseItems);
+      return baseItems;
+    };
+
+    const search = (query: string) => {
+      cancel();
+      const needle = query.trim();
+      if (!needle) {
+        return bootstrap();
+      }
+
+      const localHits = searchWorkspaceRecords(needle, role, allowedModuleIds);
+      const filteredBase = baseItems.filter((item) => matchesItem(item, needle));
+      const immediate = immediateRetryRef.current;
+      immediateRetryRef.current = false;
+
+      setError(undefined);
+      setLoading(true);
+
+      return new Promise<PaletteSearchItem[]>((resolve) => {
+        let settled = false;
+        let timer: ReturnType<typeof setTimeout> | null = null;
+
+        const finish = (results: PaletteSearchItem[]) => {
+          if (settled) return;
+          settled = true;
+          pendingCancelRef.current = null;
+          resolve(results);
+        };
+
+        pendingCancelRef.current = () => {
+          if (timer !== null) {
+            clearTimeout(timer);
+            timer = null;
+          }
+          finish([]);
+        };
+
+        const runFetch = () => {
+          if (settled) return;
+          apiFetch(`/api/search?q=${encodeURIComponent(needle)}`, { schema: SearchResultSchema }).then(
+            (result) => {
+              if (settled) return;
+              const hitItems: PaletteSearchItem[] = toHits(result.hits).map((hit) => ({
+                id: `hit-${hit.id}`,
+                label: hit.title,
+                auxiliaryData: {
+                  group: 'Tài liệu',
+                  hint: 'Tài liệu',
+                  href: `/files?q=${encodeURIComponent(hit.title)}`,
+                  icon: <FileText size={16} strokeWidth={1.5} aria-hidden="true" />,
+                },
+              }));
+              const combined = [...localHits, ...hitItems, ...filteredBase];
+              registerHrefs(combined);
+              setError(undefined);
+              setLoading(false);
+              finish(combined);
+            },
+            () => {
+              if (settled) return;
+              const fallback = [...localHits, ...filteredBase];
+              registerHrefs(fallback);
+              setError('Chưa tìm được tài liệu từ máy chủ — vẫn hiển thị lối tắt nhanh.');
+              setLoading(false);
+              finish(fallback);
+            },
+          );
+        };
+
+        if (immediate) {
+          runFetch();
+        } else {
+          timer = setTimeout(runFetch, DEBOUNCE_MS);
+        }
       });
-    }
+    };
 
-    const localHits = searchWorkspaceRecords(query, go, role, allowedModuleIds);
-    if (localHits.length > 0) {
-      base.unshift({
-        id: 'workspace-local',
-        label: 'Dữ liệu workspace',
-        items: localHits,
-      });
-    }
+    return { bootstrap, search, cancel };
+  }, [allowedModuleIds, attempt, baseItems, registerHrefs, role]);
 
-    return base
-      .map((group) => ({
-        ...group,
-        items:
-          group.id === 'documents' || group.id === 'workspace-local'
-            ? group.items
-            : group.items.filter((item) => matches(item, query)),
-      }))
-      .filter((group) => group.items.length > 0);
-  }, [allowedModuleIds, go, hits, query, role]);
+  const handleSelectValue = React.useCallback(
+    (selectedId: string) => {
+      const href = itemsHrefRef.current.get(selectedId);
+      if (href) {
+        router.push(href);
+      }
+    },
+    [router],
+  );
 
-  const flat = React.useMemo(() => groups.flatMap((group) => group.items), [groups]);
-  const currentIndex = Math.min(activeIndex, Math.max(0, flat.length - 1));
-
-  if (!open || typeof document === 'undefined') return null;
-
-  const select = (item: PaletteItem | undefined) => {
-    if (!item) return;
-    item.onSelect();
-  };
-
-  const handleInputKeyDown = (event: React.KeyboardEvent<HTMLInputElement>) => {
-    if (event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) return;
-    if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
-      event.preventDefault();
-      if (flat.length === 0) return;
-      const delta = event.key === 'ArrowDown' ? 1 : -1;
-      setActiveIndex((index) => (index + delta + flat.length) % flat.length);
-      return;
-    }
-    if (event.key === 'Enter') {
-      event.preventDefault();
-      select(flat[currentIndex]);
-    }
-  };
-
-  const headingId = 'qp-cmdk-title';
-  let optionIndex = -1;
-
-  return createPortal(
-    <div
-      className="qp-overlay"
-      onMouseDown={(event) => {
-        if (event.target === event.currentTarget) close(false);
-      }}
-    >
-      <div
-        ref={panelRef}
-        tabIndex={-1}
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby={headingId}
-        className="qp-modal"
-      >
-        <h2 id={headingId} className="qp-visually-hidden">
-          Tìm nhanh
-        </h2>
-
-        <div className="qp-search">
-          <Search className="qp-search__icon" size={18} strokeWidth={1.5} aria-hidden="true" />
-          <input
-            ref={inputRef}
-            role="combobox"
-            aria-expanded="true"
-            aria-controls="qp-cmdk-list"
-            aria-autocomplete="list"
-            aria-label="Tìm công việc, nhân sự, tài liệu"
-            aria-activedescendant={flat[currentIndex] ? `qp-cmdk-option-${flat[currentIndex].id}` : undefined}
-            className="qp-input"
-            placeholder="Tìm công việc, nhân sự, tài liệu"
-            value={query}
-            onChange={(event) => setQuery(event.target.value)}
-            onKeyDown={handleInputKeyDown}
-          />
-          <kbd className="qp-esc" aria-hidden="true">Esc</kbd>
-        </div>
-
-        {error ? (
-          <div className="qp-recovery">
-            <p role="alert">{error}</p>
-            <button
-              type="button"
-              className="qs-btn qs-btn--secondary qs-btn--sm"
-              disabled={loading}
-              onClick={() => { if (!loading) setAttempt((value) => value + 1); }}
-            >
-              Thử lại
-            </button>
-          </div>
-        ) : null}
-
-        <div id="qp-cmdk-list" role="listbox" aria-label="Kết quả tìm nhanh" className="qp-results">
-          {loading ? <p className="qp-status">Đang tìm kiếm</p> : null}
-          {!loading && !error && flat.length === 0 ? (
-            <p className="qp-status">Không tìm thấy kết quả</p>
+  const renderPaletteItem = React.useCallback(
+    (item: PaletteSearchItem) => {
+      const aux = item.auxiliaryData;
+      return (
+        <div {...stylex.props(shellStyles.paletteItemRow)}>
+          {aux?.icon ? (
+            <span aria-hidden="true" {...stylex.props(shellStyles.paletteItemIcon)}>
+              {aux.icon}
+            </span>
           ) : null}
-          {groups.map((group) => (
-            <div key={group.id} className="qp-group" role="group" aria-labelledby={`qp-group-${group.id}`}>
-              <p id={`qp-group-${group.id}`} className="qp-group__label">
-                {group.label}
-              </p>
-              {group.items.map((item) => {
-                optionIndex += 1;
-                const selected = optionIndex === currentIndex;
-                return (
-                  <div
-                    key={item.id}
-                    id={`qp-cmdk-option-${item.id}`}
-                    role="option"
-                    aria-selected={selected ? 'true' : 'false'}
-                    className={selected ? 'qp-row is-active' : 'qp-row'}
-                    onMouseMove={() => setActiveIndex(flat.indexOf(item))}
-                    onClick={() => select(item)}
-                  >
-                    <span className="qp-row__slot" aria-hidden="true">{item.icon}</span>
-                    <span className={item.boldLabel ? 'qp-row__label qp-row__label--bold' : 'qp-row__label'}>
-                      {item.label}
-                    </span>
-                    {item.hint || item.hasChevron ? (
-                      <span className="qp-row__hint">
-                        {item.hint}
-                        {item.hasChevron ? <ChevronRight size={16} strokeWidth={1.5} aria-hidden="true" /> : null}
-                      </span>
-                    ) : null}
-                  </div>
-                );
-              })}
-            </div>
-          ))}
+          <span
+            {...stylex.props(
+              shellStyles.paletteItemLabel,
+              aux?.boldLabel && shellStyles.paletteItemLabelBold,
+            )}
+          >
+            {item.label}
+          </span>
+          {aux?.hint || aux?.hasChevron ? (
+            <span {...stylex.props(shellStyles.paletteItemHint)}>
+              {aux.hint}
+              {aux.hasChevron ? <ChevronRight size={16} strokeWidth={1.5} aria-hidden="true" /> : null}
+            </span>
+          ) : null}
         </div>
+      );
+    },
+    [],
+  );
 
-        <div className="qp-footer" aria-hidden="true">
-          <div className="qp-footer__hints">
-            <span>↑ ↓ Di chuyển</span>
-            <span>Enter để mở</span>
-            <span>Esc để đóng</span>
-          </div>
-        </div>
-      </div>
-    </div>,
-    document.body,
+  return (
+    <CommandPalette<PaletteSearchItem>
+      isOpen={open}
+      onOpenChange={handleOpenChange}
+      searchSource={searchSource}
+      label="Tìm nhanh"
+      value=""
+      onValueChange={handleSelectValue}
+      emptySearchText="Không tìm thấy kết quả"
+      renderItem={renderPaletteItem}
+      input={
+        <VStack gap={0} width="100%">
+          <CommandPaletteInput
+            label="Tìm công việc, nhân sự, tài liệu"
+            placeholder="Tìm công việc, nhân sự, tài liệu"
+            endContent={<Kbd keys="esc" />}
+          />
+          {error ? (
+            <div {...stylex.props(shellStyles.paletteErrorWrap)}>
+              <Banner
+                role="alert"
+                status="error"
+                container="section"
+                title={error}
+                endContent={
+                  <Button
+                    label="Thử lại"
+                    variant="secondary"
+                    size="sm"
+                    isDisabled={loading}
+                    onClick={() => {
+                      if (loading) return;
+                      immediateRetryRef.current = true;
+                      setError(undefined);
+                      setAttempt((value) => value + 1);
+                    }}
+                  />
+                }
+              />
+            </div>
+          ) : null}
+        </VStack>
+      }
+    />
   );
 }

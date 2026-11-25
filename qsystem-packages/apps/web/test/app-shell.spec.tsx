@@ -1,10 +1,10 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { ToastRegion, dismissToast } from '@qsystem/ui';
 import type { MeResponse } from '@qsystem/contracts';
 import { AppWorkspaceShell, type AppWorkspaceShellProps } from '../src/components/shell/AppWorkspaceShell';
 import { LAUNCHER_FAVORITES_KEY } from '../src/components/shell/AppLauncher';
+import { ToastRegion, dismissToast } from '../src/components/ui';
 import { ThemeProvider } from '../src/lib/theme';
 
 const push = vi.fn();
@@ -23,8 +23,78 @@ vi.mock('next/navigation', () => ({
       pathname = nextPath;
       search = nextQuery;
     },
+    prefetch: () => {},
   }),
 }));
+
+const originalMatchMedia = window.matchMedia;
+
+function installResponsiveMatchMedia() {
+  const listeners = new Map<string, Set<(event: MediaQueryListEvent) => void>>();
+
+  const evaluate = (query: string) => {
+    const ltMatch = query.match(/width\s*<\s*(\d+)px/);
+    if (ltMatch) {
+      return window.innerWidth < Number(ltMatch[1]);
+    }
+    const maxMatch = query.match(/max-width:\s*(\d+)px/);
+    if (maxMatch) {
+      return window.innerWidth <= Number(maxMatch[1]);
+    }
+    return false;
+  };
+
+  Object.defineProperty(window, 'matchMedia', {
+    writable: true,
+    configurable: true,
+    value: (query: string): MediaQueryList => {
+      let queryListeners = listeners.get(query);
+      if (!queryListeners) {
+        queryListeners = new Set();
+        listeners.set(query, queryListeners);
+      }
+      return {
+        get matches() {
+          return evaluate(query);
+        },
+        media: query,
+        onchange: null,
+        addListener(cb: (event: MediaQueryListEvent) => void) {
+          queryListeners?.add(cb);
+        },
+        removeListener(cb: (event: MediaQueryListEvent) => void) {
+          queryListeners?.delete(cb);
+        },
+        addEventListener(_type: string, cb: EventListenerOrEventListenerObject) {
+          if (typeof cb === 'function') {
+            queryListeners?.add(cb as (event: MediaQueryListEvent) => void);
+          }
+        },
+        removeEventListener(_type: string, cb: EventListenerOrEventListenerObject) {
+          if (typeof cb === 'function') {
+            queryListeners?.delete(cb as (event: MediaQueryListEvent) => void);
+          }
+        },
+        dispatchEvent() {
+          return false;
+        },
+      };
+    },
+  });
+
+  return {
+    resizeTo(width: number) {
+      window.innerWidth = width;
+      fireEvent(window, new Event('resize'));
+      for (const [query, cbs] of listeners.entries()) {
+        const event = { matches: evaluate(query), media: query } as MediaQueryListEvent;
+        for (const cb of cbs) {
+          cb(event);
+        }
+      }
+    },
+  };
+}
 
 function json(status: number, body: unknown): Response {
   return new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
@@ -91,18 +161,20 @@ async function switchTo(moduleName: string, rerender: (ui: React.ReactElement) =
 }
 
 describe('AppWorkspaceShell', () => {
-  it('opens on QTask with its own navigation items', () => {
-    renderShell();
+  it('opens on QTask with its own navigation items and skip-link target', () => {
+    const { container } = renderShell();
+    expect(screen.getByTestId('skip-to-content')).toBeInTheDocument();
+    expect(container.querySelector('#qs-main-content')).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Tất cả công việc' })).toBeInTheDocument();
     expect(screen.getByRole('link', { name: /^Công việc của tôi/ })).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Dự án' })).toBeInTheDocument();
     expect(screen.getByText('Nội dung công việc')).toBeInTheDocument();
   });
 
-  it('keeps Thông báo and Tài khoản anchored in the top bar', () => {
+  it('keeps Thông báo and Tài khoản anchored in the top bar without a theme toggle', () => {
     renderShell();
     const topbar = screen.getByRole('banner');
-    expect(within(topbar).queryByRole('button', { name: 'Chuyển giao diện Sáng/Tối' })).toBeNull();
+    expect(within(topbar).queryByRole('button', { name: /giao diện|theme|sáng\/tối/i })).toBeNull();
     expect(within(topbar).getByRole('link', { name: /Thông báo/ })).toBeInTheDocument();
     expect(within(topbar).getByRole('button', { name: 'Tài khoản' })).toBeInTheDocument();
   });
@@ -117,7 +189,7 @@ describe('AppWorkspaceShell', () => {
     expect(screen.queryByRole('link', { name: 'Tất cả công việc' })).toBeNull();
 
     const topbar = screen.getByRole('banner');
-    expect(within(topbar).queryByRole('button', { name: 'Chuyển giao diện Sáng/Tối' })).toBeNull();
+    expect(within(topbar).queryByRole('button', { name: /giao diện|theme|sáng\/tối/i })).toBeNull();
     expect(within(topbar).getByRole('link', { name: /Thông báo/ })).toBeInTheDocument();
     expect(within(topbar).getByRole('button', { name: 'Tài khoản' })).toBeInTheDocument();
   });
@@ -144,14 +216,18 @@ describe('AppWorkspaceShell', () => {
     const trigger = screen.getByRole('button', { name: 'Tài khoản' });
     trigger.focus();
     await user.keyboard('{ArrowDown}');
-    expect(screen.getByRole('menuitem', { name: 'Trang tài khoản' })).toHaveFocus();
+    const menu = screen.getByRole('menu', { name: 'Tài khoản' });
+    expect(trigger).toHaveAttribute('aria-expanded', 'true');
+    expect(menu.closest('[data-popover-open="true"]')).not.toBeNull();
+    await waitFor(() => expect(screen.getByRole('menuitem', { name: 'Trang tài khoản' })).toHaveFocus());
     await user.keyboard('{End}');
     expect(screen.getByRole('menuitem', { name: 'Đăng xuất' })).toHaveFocus();
     await user.keyboard('{ArrowDown}');
     expect(screen.getByRole('menuitem', { name: 'Trang tài khoản' })).toHaveFocus();
     await user.keyboard('{Escape}');
-    expect(trigger).toHaveFocus();
-    expect(screen.queryByRole('menu')).toBeNull();
+    await waitFor(() => expect(trigger).toHaveAttribute('aria-expanded', 'false'));
+    expect(menu.closest('[data-popover-open="true"]')).toBeNull();
+    await waitFor(() => expect(trigger).toHaveFocus());
   });
 
   it('decouples /account from QTask in breadcrumb, launcher state, and sidebar navigation', async () => {
@@ -164,21 +240,23 @@ describe('AppWorkspaceShell', () => {
     expect(within(breadcrumb).getByText('QSystem')).toBeInTheDocument();
     expect(within(breadcrumb).getByText('Tài khoản & bảo mật')).toHaveAttribute('aria-current', 'page');
 
-    const sidebar = screen.getByRole('complementary', { name: 'Điều hướng chính' });
-    expect(within(sidebar).queryByRole('navigation', { name: 'Phân hệ' })).toBeNull();
+    const sidebar = screen.getByRole('navigation', { name: 'Điều hướng chính' });
+    expect(within(sidebar).queryByRole('group', { name: 'Phân hệ' })).toBeNull();
     expect(within(sidebar).queryByText('Không gian làm việc')).toBeNull();
     expect(within(sidebar).queryByText('QTask / Điều hướng')).toBeNull();
     expect(within(sidebar).queryByRole('link', { name: 'Tất cả công việc' })).toBeNull();
     expect(within(sidebar).queryByRole('link', { name: /^Công việc của tôi/ })).toBeNull();
     expect(within(sidebar).queryByRole('link', { name: 'Dự án' })).toBeNull();
 
-    expect(within(sidebar).getByText('Tài khoản / Điều hướng')).toBeInTheDocument();
-    const accountNav = within(sidebar).getByRole('navigation', { name: 'Tài khoản & bảo mật' });
+    const accountNav = within(sidebar).getByRole('group', { name: 'Tài khoản / Điều hướng' });
     expect(within(accountNav).getByRole('link', { name: 'Thông tin cá nhân' })).toHaveAttribute('aria-current', 'page');
-    expect(within(accountNav).getByRole('link', { name: 'Bảo mật & đăng nhập' })).toHaveAttribute('href', '/account?muc=bao-mat');
+    expect(within(accountNav).getByRole('link', { name: 'Bảo mật & đăng nhập' })).toHaveAttribute(
+      'href',
+      '/account?muc=bao-mat',
+    );
     expect(within(accountNav).queryByRole('link', { name: 'Phiên làm việc' })).toBeNull();
 
-    const shortcutsNav = within(sidebar).getByRole('navigation', { name: 'Lối tắt' });
+    const shortcutsNav = within(sidebar).getByRole('group', { name: 'Lối tắt' });
     expect(within(shortcutsNav).getByRole('button', { name: 'Tìm kiếm' })).toBeInTheDocument();
     expect(within(shortcutsNav).getByRole('link', { name: 'Tài liệu' })).toBeInTheDocument();
     expect(within(shortcutsNav).getByRole('link', { name: 'Thông báo' })).toBeInTheDocument();
@@ -188,7 +266,10 @@ describe('AppWorkspaceShell', () => {
     await user.click(launcherTrigger);
     const launcher = screen.getByRole('dialog', { name: 'App Launcher' });
     for (const moduleName of ['QTask', 'QHRM', 'QCRM', 'QSocial']) {
-      expect(within(launcher).getByRole('link', { name: new RegExp(`^${moduleName}\\b`) })).not.toHaveAttribute('aria-current', 'page');
+      expect(within(launcher).getByRole('link', { name: new RegExp(`^${moduleName}\\b`) })).not.toHaveAttribute(
+        'aria-current',
+        'page',
+      );
     }
   });
 
@@ -202,7 +283,7 @@ describe('AppWorkspaceShell', () => {
     expect(within(breadcrumb).getByText('QSystem')).toBeInTheDocument();
     expect(within(breadcrumb).getByText('Tài khoản & bảo mật')).toBeInTheDocument();
 
-    const accountNav = screen.getByRole('navigation', { name: 'Tài khoản & bảo mật' });
+    const accountNav = screen.getByRole('group', { name: 'Tài khoản / Điều hướng' });
     expect(within(accountNav).getByRole('link', { name: 'Bảo mật & đăng nhập' })).toHaveAttribute('aria-current', 'page');
     expect(within(accountNav).getByRole('link', { name: 'Thông tin cá nhân' })).not.toHaveAttribute('aria-current');
   });
@@ -217,7 +298,7 @@ describe('AppWorkspaceShell', () => {
     expect(within(breadcrumb).getByText('Tài liệu')).toHaveAttribute('aria-current', 'page');
     expect(screen.getByRole('button', { name: 'Mở App Launcher' })).toHaveAttribute('data-module', 'system');
 
-    let sidebar = screen.getByRole('complementary', { name: 'Điều hướng chính' });
+    let sidebar = screen.getByRole('navigation', { name: 'Điều hướng chính' });
     expect(within(sidebar).queryByText('QTask / Điều hướng')).toBeNull();
     expect(within(sidebar).getByText('Hệ thống / Điều hướng')).toBeInTheDocument();
     const filesLinks = within(sidebar).getAllByRole('link', { name: 'Tài liệu' });
@@ -233,7 +314,7 @@ describe('AppWorkspaceShell', () => {
     expect(within(breadcrumb).getByText('Thông báo')).toHaveAttribute('aria-current', 'page');
     expect(screen.getByRole('button', { name: 'Mở App Launcher' })).toHaveAttribute('data-module', 'system');
 
-    sidebar = screen.getByRole('complementary', { name: 'Điều hướng chính' });
+    sidebar = screen.getByRole('navigation', { name: 'Điều hướng chính' });
     const notifLinks = within(sidebar).getAllByRole('link', { name: 'Thông báo' });
     expect(notifLinks).toHaveLength(1);
     expect(notifLinks[0]).toHaveAttribute('aria-current', 'page');
@@ -255,8 +336,8 @@ describe('AppWorkspaceShell', () => {
     const user = userEvent.setup();
     const { rerender } = renderShell();
 
-    const sidebar = screen.getByRole('complementary', { name: 'Điều hướng chính' });
-    expect(within(sidebar).queryByRole('navigation', { name: 'Phân hệ' })).toBeNull();
+    const sidebar = screen.getByRole('navigation', { name: 'Điều hướng chính' });
+    expect(within(sidebar).queryByRole('group', { name: 'Phân hệ' })).toBeNull();
     expect(within(sidebar).queryByText('Không gian làm việc')).toBeNull();
 
     const trigger = screen.getByRole('button', { name: 'Mở App Launcher' });
@@ -267,12 +348,13 @@ describe('AppWorkspaceShell', () => {
     await user.click(trigger);
     expect(trigger).toHaveAttribute('aria-expanded', 'true');
     const launcher = screen.getByRole('dialog', { name: 'App Launcher' });
+    expect(within(launcher).getByRole('search')).toBeInTheDocument();
     expect(within(launcher).getByRole('searchbox', { name: 'Tìm ứng dụng hoặc chức năng' })).toHaveFocus();
 
     await user.keyboard('{Escape}');
-    expect(screen.queryByRole('dialog', { name: 'App Launcher' })).toBeNull();
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'App Launcher' })).toBeNull());
     expect(trigger).toHaveAttribute('aria-expanded', 'false');
-    expect(trigger).toHaveFocus();
+    await waitFor(() => expect(trigger).toHaveFocus());
 
     await switchTo('QCRM', rerender);
     expect(screen.getByText('QCRM / Điều hướng')).toBeInTheDocument();
@@ -324,10 +406,12 @@ describe('AppWorkspaceShell', () => {
 
     await user.clear(searchInput);
     await user.type(searchInput, 'khong ton tai');
-    expect(within(launcher).getByRole('status')).toHaveTextContent(/Không tìm thấy ứng dụng/);
+    expect(within(launcher).getByRole('status', { name: 'Kết quả tìm kiếm' })).toHaveTextContent(
+      /Không tìm thấy ứng dụng/,
+    );
 
     await user.click(screen.getByText('Nội dung công việc'));
-    expect(screen.queryByRole('dialog', { name: 'App Launcher' })).toBeNull();
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'App Launcher' })).toBeNull());
   });
 
   it('pins and unpins favorite modules in App Launcher and persists across reloads', async () => {
@@ -387,50 +471,46 @@ describe('AppWorkspaceShell', () => {
     expect(within(launcher).queryByRole('link', { name: /QSocial/ })).toBeNull();
   });
 
-  it('manages the mobile drawer with useFloatingLayer (Escape, focus return, backdrop close, and >= 1024px cleanup)', async () => {
+  it('manages the mobile drawer with Astryx MobileNav (Escape, focus return, backdrop close, and >= 1024px cleanup)', async () => {
     const user = userEvent.setup();
+    const mq = installResponsiveMatchMedia();
     window.innerWidth = 768;
-    const { container } = renderShell();
-    fireEvent(window, new Event('resize'));
+    renderShell();
+    mq.resizeTo(768);
 
-    const shellRoot = container.querySelector('.qx-shell') as HTMLElement;
-    const burger = screen.getByRole('button', { name: 'Mở điều hướng' });
-    expect(shellRoot).toHaveAttribute('data-nav', 'closed');
+    const burger = await screen.findByRole('button', { name: 'Mở điều hướng' });
+    expect(burger).toHaveAttribute('aria-expanded', 'false');
 
     await user.click(burger);
-    expect(shellRoot).toHaveAttribute('data-nav', 'open');
-    const dialog = screen.getByRole('dialog', { name: 'Điều hướng chính' });
-    expect(dialog).toHaveAttribute('aria-modal', 'true');
-    expect(document.body.style.overflow).toBe('hidden');
-    expect(container.querySelector('.qx-main')).toHaveAttribute('inert', '');
+    const dialog = await screen.findByRole('dialog', { name: 'Điều hướng' });
+    expect(dialog).toHaveAttribute('open');
+    expect(burger).toHaveAttribute('aria-expanded', 'true');
+    expect(document.documentElement.style.overflow).toBe('hidden');
 
     await user.keyboard('{Escape}');
-    expect(shellRoot).toHaveAttribute('data-nav', 'closed');
-    expect(document.body.style.overflow).toBe('');
-    expect(container.querySelector('.qx-main')).not.toHaveAttribute('inert');
-    expect(burger).toHaveFocus();
+    await waitFor(() => expect(dialog).not.toHaveAttribute('open'));
+    expect(document.documentElement.style.overflow).toBe('');
+    await waitFor(() => expect(burger).toHaveFocus());
 
     await user.click(burger);
-    expect(shellRoot).toHaveAttribute('data-nav', 'open');
-    const backdrop = container.querySelector('.qx-backdrop') as HTMLElement;
-    await user.click(backdrop);
-    expect(shellRoot).toHaveAttribute('data-nav', 'closed');
+    await waitFor(() => expect(screen.getByRole('dialog', { name: 'Điều hướng' })).toHaveAttribute('open'));
+    fireEvent.click(screen.getByRole('dialog', { name: 'Điều hướng' }));
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Điều hướng' })).toBeNull());
+    expect(document.documentElement.style.overflow).toBe('');
 
     await user.click(burger);
-    expect(shellRoot).toHaveAttribute('data-nav', 'open');
-    window.innerWidth = 1024;
-    fireEvent(window, new Event('resize'));
-    await waitFor(() => expect(shellRoot).toHaveAttribute('data-nav', 'closed'));
-    expect(document.body.style.overflow).toBe('');
-    expect(container.querySelector('.qx-main')).not.toHaveAttribute('inert');
+    await waitFor(() => expect(screen.getByRole('dialog', { name: 'Điều hướng' })).toHaveAttribute('open'));
+    mq.resizeTo(1024);
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Điều hướng' })).toBeNull());
+    expect(document.documentElement.style.overflow).toBe('');
   });
 
   it('removes the WORKSPACE tag and renders the textual Q fallback if qts-logo.png fails to load', () => {
-    const { container } = renderShell();
-    const sidebar = screen.getByRole('complementary', { name: 'Điều hướng chính' });
+    renderShell();
+    const sidebar = screen.getByRole('navigation', { name: 'Điều hướng chính' });
     expect(within(sidebar).queryByText('WORKSPACE')).toBeNull();
 
-    const mark = container.querySelector('.qx-brand__mark') as HTMLElement;
+    const mark = within(sidebar).getByRole('img', { name: 'Logo QTS' });
     const img = mark.querySelector('img') as HTMLImageElement;
     expect(img).toHaveAttribute('src', '/qts-logo.png');
     fireEvent.error(img);
@@ -438,7 +518,7 @@ describe('AppWorkspaceShell', () => {
     expect(mark).toHaveTextContent('Q');
   });
 
-  it('routes shell feedback through @qsystem/ui ToastRegion without a duplicate .qx-toast-stack', async () => {
+  it('routes shell feedback through ui ToastRegion without legacy .qs-/.qx- classes', async () => {
     const user = userEvent.setup();
     const { container } = render(
       <ThemeProvider>
@@ -449,11 +529,10 @@ describe('AppWorkspaceShell', () => {
       </ThemeProvider>,
     );
 
-    expect(container.querySelector('.qx-toast-stack')).toBeNull();
+    expect(container.querySelector('[class*="qx-"], [class*="qs-"]')).toBeNull();
     await user.click(screen.getByRole('button', { name: /Chọn không gian làm việc/ }));
     await user.click(screen.getByRole('menuitemradio', { name: 'QTS Workspace' }));
     expect(await screen.findByText('Đã chuyển sang QTS Workspace')).toBeInTheDocument();
-    expect(container.querySelector('.qx-toast-stack')).toBeNull();
   });
 
   it('closes only the top-most floating layer on Escape when Ctrl+K opens over AppLauncher', async () => {
@@ -464,7 +543,6 @@ describe('AppWorkspaceShell', () => {
     await user.click(launcherTrigger);
     expect(screen.getByRole('dialog', { name: 'App Launcher' })).toBeInTheDocument();
 
-    // Move focus off the searchbox so Ctrl+K global hotkey activates (matching editable guard).
     screen.getByRole('button', { name: 'Đóng App Launcher' }).focus();
     document.dispatchEvent(new KeyboardEvent('keydown', { key: 'k', ctrlKey: true, bubbles: true }));
     await waitFor(() => expect(screen.getByRole('dialog', { name: 'Tìm nhanh' })).toBeInTheDocument());
@@ -475,11 +553,16 @@ describe('AppWorkspaceShell', () => {
 
     await user.keyboard('{Escape}');
     await waitFor(() => expect(screen.queryByRole('dialog', { name: 'App Launcher' })).toBeNull());
-    expect(launcherTrigger).toHaveFocus();
+    await waitFor(() => expect(launcherTrigger).toHaveFocus());
   });
 });
 
 afterEach(() => {
   window.innerWidth = 1024;
+  Object.defineProperty(window, 'matchMedia', {
+    writable: true,
+    configurable: true,
+    value: originalMatchMedia,
+  });
   dismissToast();
 });

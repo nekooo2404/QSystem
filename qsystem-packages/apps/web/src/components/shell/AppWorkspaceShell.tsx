@@ -20,7 +20,6 @@ import {
   LineChart,
   LogOut,
   Megaphone,
-  Menu,
   MoreHorizontal,
   Newspaper,
   Phone,
@@ -34,8 +33,28 @@ import {
   UserRound,
   type LucideIcon,
 } from 'lucide-react';
-import { toast, useFloatingLayer } from '@qsystem/ui';
+import { AppShell } from '@astryxdesign/core/AppShell';
+import { Avatar } from '@astryxdesign/core/Avatar';
+import { Badge } from '@astryxdesign/core/Badge';
+import { BreadcrumbItem, Breadcrumbs } from '@astryxdesign/core/Breadcrumbs';
+import { Button } from '@astryxdesign/core/Button';
+import {
+  DropdownMenu,
+  DropdownMenuDivider,
+  DropdownMenuGroup,
+  DropdownMenuItem,
+  DropdownMenuRadioGroup,
+  DropdownMenuRadioItem,
+} from '@astryxdesign/core/DropdownMenu';
+import { useMediaQuery } from '@astryxdesign/core/hooks';
+import { IconButton } from '@astryxdesign/core/IconButton';
+import { Kbd } from '@astryxdesign/core/Kbd';
+import { LinkProvider } from '@astryxdesign/core/Link';
+import { SideNav, SideNavItem, SideNavSection } from '@astryxdesign/core/SideNav';
+import { TopNav } from '@astryxdesign/core/TopNav';
+import * as stylex from '@stylexjs/stylex';
 import type { MeResponse } from '@qsystem/contracts';
+import { toast } from '../ui';
 import { AppLauncher, APP_MODULES, canAccessModule, type ModuleId } from './AppLauncher';
 import { GlobalCommandHost } from '../search/GlobalCommandHost';
 import { CreateTaskModal, type AssigneeOption } from '../qtask/CreateTaskModal';
@@ -49,7 +68,7 @@ import { SAMPLE_PEOPLE } from '../qtask/TaskDetailContent';
 import { listTasksPage } from '../../lib/adapters/tasks.adapter';
 import { countUnread, formatRole, startPolling, type NotificationItem } from '../../lib/adapters/notifications.adapter';
 import { apiFetch, clearApiCache, setAccessToken } from '../../lib/api/client';
-import './shell.css';
+import { shellStyles } from './shell.styles';
 
 interface NavItem {
   label: string;
@@ -205,11 +224,12 @@ function resolvePageTitle(pathname: string): [string, string] | undefined {
   return undefined;
 }
 
-function initials(name?: string): string {
-  if (!name) return 'MK';
-  const parts = name.trim().split(/\s+/);
-  const letters = parts.length > 1 ? parts[parts.length - 2][0] + parts[parts.length - 1][0] : parts[0].slice(0, 2);
-  return letters.toUpperCase();
+function AppLink({
+  to: _to,
+  prefetch = true,
+  ...props
+}: React.ComponentProps<typeof Link> & { to?: unknown }) {
+  return <Link prefetch={prefetch} {...props} />;
 }
 
 export interface AppWorkspaceShellProps {
@@ -224,10 +244,10 @@ export function AppWorkspaceShell({ children, me, allowedModuleIds }: AppWorkspa
   const pathname = usePathname();
   const router = useRouter();
   const searchParams = useSearchParams();
+  const isBelowLg = useMediaQuery('(width < 1024px)', false);
+
   const [items, setItems] = React.useState<NotificationItem[]>([]);
   const [myTaskCount, setMyTaskCount] = React.useState<number | null>(null);
-  const [menuOpen, setMenuOpen] = React.useState(false);
-  const [wsMenuOpen, setWsMenuOpen] = React.useState(false);
   const [workspace, setWorkspace] = React.useState<WorkspaceProfile>(WORKSPACES[0]);
   const [paletteOpen, setPaletteOpen] = React.useState(false);
   const [quickTaskOpen, setQuickTaskOpen] = React.useState(false);
@@ -235,15 +255,7 @@ export function AppWorkspaceShell({ children, me, allowedModuleIds }: AppWorkspa
     canUseDevPersistence() ? SAMPLE_PEOPLE : [],
   );
   const [navOpen, setNavOpen] = React.useState(false);
-  const [isMobileViewport, setIsMobileViewport] = React.useState(false);
   const [logoError, setLogoError] = React.useState(false);
-
-  const navLayerRef = React.useRef<HTMLDivElement>(null);
-  const burgerRef = React.useRef<HTMLButtonElement>(null);
-  const menuRef = React.useRef<HTMLDivElement>(null);
-  const wsMenuRef = React.useRef<HTMLDivElement>(null);
-  const accountTrigger = React.useRef<HTMLButtonElement>(null);
-  const wsTrigger = React.useRef<HTMLButtonElement>(null);
 
   const cleanPathname = normalizePathname(pathname);
   const module = activeModule(cleanPathname);
@@ -251,9 +263,9 @@ export function AppWorkspaceShell({ children, me, allowedModuleIds }: AppWorkspa
   const section = searchParams?.get('muc');
   const normalizedSection = matchesRoute(cleanPathname, '/account') && section === 'ho-so' ? null : section;
   const matchKey = normalizedSection ? `${cleanPathname}?${normalizedSection}` : cleanPathname;
-  const mobileNavOpen = navOpen && isMobileViewport;
 
   React.useEffect(() => startPolling(setItems), []);
+
   React.useEffect(() => {
     if (!me?.id) {
       setMyTaskCount(null);
@@ -278,21 +290,14 @@ export function AppWorkspaceShell({ children, me, allowedModuleIds }: AppWorkspa
       window.removeEventListener('qsystem:task-created', refresh);
     };
   }, [me?.id]);
+
   React.useEffect(() => setNavOpen(false), [pathname, section]);
 
   React.useEffect(() => {
-    if (typeof window === 'undefined') return;
-    const syncViewport = () => {
-      const mobile = window.innerWidth < 1024;
-      setIsMobileViewport(mobile);
-      if (!mobile) {
-        setNavOpen(false);
-      }
-    };
-    syncViewport();
-    window.addEventListener('resize', syncViewport);
-    return () => window.removeEventListener('resize', syncViewport);
-  }, []);
+    if (!isBelowLg) {
+      setNavOpen(false);
+    }
+  }, [isBelowLg]);
 
   React.useEffect(() => {
     const idlePrefetch = () => {
@@ -364,64 +369,6 @@ export function AppWorkspaceShell({ children, me, allowedModuleIds }: AppWorkspa
     return () => window.removeEventListener('qsystem:toast', onToast);
   }, []);
 
-  useFloatingLayer(mobileNavOpen, () => setNavOpen(false), true, {
-    root: navLayerRef,
-    returnFocus: burgerRef,
-  });
-  useFloatingLayer(menuOpen, () => { setMenuOpen(false); accountTrigger.current?.focus(); }, false, { root: menuRef });
-  useFloatingLayer(wsMenuOpen, () => { setWsMenuOpen(false); wsTrigger.current?.focus(); }, false, { root: wsMenuRef });
-
-  React.useEffect(() => {
-    if (menuOpen) menuRef.current?.querySelector<HTMLElement>('[role="menuitem"]')?.focus();
-  }, [menuOpen]);
-
-  React.useEffect(() => {
-    if (wsMenuOpen) {
-      wsMenuRef.current?.querySelector<HTMLElement>('[role="menuitemradio"], [role="menuitem"]')?.focus();
-    }
-  }, [wsMenuOpen]);
-
-  React.useEffect(() => {
-    if (!menuOpen && !wsMenuOpen) return;
-    const close = (event: MouseEvent) => {
-      if (menuOpen && !menuRef.current?.contains(event.target as Node)) setMenuOpen(false);
-      if (wsMenuOpen && !wsMenuRef.current?.contains(event.target as Node)) setWsMenuOpen(false);
-    };
-    document.addEventListener('mousedown', close);
-    return () => document.removeEventListener('mousedown', close);
-  }, [menuOpen, wsMenuOpen]);
-
-  function menuKey(event: React.KeyboardEvent) {
-    const entries = Array.from(menuRef.current?.querySelectorAll<HTMLElement>('[role="menuitem"]') ?? []);
-    const index = entries.indexOf(document.activeElement as HTMLElement);
-    const next = event.key === 'Home' ? 0 : event.key === 'End' ? entries.length - 1 : event.key === 'ArrowDown' ? (index + 1) % entries.length : event.key === 'ArrowUp' ? (index - 1 + entries.length) % entries.length : -1;
-    if (next >= 0) { event.preventDefault(); entries[next]?.focus(); }
-    if (event.key === 'Tab') setTimeout(() => setMenuOpen(false), 0);
-  }
-
-  function wsMenuKey(event: React.KeyboardEvent) {
-    const entries = Array.from(
-      wsMenuRef.current?.querySelectorAll<HTMLElement>('[role="menuitemradio"], [role="menuitem"]') ?? [],
-    );
-    if (entries.length === 0) return;
-    const index = entries.indexOf(document.activeElement as HTMLElement);
-    const next =
-      event.key === 'Home'
-        ? 0
-        : event.key === 'End'
-          ? entries.length - 1
-          : event.key === 'ArrowDown'
-            ? (index + 1) % entries.length
-            : event.key === 'ArrowUp'
-              ? (index - 1 + entries.length) % entries.length
-              : -1;
-    if (next >= 0) {
-      event.preventDefault();
-      entries[next]?.focus();
-    }
-    if (event.key === 'Tab') setTimeout(() => setWsMenuOpen(false), 0);
-  }
-
   async function handleLogout() {
     try {
       await apiFetch('/api/auth/logout', { method: 'POST' });
@@ -444,9 +391,9 @@ export function AppWorkspaceShell({ children, me, allowedModuleIds }: AppWorkspa
       if (typeof document !== 'undefined') {
         const secureFlag =
           typeof window !== 'undefined' && window.location.protocol === 'https:' ? '; Secure' : '';
-        document.cookie = `refresh_token=; path=/; max-age=0; SameSite=Lax${secureFlag}`;
-        document.cookie = `refresh_token=; path=/api/auth; max-age=0; SameSite=Lax${secureFlag}`;
-        document.cookie = `refresh_token=; path=/auth; max-age=0; SameSite=Lax${secureFlag}`;
+        for (const cookiePath of ['/', '/api/auth', '/auth']) {
+          document.cookie = `refresh_token=; path=${cookiePath}; max-age=0; SameSite=Lax${secureFlag}`;
+        }
         document.cookie = `qsystem_logged_out=1; path=/; max-age=86400; SameSite=Lax${secureFlag}`;
       }
       window.location.assign('/login');
@@ -460,273 +407,266 @@ export function AppWorkspaceShell({ children, me, allowedModuleIds }: AppWorkspa
   const visibleShortcuts = SHORTCUTS.filter((item) => !contextualHrefs.has(item.href));
   const userName = me?.name ?? 'Minh Khôi';
   const userRole = me ? formatRole(me.role) : 'Quản trị viên';
-  const userInitials = initials(me?.name);
 
-  const renderLink = (item: NavItem) => {
+  const renderNavItem = (item: NavItem) => {
     const Icon = item.icon;
     const count = item.href === '/tasks' ? myTaskCount : item.count;
     if (item.href === '#search') {
       return (
-        <button
+        <SideNavItem
           key={item.label}
-          type="button"
-          className="qx-nav__link qx-nav__link--button"
+          label={item.label}
+          icon={<Icon size={18} strokeWidth={1.5} aria-hidden="true" />}
           onClick={() => {
             setNavOpen(false);
             setPaletteOpen(true);
           }}
-        >
-          <Icon size={18} strokeWidth={1.5} aria-hidden="true" />
-          {item.label}
-        </button>
+        />
       );
     }
     return (
-      <Link
+      <SideNavItem
         key={item.label}
+        label={item.label}
         href={item.href}
-        prefetch={true}
-        className="qx-nav__link"
-        aria-current={item.match === matchKey ? 'page' : undefined}
+        icon={<Icon size={18} strokeWidth={1.5} aria-hidden="true" />}
+        isSelected={item.match === matchKey}
+        endContent={count !== null && count !== undefined && count > 0 ? <Badge variant="info" label={count} /> : undefined}
         onClick={() => setNavOpen(false)}
-      >
-        <Icon size={18} strokeWidth={1.5} aria-hidden="true" />
-        {item.label}
-        {count !== null && count !== undefined && count > 0 ? <span className="qx-nav__count">{count}</span> : null}
-      </Link>
+      />
     );
   };
 
-  return (
-    <div
-      className="qx-shell"
-      data-nav={navOpen ? 'open' : 'closed'}
-      data-qtask={module?.id === 'qtask' ? 'true' : undefined}
-    >
-      <a href="#qs-main-content" className="qs-skip-link qs-visually-hidden">
-        Chuyển đến nội dung chính
-      </a>
-      <div ref={navLayerRef} className="qx-nav-layer">
-        <div className="qx-backdrop" aria-hidden="true" onClick={() => setNavOpen(false)} />
-        <aside
-          className="qx-sidebar"
-          aria-label="Điều hướng chính"
-          role={mobileNavOpen ? 'dialog' : undefined}
-          aria-modal={mobileNavOpen ? true : undefined}
-          tabIndex={mobileNavOpen ? -1 : undefined}
+  const mobileTopHeading = (
+    <div {...stylex.props(shellStyles.mobileBrandRow)}>
+      <span aria-hidden="true" {...stylex.props(shellStyles.mobileBrandIcon)}>
+        Q
+      </span>
+      <span {...stylex.props(shellStyles.mobileBrandName)}>QSystem</span>
+    </div>
+  );
+
+  const sideNavHeader = (
+    <div {...stylex.props(shellStyles.brandHeaderRow)}>
+      <span
+        role="img"
+        aria-label="Logo QTS"
+        data-fallback={logoError ? 'true' : undefined}
+        {...stylex.props(shellStyles.brandMark, logoError && shellStyles.brandMarkFallback)}
+      >
+        {logoError ? (
+          'Q'
+        ) : (
+          <img
+            src="/qts-logo.png"
+            alt=""
+            width={32}
+            height={32}
+            {...stylex.props(shellStyles.brandImg)}
+            onError={() => setLogoError(true)}
+          />
+        )}
+      </span>
+      <span {...stylex.props(shellStyles.brandName)}>QSystem</span>
+    </div>
+  );
+
+  const workspaceMenu = (
+    <DropdownMenu
+      placement="below"
+      alignment="start"
+      aria-label="Không gian làm việc"
+      renderTrigger={(triggerProps) => (
+        <button
+          {...triggerProps}
+          type="button"
+          aria-label={`Chọn không gian làm việc: ${workspace.name}`}
+          {...stylex.props(shellStyles.workspaceTrigger)}
         >
-          <div className="qx-brand">
-            <span
-              className="qx-brand__mark"
-              role="img"
-              data-fallback={logoError ? 'true' : undefined}
-              aria-label="Logo QTS"
-            >
-              {logoError ? (
-                'Q'
-              ) : (
-                <img
-                  src="/qts-logo.png"
-                  alt=""
-                  width={32}
-                  height={32}
-                  onError={() => setLogoError(true)}
-                />
-              )}
-            </span>
-            <span className="qx-brand__name">QSystem</span>
-          </div>
+          <span aria-hidden="true" {...stylex.props(shellStyles.workspaceIconBox)}>
+            <Building2 size={18} strokeWidth={1.5} aria-hidden="true" />
+          </span>
+          <span {...stylex.props(shellStyles.workspaceText)}>
+            <span {...stylex.props(shellStyles.workspaceName)}>{workspace.name}</span>
+            <span {...stylex.props(shellStyles.workspacePlan)}>{workspace.plan}</span>
+          </span>
+          <ChevronDown size={16} strokeWidth={1.5} aria-hidden="true" />
+        </button>
+      )}
+    >
+      <DropdownMenuRadioGroup
+        value={workspace.id}
+        label="Không gian làm việc"
+        onChange={(nextId) => {
+          const selected = WORKSPACES.find((item) => item.id === nextId);
+          if (!selected) return;
+          setWorkspace(selected);
+          saveStoredWorkspaceId(selected.id);
+          toast.info(`Đã chuyển sang ${selected.name}`);
+        }}
+      >
+        {WORKSPACES.map((item) => (
+          <DropdownMenuRadioItem
+            key={item.id}
+            value={item.id}
+            label={item.name}
+            icon={<Building2 size={16} strokeWidth={1.5} aria-hidden="true" />}
+          />
+        ))}
+      </DropdownMenuRadioGroup>
+      <DropdownMenuDivider />
+      <DropdownMenuItem
+        label="Tìm nhanh (Ctrl K)"
+        icon={<Search size={16} strokeWidth={1.5} aria-hidden="true" />}
+        onClick={() => {
+          setNavOpen(false);
+          setPaletteOpen(true);
+        }}
+      />
+      <DropdownMenuItem
+        label="Cài đặt không gian"
+        href="/account"
+        icon={<Settings size={16} strokeWidth={1.5} aria-hidden="true" />}
+        onClick={() => setNavOpen(false)}
+      />
+    </DropdownMenu>
+  );
 
-          <div className="qx-ws-wrap" ref={wsMenuRef}>
-            <button
-              ref={wsTrigger}
-              type="button"
-              className="qx-ws"
-              aria-label={`Chọn không gian làm việc: ${workspace.name}`}
-              aria-haspopup="menu"
-              aria-expanded={wsMenuOpen ? 'true' : 'false'}
-              onClick={() => setWsMenuOpen((open) => !open)}
-              onKeyDown={(event) => {
-                if ((event.key === 'ArrowDown' || event.key === 'ArrowUp') && !wsMenuOpen) {
-                  event.preventDefault();
-                  setWsMenuOpen(true);
-                }
-              }}
-            >
-              <Building2 className="qx-ws__icon" size={18} strokeWidth={1.5} aria-hidden="true" />
-              <span className="qx-ws__text">
-                <span className="qx-ws__name">{workspace.name}</span>
-                <span className="qx-ws__plan">{workspace.plan}</span>
-              </span>
-              <ChevronDown size={16} strokeWidth={1.5} aria-hidden="true" />
-            </button>
-
-            {wsMenuOpen ? (
-              <div role="menu" aria-label="Không gian làm việc" className="qx-ws-popover" onKeyDown={wsMenuKey}>
-                <span className="qx-ws-popover__label">Không gian làm việc</span>
-                {WORKSPACES.map((item) => (
-                  <button
-                    key={item.id}
-                    type="button"
-                    role="menuitemradio"
-                    aria-checked={workspace.id === item.id}
-                    className="qx-menu__item"
-                    onClick={() => {
-                      setWorkspace(item);
-                      saveStoredWorkspaceId(item.id);
-                      setWsMenuOpen(false);
-                      toast.info(`Đã chuyển sang ${item.name}`);
-                    }}
-                  >
-                    <Building2 size={16} strokeWidth={1.5} aria-hidden="true" />
-                    <span>{item.name}</span>
-                    {workspace.id === item.id ? (
-                      <Check size={16} strokeWidth={1.5} className="qx-ws-popover__check" aria-hidden="true" />
-                    ) : null}
-                  </button>
-                ))}
-                <div className="qx-ws-popover__sep" aria-hidden="true" />
-                <button
-                  type="button"
-                  role="menuitem"
-                  className="qx-menu__item"
-                  onClick={() => {
-                    setWsMenuOpen(false);
-                    setNavOpen(false);
-                    setPaletteOpen(true);
-                  }}
-                >
-                  <Search size={16} strokeWidth={1.5} aria-hidden="true" />
-                  Tìm nhanh (Ctrl K)
-                </button>
-                <button
-                  type="button"
-                  role="menuitem"
-                  className="qx-menu__item"
-                  onClick={() => {
-                    setWsMenuOpen(false);
-                    setNavOpen(false);
-                    router.push('/account');
-                  }}
-                >
-                  <Settings size={16} strokeWidth={1.5} aria-hidden="true" />
-                  Cài đặt không gian
-                </button>
-              </div>
-            ) : null}
-          </div>
-
-          <p className="qx-label">{contextualNav.navLabel}</p>
-          <nav className="qx-nav" aria-label={contextualNav.name}>
-            {contextualNav.nav.map(renderLink)}
-          </nav>
-
-          <div className="qx-sidebar__spacer" />
-
-          <p className="qx-label">Lối tắt</p>
-          <nav className="qx-nav" aria-label="Lối tắt">
-            {visibleShortcuts.map(renderLink)}
-          </nav>
-
-          <div className="qx-user">
-            <span className="qx-avatar" aria-hidden="true">{userInitials}</span>
-            <span className="qx-user__text">
-              <span className="qx-user__name">{userName}</span>
-              <span className="qx-user__role">{userRole}</span>
-            </span>
-            <Link
-              href="/account"
-              prefetch={true}
-              className="qx-icon-btn"
-              aria-label="Tài khoản của tôi"
-              onClick={() => setNavOpen(false)}
-            >
-              <MoreHorizontal size={18} strokeWidth={1.5} aria-hidden="true" />
-            </Link>
-          </div>
-        </aside>
+  const sideNavFooter = (
+    <div {...stylex.props(shellStyles.sideFooterRow)}>
+      <Avatar name={userName} size={32} tooltip={false} />
+      <div {...stylex.props(shellStyles.sideFooterMeta)}>
+        <span {...stylex.props(shellStyles.sideFooterName)}>{userName}</span>
+        <span {...stylex.props(shellStyles.sideFooterRole)}>{userRole}</span>
       </div>
+      <IconButton
+        href="/account"
+        variant="ghost"
+        size="sm"
+        label="Tài khoản của tôi"
+        icon={<MoreHorizontal size={18} strokeWidth={1.5} aria-hidden="true" />}
+        onClick={() => setNavOpen(false)}
+      />
+    </div>
+  );
 
-      <div className="qx-main">
-        <header className="qx-topbar">
-          <button
-            ref={burgerRef}
-            type="button"
-            className="qx-icon-btn qx-burger"
-            aria-label="Mở điều hướng"
-            aria-expanded={navOpen}
-            onClick={() => setNavOpen(true)}
-          >
-            <Menu size={18} strokeWidth={1.5} aria-hidden="true" />
-          </button>
+  const topNavNode = (
+    <TopNav
+      label="Điều hướng trên cùng"
+      heading={isBelowLg ? mobileTopHeading : undefined}
+      startContent={
+        <div {...stylex.props(shellStyles.topStartCluster)}>
           <AppLauncher
             activeModuleId={module?.id ?? null}
             activeModuleName={module?.name ?? null}
             role={me?.role}
             allowedModuleIds={allowedModuleIds}
           />
-          <nav className="qx-crumb" aria-label="Breadcrumb">
-            <span>{crumb[0]}</span>
-            <span className="qx-crumb__sep" aria-hidden="true">/</span>
-            <span className="qx-crumb__current" aria-current="page">{crumb[1]}</span>
-          </nav>
-
-          <div className="qx-topbar__right">
-            <button type="button" className="qx-search" aria-label="Tìm mọi thứ trong QSystem" onClick={() => setPaletteOpen(true)}>
-              <Search size={16} strokeWidth={1.5} aria-hidden="true" />
-              <span className="qx-search__text">Tìm trong QSystem</span>
-              <kbd className="qx-kbd">Ctrl K</kbd>
-            </button>
-            <button
-              type="button"
-              className="qx-icon-btn qx-topbar__quick-task"
-              aria-label="Giao việc mới"
-              onClick={() => setQuickTaskOpen(true)}
-            >
-              <Plus size={18} strokeWidth={1.5} aria-hidden="true" />
-            </button>
-            <Link href="/notifications" prefetch={true} className="qx-icon-btn" aria-label={unread > 0 ? `Thông báo, ${unread} chưa đọc` : 'Thông báo'}>
-              <Bell size={18} strokeWidth={1.5} aria-hidden="true" />
-              {unread > 0 ? <span className="qx-icon-btn__dot" aria-hidden="true" /> : null}
-            </Link>
-            <div className="qx-account" ref={menuRef}>
+          <div {...stylex.props(shellStyles.breadcrumbWrap)}>
+            <Breadcrumbs label="Breadcrumb">
+              <BreadcrumbItem>{crumb[0]}</BreadcrumbItem>
+              <BreadcrumbItem isCurrent>{crumb[1]}</BreadcrumbItem>
+            </Breadcrumbs>
+          </div>
+        </div>
+      }
+      endContent={
+        <div {...stylex.props(shellStyles.topEndCluster)}>
+          <Button
+            variant="secondary"
+            size="sm"
+            label="Tìm mọi thứ trong QSystem"
+            icon={<Search size={16} strokeWidth={1.5} aria-hidden="true" />}
+            endContent={<Kbd keys="mod+k" />}
+            onClick={() => setPaletteOpen(true)}
+          >
+            <span {...stylex.props(shellStyles.searchTriggerLabel)}>Tìm trong QSystem</span>
+          </Button>
+          <Button
+            variant="secondary"
+            size="sm"
+            label="Giao việc mới"
+            icon={<Plus size={16} strokeWidth={1.5} aria-hidden="true" />}
+            onClick={() => setQuickTaskOpen(true)}
+          />
+          <div {...stylex.props(shellStyles.notifWrap)}>
+            <IconButton
+              href="/notifications"
+              variant="ghost"
+              size="sm"
+              label={unread > 0 ? `Thông báo, ${unread} chưa đọc` : 'Thông báo'}
+              icon={<Bell size={18} strokeWidth={1.5} aria-hidden="true" />}
+            />
+            {unread > 0 ? <span {...stylex.props(shellStyles.notifDot)} aria-hidden="true" /> : null}
+          </div>
+          <DropdownMenu
+            placement="below"
+            alignment="end"
+            aria-label="Tài khoản"
+            renderTrigger={(triggerProps) => (
               <button
-                ref={accountTrigger}
+                {...triggerProps}
                 type="button"
                 aria-label="Tài khoản"
-                aria-haspopup="menu"
-                aria-expanded={menuOpen ? 'true' : 'false'}
-                onClick={() => setMenuOpen((open) => !open)}
-                onKeyDown={(event) => {
-                  if ((event.key === 'ArrowDown' || event.key === 'ArrowUp') && !menuOpen) {
-                    event.preventDefault();
-                    setMenuOpen(true);
-                  }
-                }}
+                {...stylex.props(shellStyles.accountTrigger)}
               >
-                <span className="qx-avatar" aria-hidden="true">{userInitials}</span>
+                <Avatar name={userName} size={32} tooltip={false} />
               </button>
-              {menuOpen ? (
-                <div role="menu" aria-label="Tài khoản" className="qx-menu" onKeyDown={menuKey}>
-                  <div className="qx-menu__identity">
-                    <span className="qx-user__name">{userName}</span>
-                    <span className="qx-user__role">{userRole}</span>
-                  </div>
-                  <Link href="/account" prefetch={true} className="qx-menu__item" role="menuitem" tabIndex={-1} onClick={() => setMenuOpen(false)}>
-                    <User size={16} strokeWidth={1.5} aria-hidden="true" />
-                    Trang tài khoản
-                  </Link>
-                  <button type="button" className="qx-menu__item" role="menuitem" tabIndex={-1} onClick={handleLogout}>
-                    <LogOut size={16} strokeWidth={1.5} aria-hidden="true" />
-                    Đăng xuất
-                  </button>
-                </div>
-              ) : null}
-            </div>
-          </div>
-        </header>
-        <main id="qs-main-content" tabIndex={-1} className="qx-content">{children}</main>
-      </div>
+            )}
+          >
+            <DropdownMenuGroup title={`${userName} · ${userRole}`}>
+              <DropdownMenuItem
+                href="/account"
+                label="Trang tài khoản"
+                icon={<User size={16} strokeWidth={1.5} aria-hidden="true" />}
+              />
+              <DropdownMenuItem
+                label="Đăng xuất"
+                variant="destructive"
+                icon={<LogOut size={16} strokeWidth={1.5} aria-hidden="true" />}
+                onClick={handleLogout}
+              />
+            </DropdownMenuGroup>
+          </DropdownMenu>
+        </div>
+      }
+    />
+  );
+
+  const sideNavNode = (
+    <SideNav
+      aria-label="Điều hướng chính"
+      header={sideNavHeader}
+      topContent={workspaceMenu}
+      footer={sideNavFooter}
+    >
+      <SideNavSection title={contextualNav.navLabel}>
+        {contextualNav.nav.map(renderNavItem)}
+      </SideNavSection>
+      <SideNavSection title="Lối tắt">
+        {visibleShortcuts.map(renderNavItem)}
+      </SideNavSection>
+    </SideNav>
+  );
+
+  return (
+    <LinkProvider component={AppLink}>
+      <AppShell
+        variant="elevated"
+        height="fill"
+        contentPadding={0}
+        mobileNav={{
+          breakpoint: 'lg',
+          isOpen: navOpen,
+          onOpenChange: setNavOpen,
+        }}
+        topNav={topNavNode}
+        sideNav={sideNavNode}
+      >
+        <div id="qs-main-content" tabIndex={-1} {...stylex.props(shellStyles.mainTarget)}>
+          {children}
+        </div>
+      </AppShell>
 
       <GlobalCommandHost
         open={paletteOpen}
@@ -745,6 +685,6 @@ export function AppWorkspaceShell({ children, me, allowedModuleIds }: AppWorkspa
           toast.success(`Đã giao việc "${task.title}"`);
         }}
       />
-    </div>
+    </LinkProvider>
   );
 }

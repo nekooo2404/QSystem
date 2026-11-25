@@ -13,8 +13,14 @@ import {
   X,
   type LucideIcon,
 } from 'lucide-react';
-import { useFloatingLayer } from '@qsystem/ui';
+import { Badge } from '@astryxdesign/core/Badge';
+import { IconButton } from '@astryxdesign/core/IconButton';
+import { Popover } from '@astryxdesign/core/Popover';
+import { Text } from '@astryxdesign/core/Text';
+import { TextInput } from '@astryxdesign/core/TextInput';
+import * as stylex from '@stylexjs/stylex';
 import type { Role } from '@qsystem/contracts';
+import { shellStyles } from './shell.styles';
 
 export type ModuleId = 'qtask' | 'qhrm' | 'qcrm' | 'qsocial';
 
@@ -175,20 +181,27 @@ export function AppLauncher({
   const [query, setQuery] = React.useState('');
   const [pinnedIds, setPinnedIds] = React.useState<ModuleId[]>(() => readPinnedIds());
 
+  const pinnedHeadingId = React.useId();
+  const allHeadingId = React.useId();
   const triggerRef = React.useRef<HTMLButtonElement>(null);
   const panelRef = React.useRef<HTMLDivElement>(null);
+  const bodyRef = React.useRef<HTMLDivElement>(null);
   const searchInputRef = React.useRef<HTMLInputElement>(null);
 
   const closeLauncher = React.useCallback(() => {
     setOpen(false);
     setQuery('');
-    triggerRef.current?.focus();
+    requestAnimationFrame(() => {
+      triggerRef.current?.focus();
+    });
   }, []);
 
-  useFloatingLayer(open, closeLauncher, false, {
-    root: panelRef,
-    returnFocus: triggerRef,
-  });
+  const handleOpenChange = React.useCallback((nextOpen: boolean) => {
+    setOpen(nextOpen);
+    if (!nextOpen) {
+      setQuery('');
+    }
+  }, []);
 
   React.useEffect(() => {
     if (!open) {
@@ -199,11 +212,17 @@ export function AppLauncher({
     searchInputRef.current?.focus();
   }, [open]);
 
+  // Supplement native `popover="auto"` light dismiss for non-popover environments (such as jsdom)
+  // while leaving nested modal `<dialog>` overlays (such as Ctrl+K CommandPalette) untouched.
   React.useEffect(() => {
     if (!open) return;
     const handleMouseDown = (event: MouseEvent) => {
-      const target = event.target as Node;
+      const target = event.target as Node | null;
+      if (!target) return;
       if (panelRef.current?.contains(target) || triggerRef.current?.contains(target)) {
+        return;
+      }
+      if (target instanceof Element && target.closest('dialog')) {
         return;
       }
       setOpen(false);
@@ -250,163 +269,185 @@ export function AppLauncher({
     return (
       <div
         key={mod.id}
-        className="qx-launcher-item"
         data-module={mod.id}
         data-active={isActive ? 'true' : undefined}
+        {...stylex.props(shellStyles.launcherItem, isActive && shellStyles.launcherItemActive)}
       >
         <Link
           href={mod.home}
           prefetch={true}
-          className="qx-launcher-item__link"
           aria-current={isActive ? 'page' : undefined}
+          {...stylex.props(shellStyles.launcherItemLink)}
           onClick={() => {
             setOpen(false);
             setQuery('');
             onNavigate?.(mod);
           }}
         >
-          <span className="qx-launcher-tile" aria-hidden="true">
+          <span
+            aria-hidden="true"
+            {...stylex.props(shellStyles.launcherTile, isActive && shellStyles.launcherTileActive)}
+          >
             <Icon size={18} strokeWidth={1.5} aria-hidden="true" />
           </span>
-          <span className="qx-launcher-item__meta">
-            <span className="qx-launcher-item__top">
-              <span className="qx-launcher-item__name">{mod.name}</span>
-              {isActive ? <span className="qx-launcher-item__badge">Đang mở</span> : null}
+          <span {...stylex.props(shellStyles.launcherItemMeta)}>
+            <span {...stylex.props(shellStyles.launcherItemTop)}>
+              <span {...stylex.props(shellStyles.launcherItemName)}>{mod.name}</span>
+              {isActive ? <Badge variant="info" label="Đang mở" /> : null}
             </span>
-            <span className="qx-launcher-item__desc">{mod.description}</span>
+            <span {...stylex.props(shellStyles.launcherItemDesc)}>{mod.description}</span>
             {matchedSub ? (
-              <span className="qx-launcher-item__match">Chức năng: {matchedSub}</span>
+              <span {...stylex.props(shellStyles.launcherItemMatch)}>Chức năng: {matchedSub}</span>
             ) : null}
           </span>
         </Link>
-        <button
-          type="button"
-          className="qx-launcher-pin"
+        <IconButton
+          variant="ghost"
+          size="sm"
           aria-pressed={isPinned}
-          aria-label={isPinned ? `Bỏ ghim ${mod.name}` : `Ghim ${mod.name}`}
+          label={isPinned ? `Bỏ ghim ${mod.name}` : `Ghim ${mod.name}`}
+          icon={<Pin size={16} strokeWidth={1.5} aria-hidden="true" />}
+          xstyle={isPinned ? shellStyles.launcherPinActive : undefined}
           onClick={(event) => {
             event.stopPropagation();
             togglePin(mod.id);
           }}
-        >
-          <Pin size={16} strokeWidth={1.5} aria-hidden="true" />
-        </button>
+        />
       </div>
     );
   };
 
-  return (
-    <div className="qx-launcher-wrap">
-      <button
-        ref={triggerRef}
-        type="button"
-        className="qx-launcher-trigger"
-        data-module={activeModuleId ?? 'system'}
-        aria-label="Mở App Launcher"
-        aria-haspopup="dialog"
-        aria-expanded={open ? 'true' : 'false'}
-        onClick={() => setOpen((prev) => !prev)}
-      >
-        <LayoutGrid size={18} strokeWidth={1.5} aria-hidden="true" />
-        <span className="qx-launcher-trigger__badge">
-          <span className="qx-launcher-trigger__name">{activeModuleName ?? 'QSystem'}</span>
-        </span>
-      </button>
-
-      {open ? (
-        <div
-          ref={panelRef}
-          role="dialog"
-          aria-label="App Launcher"
-          className="qx-launcher-panel"
-        >
-          <div className="qx-launcher-head">
-            <div className="qx-launcher-head__top">
-              <span className="qx-launcher-head__title">Không gian làm việc</span>
-              <button
-                type="button"
-                className="qx-icon-btn qx-launcher-close"
-                aria-label="Đóng App Launcher"
-                onClick={closeLauncher}
-              >
-                <X size={16} strokeWidth={1.5} aria-hidden="true" />
-              </button>
-            </div>
-            <search className="qx-launcher-search">
-              <Search size={16} strokeWidth={1.5} className="qx-launcher-search__icon" aria-hidden="true" />
-              <input
-                ref={searchInputRef}
-                type="search"
-                spellCheck={false}
-                autoCorrect="off"
-                className="qx-launcher-search__input"
-                placeholder="Tìm ứng dụng hoặc chức năng"
-                aria-label="Tìm ứng dụng hoặc chức năng"
-                value={query}
-                onChange={(event) => setQuery(event.target.value)}
-                onKeyDown={(event) => {
-                  if (
-                    event.key === 'Enter' &&
-                    !event.nativeEvent.isComposing &&
-                    event.nativeEvent.keyCode !== 229 &&
-                    query.trim() &&
-                    matchingModules.length > 0
-                  ) {
-                    event.preventDefault();
-                    panelRef.current?.querySelector<HTMLAnchorElement>('.qx-launcher-item__link')?.click();
-                  }
-                }}
-              />
-              {query ? (
-                <button
-                  type="button"
-                  className="qx-launcher-search__clear"
-                  aria-label="Xóa tìm kiếm"
-                  onClick={() => {
-                    setQuery('');
-                    searchInputRef.current?.focus();
-                  }}
-                >
-                  <X size={16} strokeWidth={1.5} aria-hidden="true" />
-                </button>
-              ) : null}
-            </search>
-          </div>
-
-          <div className="qx-launcher-body">
-            {matchingModules.length === 0 ? (
-              <div className="qx-launcher-empty" role="status">
-                <Search size={18} strokeWidth={1.5} aria-hidden="true" />
-                <p>Không tìm thấy ứng dụng phù hợp với “{query.trim()}”</p>
-              </div>
-            ) : (
-              <>
-                {pinnedModules.length > 0 ? (
-                  <section className="qx-launcher-group" aria-labelledby="qx-launcher-pinned-heading">
-                    <p id="qx-launcher-pinned-heading" className="qx-launcher-group__label">
-                      Đã ghim
-                    </p>
-                    <div className="qx-launcher-list">
-                      {pinnedModules.map(renderModuleCard)}
-                    </div>
-                  </section>
-                ) : null}
-
-                {unpinnedModules.length > 0 ? (
-                  <section className="qx-launcher-group" aria-labelledby="qx-launcher-all-heading">
-                    <p id="qx-launcher-all-heading" className="qx-launcher-group__label">
-                      Tất cả ứng dụng
-                    </p>
-                    <div className="qx-launcher-list">
-                      {unpinnedModules.map(renderModuleCard)}
-                    </div>
-                  </section>
-                ) : null}
-              </>
-            )}
-          </div>
+  const popoverContent = open ? (
+    <div ref={panelRef} {...stylex.props(shellStyles.launcherPanel)}>
+      <div {...stylex.props(shellStyles.launcherHeader)}>
+        <div {...stylex.props(shellStyles.launcherHeaderTop)}>
+          <Text type="supporting" weight="semibold" color="secondary">
+            Không gian làm việc
+          </Text>
+          <IconButton
+            variant="ghost"
+            size="sm"
+            label="Đóng App Launcher"
+            icon={<X size={16} strokeWidth={1.5} aria-hidden="true" />}
+            onClick={closeLauncher}
+          />
         </div>
-      ) : null}
+        <form
+          role="search"
+          onSubmit={(event) => event.preventDefault()}
+          {...stylex.props(shellStyles.searchForm)}
+        >
+          <TextInput
+            ref={searchInputRef}
+            type="search"
+            label="Tìm ứng dụng hoặc chức năng"
+            isLabelHidden
+            hasSpellCheck={false}
+            hasAutoCorrect={false}
+            autoCapitalize="none"
+            enterKeyHint="search"
+            hasAutoFocus
+            hasClear
+            width="100%"
+            startIcon={<Search size={16} strokeWidth={1.5} aria-hidden="true" />}
+            placeholder="Tìm ứng dụng hoặc chức năng"
+            value={query}
+            onChange={(val) => setQuery(val)}
+            onKeyDown={(event) => {
+              if (
+                event.key === 'Enter' &&
+                !event.nativeEvent.isComposing &&
+                event.nativeEvent.keyCode !== 229 &&
+                query.trim() &&
+                matchingModules.length > 0
+              ) {
+                event.preventDefault();
+                bodyRef.current?.querySelector<HTMLAnchorElement>('a')?.click();
+              }
+            }}
+          />
+        </form>
+      </div>
+
+      <div ref={bodyRef} {...stylex.props(shellStyles.launcherBody)}>
+        {matchingModules.length === 0 ? (
+          <div
+            role="status"
+            aria-live="polite"
+            aria-label="Kết quả tìm kiếm"
+            {...stylex.props(shellStyles.launcherEmpty)}
+          >
+            <Search size={18} strokeWidth={1.5} aria-hidden="true" />
+            <Text as="p" type="supporting" color="secondary" justify="center">
+              Không tìm thấy ứng dụng phù hợp với “{query.trim()}”
+            </Text>
+          </div>
+        ) : (
+          <>
+            {pinnedModules.length > 0 ? (
+              <section aria-labelledby={pinnedHeadingId} {...stylex.props(shellStyles.launcherGroup)}>
+                <p id={pinnedHeadingId} {...stylex.props(shellStyles.launcherGroupLabel)}>
+                  Đã ghim
+                </p>
+                <div {...stylex.props(shellStyles.launcherList)}>
+                  {pinnedModules.map(renderModuleCard)}
+                </div>
+              </section>
+            ) : null}
+
+            {unpinnedModules.length > 0 ? (
+              <section aria-labelledby={allHeadingId} {...stylex.props(shellStyles.launcherGroup)}>
+                <p id={allHeadingId} {...stylex.props(shellStyles.launcherGroupLabel)}>
+                  Tất cả ứng dụng
+                </p>
+                <div {...stylex.props(shellStyles.launcherList)}>
+                  {unpinnedModules.map(renderModuleCard)}
+                </div>
+              </section>
+            ) : null}
+          </>
+        )}
+      </div>
+    </div>
+  ) : null;
+
+  return (
+    <div {...stylex.props(shellStyles.launcherWrap)}>
+      <Popover
+        isOpen={open}
+        onOpenChange={handleOpenChange}
+        label="App Launcher"
+        role="dialog"
+        placement="below"
+        alignment="start"
+        width={360}
+        padding={0}
+        hasAutoFocus
+        hasCloseButton={false}
+        content={popoverContent}
+      >
+        {(triggerProps) => (
+          <button
+            ref={(node) => {
+              triggerRef.current = node;
+              triggerProps.ref(node);
+            }}
+            type="button"
+            data-module={activeModuleId ?? 'system'}
+            aria-label="Mở App Launcher"
+            aria-haspopup={triggerProps['aria-haspopup']}
+            aria-expanded={triggerProps['aria-expanded']}
+            aria-controls={triggerProps['aria-controls']}
+            onClick={triggerProps.onClick}
+            {...stylex.props(shellStyles.launcherTrigger)}
+          >
+            <LayoutGrid size={18} strokeWidth={1.5} aria-hidden="true" />
+            <span {...stylex.props(shellStyles.launcherTriggerName)}>
+              {activeModuleName ?? 'QSystem'}
+            </span>
+          </button>
+        )}
+      </Popover>
     </div>
   );
 }

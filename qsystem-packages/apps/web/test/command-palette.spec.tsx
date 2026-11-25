@@ -15,6 +15,7 @@ vi.mock('next/navigation', () => ({
       push(href);
       pathname = href.split('?')[0];
     },
+    prefetch: () => {},
   }),
 }));
 
@@ -59,8 +60,6 @@ const renderShell = () =>
 
 const palette = () => screen.getByRole('dialog', { name: 'Tìm nhanh' });
 
-// React 18 updates flush in a microtask; wrap raw dispatches like the
-// component's own tests do.
 async function pressCtrlK(init: KeyboardEventInit = {}) {
   document.dispatchEvent(new KeyboardEvent('keydown', { key: 'k', ctrlKey: true, bubbles: true, ...init }));
   await Promise.resolve();
@@ -93,9 +92,8 @@ describe('Global Ctrl+K', () => {
     renderShell();
     await user.click(screen.getByRole('button', { name: /Tìm mọi thứ trong QSystem/ }));
 
-    const labelTexts = Array.from(palette().querySelectorAll('.qp-group__label')).map(
-      (node) => node.textContent,
-    );
+    const groups = await within(palette()).findAllByRole('group');
+    const labelTexts = groups.map((node) => node.getAttribute('aria-label'));
     expect(labelTexts.slice(0, 3)).toEqual(['Đi tới', 'Chuyển ứng dụng', 'Thao tác nhanh']);
 
     const options = within(palette()).getAllByRole('option');
@@ -110,7 +108,7 @@ describe('Global Ctrl+K', () => {
     renderShell();
     await user.click(screen.getByRole('button', { name: /Tìm mọi thứ trong QSystem/ }));
 
-    await user.click(within(palette()).getByRole('option', { name: /Danh bạ nhân sự/ }));
+    await user.click(await within(palette()).findByRole('option', { name: /Danh bạ nhân sự/ }));
     expect(push).toHaveBeenCalledWith('/org');
   });
 
@@ -179,56 +177,68 @@ describe('Global Ctrl+K', () => {
     );
 
     await user.click(screen.getByRole('button', { name: /Tìm mọi thứ trong QSystem/ }));
-    const appsGroup = within(palette()).getByRole('group', { name: 'Chuyển ứng dụng' });
+    const appsGroup = await within(palette()).findByRole('group', { name: 'Chuyển ứng dụng' });
     expect(within(appsGroup).getByRole('option', { name: /QTask/ })).toBeInTheDocument();
     expect(within(appsGroup).getByRole('option', { name: /QHRM/ })).toBeInTheDocument();
     expect(within(appsGroup).getByRole('option', { name: /QSocial/ })).toBeInTheDocument();
     expect(within(appsGroup).queryByRole('option', { name: /QCRM/ })).toBeNull();
   });
 
-  it('supports ArrowDown/ArrowUp/Enter navigation and ignores IME composing inside the palette input', async () => {
+  it('supports ArrowDown/ArrowUp/Enter navigation and ignores IME composing (isComposing and keyCode 229)', async () => {
     const user = userEvent.setup();
     renderShell();
     await user.click(screen.getByRole('button', { name: /Tìm mọi thứ trong QSystem/ }));
 
     const input = within(palette()).getByRole('combobox');
-    const options = within(palette()).getAllByRole('option');
-    expect(options[0]).toHaveAttribute('aria-selected', 'true');
+    const options = await within(palette()).findAllByRole('option');
+    expect(input).not.toHaveAttribute('aria-activedescendant');
 
-    // IME composing Enter/ArrowDown must be ignored.
+    await user.keyboard('{ArrowDown}');
+    expect(options[0]).toHaveAttribute('data-highlighted', 'highlighted');
+    expect(input).toHaveAttribute('aria-activedescendant', options[0].id);
+
+    // IME composing ArrowDown/Enter must be ignored even with an option highlighted.
     const composingArrowDown = new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true });
     Object.defineProperty(composingArrowDown, 'isComposing', { value: true });
     input.dispatchEvent(composingArrowDown);
     await Promise.resolve();
-    expect(options[0]).toHaveAttribute('aria-selected', 'true');
+    expect(options[0]).toHaveAttribute('data-highlighted', 'highlighted');
 
     const composingEnter = new KeyboardEvent('keydown', { key: 'Enter', bubbles: true });
     Object.defineProperty(composingEnter, 'isComposing', { value: true });
     input.dispatchEvent(composingEnter);
     await Promise.resolve();
     expect(push).not.toHaveBeenCalled();
+    expect(palette()).toBeInTheDocument();
+
+    const imeKeyCodeEnter = new KeyboardEvent('keydown', { key: 'Enter', keyCode: 229, bubbles: true });
+    input.dispatchEvent(imeKeyCodeEnter);
+    await Promise.resolve();
+    expect(push).not.toHaveBeenCalled();
+    expect(palette()).toBeInTheDocument();
 
     await user.keyboard('{ArrowDown}');
-    expect(options[1]).toHaveAttribute('aria-selected', 'true');
+    expect(options[1]).toHaveAttribute('data-highlighted', 'highlighted');
     await user.keyboard('{ArrowUp}');
-    expect(options[0]).toHaveAttribute('aria-selected', 'true');
+    expect(options[0]).toHaveAttribute('data-highlighted', 'highlighted');
     await user.keyboard('{ArrowDown}{Enter}');
     expect(push).toHaveBeenCalledWith('/');
   });
 
-  it('uses Lucide module icons, Esc keycap, and clean copy without slop badges or animate classes', async () => {
+  it('uses Lucide module icons, Esc keycap, and clean copy without legacy badges or animate classes', async () => {
     const user = userEvent.setup();
     renderShell();
     await user.click(screen.getByRole('button', { name: /Tìm mọi thứ trong QSystem/ }));
 
     const dialog = palette();
-    expect(dialog.querySelector('.qp-app-badge')).toBeNull();
-    expect(dialog.querySelector('.animate__animated')).toBeNull();
+    expect(dialog.querySelector('[class*="qp-"], .animate__animated')).toBeNull();
     expect(dialog.textContent ?? '').not.toContain('QSystem Command');
-    expect(dialog.querySelector('kbd.qp-esc')).toHaveTextContent('Esc');
-    expect(dialog).toHaveTextContent('Esc để đóng');
+    const kbds = Array.from(dialog.querySelectorAll('kbd'));
+    expect(kbds.some((el) => el.textContent === 'Esc')).toBe(true);
+    expect(dialog).toHaveTextContent('Đóng');
+    expect(dialog).toHaveTextContent('Điều hướng');
 
-    const appsGroup = within(dialog).getByRole('group', { name: 'Chuyển ứng dụng' });
+    const appsGroup = await within(dialog).findByRole('group', { name: 'Chuyển ứng dụng' });
     const qtaskOption = within(appsGroup).getByRole('option', { name: /QTask/ });
     expect(qtaskOption.querySelector('svg')).not.toBeNull();
   });

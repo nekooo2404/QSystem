@@ -4,25 +4,37 @@ import * as React from 'react';
 import {
   Eye,
   EyeOff,
-  Mail,
+  Layers,
   Lock,
   LogIn,
-  Sun,
+  Mail,
+  MessageSquareMore,
   Moon,
   SquareCheck,
+  Sun,
   Users,
-  Layers,
-  MessageSquareMore,
-  Check,
-  X,
 } from 'lucide-react';
+import { Banner } from '@astryxdesign/core/Banner';
+import { Button } from '@astryxdesign/core/Button';
+import { Card } from '@astryxdesign/core/Card';
+import { CheckboxInput } from '@astryxdesign/core/CheckboxInput';
+import { Dialog, DialogHeader } from '@astryxdesign/core/Dialog';
+import { Divider } from '@astryxdesign/core/Divider';
+import { Grid } from '@astryxdesign/core/Grid';
+import { Heading } from '@astryxdesign/core/Heading';
+import { HStack } from '@astryxdesign/core/HStack';
+import { InputGroup } from '@astryxdesign/core/InputGroup';
+import { Layout, LayoutContent } from '@astryxdesign/core/Layout';
+import { Link } from '@astryxdesign/core/Link';
+import { Text } from '@astryxdesign/core/Text';
+import { TextInput } from '@astryxdesign/core/TextInput';
+import { VStack } from '@astryxdesign/core/VStack';
+import * as stylex from '@stylexjs/stylex';
 import { LoginSchema } from '@qsystem/contracts';
-import { useFloatingLayer } from '@qsystem/ui';
 import { apiFetch, setAccessToken, ApiError } from '../../lib/api/client';
 import { humanizeApiError } from '../../lib/errors/humanize';
 import { useTheme } from '../../lib/theme';
-import '../../components/shell/shell.css';
-import './login.css';
+import { loginStyles } from './login.styles';
 
 const MODULES = [
   { icon: SquareCheck, name: 'QTask', desc: 'Quản lý công việc & dự án' },
@@ -42,30 +54,25 @@ export default function LoginPage() {
   const [revealed, setRevealed] = React.useState(false);
   const [remember, setRemember] = React.useState(true);
   const [error, setError] = React.useState<string | null>(null);
+  const [fieldErrors, setFieldErrors] = React.useState<{ email?: string; password?: string }>({});
   const [pending, setPending] = React.useState(false);
+  const [logoError, setLogoError] = React.useState(false);
+
   const [forgotOpen, setForgotOpen] = React.useState(false);
   const [forgotEmail, setForgotEmail] = React.useState('');
   const [forgotStatus, setForgotStatus] = React.useState<{
     kind: 'error' | 'success';
     message: string;
   } | null>(null);
+
   const emailInputRef = React.useRef<HTMLInputElement | null>(null);
   const passwordInputRef = React.useRef<HTMLInputElement | null>(null);
-  const forgotTriggerRef = React.useRef<HTMLButtonElement | null>(null);
-  const forgotDialogRef = React.useRef<HTMLDivElement | null>(null);
   const forgotInputRef = React.useRef<HTMLInputElement | null>(null);
-  const forgotBackdropPointerDownRef = React.useRef(false);
 
   const closeForgotDialog = React.useCallback(() => {
     setForgotOpen(false);
     setForgotStatus(null);
   }, []);
-
-  useFloatingLayer(forgotOpen, closeForgotDialog, true, {
-    root: forgotDialogRef,
-    initialFocus: forgotInputRef,
-    returnFocus: forgotTriggerRef,
-  });
 
   function openForgotDialog() {
     setForgotEmail((prev) => prev || email);
@@ -81,6 +88,7 @@ export default function LoginPage() {
         kind: 'error',
         message: 'Vui lòng nhập địa chỉ email công việc hợp lệ.',
       });
+      forgotInputRef.current?.focus();
       return;
     }
     setForgotStatus({
@@ -138,8 +146,13 @@ export default function LoginPage() {
     event.preventDefault();
     const parsed = LoginSchema.safeParse({ email, password, remember });
     if (!parsed.success) {
-      setError('Vui lòng nhập email hợp lệ và mật khẩu.');
       const emailValid = LoginSchema.shape.email.safeParse(email).success;
+      const passwordValid = password.trim().length > 0;
+      setFieldErrors({
+        email: emailValid ? undefined : 'Vui lòng nhập email công việc hợp lệ.',
+        password: passwordValid ? undefined : 'Vui lòng nhập mật khẩu.',
+      });
+      setError('Vui lòng nhập email hợp lệ và mật khẩu.');
       if (!emailValid) {
         emailInputRef.current?.focus();
       } else {
@@ -147,6 +160,7 @@ export default function LoginPage() {
       }
       return;
     }
+    setFieldErrors({});
     setError(null);
     setPending(true);
     try {
@@ -178,291 +192,311 @@ export default function LoginPage() {
   }
 
   return (
-    <main className="lg-root">
-      <section className="lg-brand">
-        <div className="lg-logo">
-          <span className="lg-logo__mark" role="img" aria-label="Logo QTS">
-            Q
-            <img
-              src="/qts-logo.png"
-              alt=""
-              width={48}
-              height={48}
-              fetchPriority="high"
-              onError={(event) => {
-                event.currentTarget.hidden = true;
-              }}
-            />
-          </span>
-          <span className="lg-logo__word">QSystem</span>
-        </div>
-        <h2 className="lg-headline">
-          Không gian làm việc <span>thống nhất</span>
-        </h2>
-        <p className="lg-sub">
-          Kết nối công việc, con người và dữ liệu trong một nền tảng duy nhất cho doanh nghiệp
-        </p>
-        <ul className="lg-modules">
-          {MODULES.map(({ icon: Icon, name, desc }) => (
-            <li key={name}>
-              <span className="lg-modules__tile" aria-hidden="true">
-                <Icon size={18} strokeWidth={1.5} />
-              </span>
-              <span>
-                <b>{name}</b> — {desc}
-              </span>
-            </li>
-          ))}
-        </ul>
+    <main {...stylex.props(loginStyles.root)}>
+      <section aria-label="Giới thiệu QSystem" {...stylex.props(loginStyles.brandPane)}>
+        <div {...stylex.props(loginStyles.brandContent)}>
+          <div {...stylex.props(loginStyles.logoRow)}>
+            <span
+              role="img"
+              aria-label="Logo QTS"
+              data-fallback={logoError ? 'true' : undefined}
+              {...stylex.props(loginStyles.logoMark, logoError && loginStyles.logoMarkFallback)}
+            >
+              {logoError ? (
+                'Q'
+              ) : (
+                <img
+                  src="/qts-logo.png"
+                  alt=""
+                  width={48}
+                  height={48}
+                  fetchPriority="high"
+                  {...stylex.props(loginStyles.logoImg)}
+                  onError={() => setLogoError(true)}
+                />
+              )}
+            </span>
+            <span {...stylex.props(loginStyles.logoWord)}>QSystem</span>
+          </div>
 
-        <div className="lg-preview" aria-label="Bản xem trước không gian làm việc QSystem">
-          <div className="lg-preview__top">
-            <span className="lg-preview__brand">
-              <span className="lg-preview__mark">Q</span>
-              <span>QSystem</span>
-            </span>
-            <span className="lg-preview__status">
-              <span aria-hidden="true" />
-              Đang đồng bộ
-            </span>
-          </div>
-          <div className="lg-preview__body">
-            <div className="lg-preview__rail" aria-hidden="true">
-              <span className="is-active" />
-              <span />
-              <span />
-              <span />
-            </div>
-            <div className="lg-preview__workspace">
-              <div className="lg-preview__crumb">QTask / Công việc của tôi</div>
-              <div className="lg-preview__heading">
-                <strong>Tiến độ hôm nay</strong>
-                <span>17/11/2026</span>
-              </div>
-              <div className="lg-preview__metrics">
-                <span><b>12</b> được giao</span>
-                <span><b>03</b> hôm nay</span>
-                <span><b>76%</b> hoàn thành</span>
-              </div>
-              <div className="lg-preview__list">
-                <div><span className="is-done" /> Rà soát danh sách chi nhánh quý 4 <b>CV-1042</b></div>
-                <div><span /> Hoàn thiện báo giá khách hàng mới <b>CV-1039</b></div>
-                <div><span /> Cập nhật tài liệu hướng dẫn người dùng <b>CV-1038</b></div>
-              </div>
-            </div>
-          </div>
+          <VStack gap={2}>
+            <Heading level={2} type="display-3">
+              Không gian làm việc <span {...stylex.props(loginStyles.headlineAccent)}>thống nhất</span>
+            </Heading>
+            <Text as="p" color="secondary">
+              Kết nối công việc, con người và dữ liệu trong một nền tảng duy nhất cho doanh nghiệp
+            </Text>
+          </VStack>
+
+          <ul {...stylex.props(loginStyles.modulesList)}>
+            {MODULES.map(({ icon: Icon, name, desc }) => (
+              <li key={name} {...stylex.props(loginStyles.moduleItem)}>
+                <span aria-hidden="true" {...stylex.props(loginStyles.moduleTile)}>
+                  <Icon size={18} strokeWidth={1.5} aria-hidden="true" />
+                </span>
+                <span {...stylex.props(loginStyles.moduleMeta)}>
+                  <span {...stylex.props(loginStyles.moduleName)}>{name}</span>
+                  <span {...stylex.props(loginStyles.moduleDesc)}>{desc}</span>
+                </span>
+              </li>
+            ))}
+          </ul>
+        </div>
+
+        <div {...stylex.props(loginStyles.brandFootnote)}>
+          <Text as="p" type="supporting" color="secondary">
+            Nền tảng vận hành tập trung dành riêng cho doanh nghiệp QTS — bảo mật phiên, phân quyền rõ ràng theo vai trò.
+          </Text>
         </div>
       </section>
 
-      <div className="lg-panel">
-        <div className="lg-theme" role="group" aria-label="Chuyển giao diện">
-          <button
-            type="button"
-            aria-pressed={theme === 'light'}
-            aria-label="Chuyển giao diện sáng"
-            onClick={() => setTheme('light')}
-          >
-            <Sun size={16} strokeWidth={1.5} aria-hidden="true" />
-            <span>Sáng</span>
-          </button>
-          <button
-            type="button"
-            aria-pressed={theme === 'dark'}
-            aria-label="Chuyển giao diện tối"
-            onClick={() => setTheme('dark')}
-          >
-            <Moon size={16} strokeWidth={1.5} aria-hidden="true" />
-            <span>Tối</span>
-          </button>
+      <div {...stylex.props(loginStyles.formPane)}>
+        <div {...stylex.props(loginStyles.themeBar)}>
+          <div role="group" aria-label="Chuyển giao diện" {...stylex.props(loginStyles.themeGroup)}>
+            <Button
+              type="button"
+              size="sm"
+              variant={theme === 'light' ? 'secondary' : 'ghost'}
+              aria-pressed={theme === 'light'}
+              label="Chuyển giao diện sáng"
+              icon={<Sun size={16} strokeWidth={1.5} aria-hidden="true" />}
+              onClick={() => setTheme('light')}
+            >
+              Sáng
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              variant={theme === 'dark' ? 'secondary' : 'ghost'}
+              aria-pressed={theme === 'dark'}
+              label="Chuyển giao diện tối"
+              icon={<Moon size={16} strokeWidth={1.5} aria-hidden="true" />}
+              onClick={() => setTheme('dark')}
+            >
+              Tối
+            </Button>
+          </div>
         </div>
 
-        <section className="lg-card" aria-labelledby="lg-title">
-          <h1 id="lg-title">Đăng nhập</h1>
-          <p className="lg-card__sub">Sử dụng tài khoản công việc để truy cập hệ thống</p>
+        <div {...stylex.props(loginStyles.formWrap)}>
+          <Card padding={6} elevation="low" xstyle={loginStyles.card} aria-labelledby="login-title">
+            <VStack gap={5} width="100%">
+              <VStack gap={1}>
+                <Heading id="login-title" level={1}>
+                  Đăng nhập
+                </Heading>
+                <Text as="p" type="supporting" color="secondary">
+                  Sử dụng tài khoản công việc để truy cập hệ thống
+                </Text>
+              </VStack>
 
-          <form onSubmit={handleSubmit} noValidate>
-            <label htmlFor="email" className="lg-label">Email công việc</label>
-            <div className="lg-input">
-              <Mail size={18} strokeWidth={1.5} aria-hidden="true" />
-              <input
-                ref={emailInputRef}
-                id="email"
-                name="email"
-                type="email"
-                autoComplete="username"
-                spellCheck={false}
-                enterKeyHint="next"
-                aria-invalid={Boolean(error && !LoginSchema.shape.email.safeParse(email).success)}
-                placeholder="Nhập email của bạn"
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
-              />
-            </div>
-
-            <label htmlFor="password" className="lg-label">Mật khẩu</label>
-            <div className="lg-input">
-              <Lock size={18} strokeWidth={1.5} aria-hidden="true" />
-              <input
-                ref={passwordInputRef}
-                id="password"
-                name="password"
-                type={revealed ? 'text' : 'password'}
-                autoComplete="current-password"
-                enterKeyHint="done"
-                aria-invalid={Boolean(error && !password)}
-                placeholder="Nhập mật khẩu"
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-              />
-              <button
-                type="button"
-                className="lg-reveal"
-                onClick={() => setRevealed((v) => !v)}
-                aria-pressed={revealed}
-                aria-label={revealed ? 'Ẩn mật khẩu' : 'Hiện mật khẩu'}
-              >
-                {revealed ? <EyeOff size={18} strokeWidth={1.5} /> : <Eye size={18} strokeWidth={1.5} />}
-              </button>
-            </div>
-
-            <div className="lg-row">
-              <label className="lg-check">
-                <input
-                  type="checkbox"
-                  name="remember"
-                  checked={remember}
-                  onChange={(e) => setRemember(e.target.checked)}
+              <form onSubmit={handleSubmit} noValidate aria-labelledby="login-title" {...stylex.props(loginStyles.form)}>
+                <TextInput
+                  ref={emailInputRef}
+                  id="email"
+                  htmlName="email"
+                  type="email"
+                  label="Email công việc"
+                  isRequired
+                  autoComplete="username"
+                  hasSpellCheck={false}
+                  hasAutoCorrect={false}
+                  autoCapitalize="none"
+                  enterKeyHint="next"
+                  placeholder="Nhập email của bạn"
+                  width="100%"
+                  startIcon={<Mail size={18} strokeWidth={1.5} aria-hidden="true" />}
+                  value={email}
+                  onChange={(nextValue) => {
+                    setEmail(nextValue);
+                    if (fieldErrors.email && LoginSchema.shape.email.safeParse(nextValue).success) {
+                      setFieldErrors((prev) => ({ ...prev, email: undefined }));
+                    }
+                  }}
+                  status={
+                    fieldErrors.email ? { type: 'error', message: fieldErrors.email } : undefined
+                  }
                 />
-                <span className="lg-check__box" aria-hidden="true">
-                  <Check size={14} strokeWidth={2} />
-                </span>
-                Ghi nhớ đăng nhập
-              </label>
-              <button
-                ref={forgotTriggerRef}
-                type="button"
-                className="lg-link lg-link--btn"
-                onClick={openForgotDialog}
-              >
-                Quên mật khẩu?
-              </button>
-            </div>
 
-            {error ? (
-              <p role="alert" className="lg-error">
-                {error}
-              </p>
-            ) : null}
+                <InputGroup
+                  label="Mật khẩu"
+                  isRequired
+                  status={
+                    fieldErrors.password
+                      ? { type: 'error', message: fieldErrors.password }
+                      : undefined
+                  }
+                >
+                  <TextInput
+                    ref={passwordInputRef}
+                    id="password"
+                    htmlName="password"
+                    label=""
+                    isLabelHidden
+                    isRequired
+                    type={revealed ? 'text' : 'password'}
+                    autoComplete="current-password"
+                    enterKeyHint="done"
+                    placeholder="Nhập mật khẩu"
+                    width="100%"
+                    startIcon={<Lock size={18} strokeWidth={1.5} aria-hidden="true" />}
+                    value={password}
+                    onChange={(nextValue) => {
+                      setPassword(nextValue);
+                      if (fieldErrors.password && nextValue.trim().length > 0) {
+                        setFieldErrors((prev) => ({ ...prev, password: undefined }));
+                      }
+                    }}
+                  />
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    isIconOnly
+                    aria-pressed={revealed}
+                    label={revealed ? 'Ẩn mật khẩu' : 'Hiện mật khẩu'}
+                    icon={
+                      revealed ? (
+                        <EyeOff size={18} strokeWidth={1.5} aria-hidden="true" />
+                      ) : (
+                        <Eye size={18} strokeWidth={1.5} aria-hidden="true" />
+                      )
+                    }
+                    onClick={() => setRevealed((v) => !v)}
+                  />
+                </InputGroup>
 
-            <button
-              type="submit"
-              className="lg-submit"
-              data-variant="primary"
-              disabled={pending}
-              aria-busy={pending}
-            >
-              <LogIn size={18} strokeWidth={1.5} aria-hidden="true" />
-              {pending ? 'Đang đăng nhập…' : 'Đăng nhập'}
-            </button>
-          </form>
+                <div {...stylex.props(loginStyles.optionsRow)}>
+                  <CheckboxInput
+                    label="Ghi nhớ đăng nhập"
+                    htmlName="remember"
+                    value={remember}
+                    onChange={(checked) => setRemember(checked)}
+                  />
+                  <button
+                    type="button"
+                    {...stylex.props(loginStyles.forgotButton)}
+                    onClick={openForgotDialog}
+                  >
+                    Quên mật khẩu?
+                  </button>
+                </div>
 
-          <div className="lg-divider"><span>Hoặc đăng nhập bằng</span></div>
+                {error ? <Banner status="error" role="alert" title={error} /> : null}
 
-          <div className="lg-sso">
-            <button type="button" onClick={() => handleSsoLogin('Google Workspace')}>
-              <GoogleLogo />
-              Google Workspace
-            </button>
-            <button type="button" onClick={() => handleSsoLogin('Microsoft 365')}>
-              <MicrosoftLogo />
-              Microsoft 365
-            </button>
-          </div>
+                <Button
+                  type="submit"
+                  variant="primary"
+                  size="lg"
+                  width="100%"
+                  isLoading={pending}
+                  icon={<LogIn size={18} strokeWidth={1.5} aria-hidden="true" />}
+                  label={pending ? 'Đang đăng nhập…' : 'Đăng nhập'}
+                />
+              </form>
 
-          <p className="lg-foot">
-            Cần hỗ trợ đăng nhập? Liên hệ <a className="lg-link" href="mailto:hotro@qsystem.vn">Quản trị hệ thống</a>
-          </p>
-        </section>
+              <Divider label="Hoặc đăng nhập bằng" />
+
+              <Grid gap={3} columns={2} width="100%">
+                <Button
+                  type="button"
+                  variant="secondary"
+                  width="100%"
+                  icon={<GoogleLogo />}
+                  label="Google Workspace"
+                  onClick={() => handleSsoLogin('Google Workspace')}
+                />
+                <Button
+                  type="button"
+                  variant="secondary"
+                  width="100%"
+                  icon={<MicrosoftLogo />}
+                  label="Microsoft 365"
+                  onClick={() => handleSsoLogin('Microsoft 365')}
+                />
+              </Grid>
+
+              <Text as="p" type="supporting" color="secondary" justify="center">
+                Cần hỗ trợ đăng nhập? Liên hệ{' '}
+                <Link href="mailto:hotro@qsystem.vn">Quản trị hệ thống</Link>
+              </Text>
+            </VStack>
+          </Card>
+        </div>
+
+        <span aria-hidden="true" />
       </div>
 
-      {forgotOpen ? (
-        <div
-          className="lg-forgot-backdrop"
-          role="presentation"
-          onPointerDown={(e) => {
-            forgotBackdropPointerDownRef.current = e.target === e.currentTarget;
-          }}
-          onClick={(e) => {
-            if (e.target === e.currentTarget && forgotBackdropPointerDownRef.current) {
-              closeForgotDialog();
-            }
-            forgotBackdropPointerDownRef.current = false;
-          }}
-        >
-          <div
-            ref={forgotDialogRef}
-            tabIndex={-1}
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="lg-forgot-title"
-            className="lg-forgot-dialog"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="lg-forgot-head">
-              <h2 id="lg-forgot-title" className="lg-forgot-title">
-                Khôi phục mật khẩu
-              </h2>
-              <button
-                type="button"
-                className="lg-forgot-close"
-                aria-label="Đóng hộp thoại khôi phục mật khẩu"
-                onClick={closeForgotDialog}
+      <Dialog
+        isOpen={forgotOpen}
+        onOpenChange={(isOpen) => {
+          if (!isOpen) closeForgotDialog();
+        }}
+        purpose="info"
+        width={460}
+        padding={0}
+      >
+        <Layout
+          height="auto"
+          header={
+            <DialogHeader
+              title="Khôi phục mật khẩu"
+              onOpenChange={(isOpen) => {
+                if (!isOpen) closeForgotDialog();
+              }}
+            />
+          }
+          content={
+            <LayoutContent padding={4}>
+              <form
+                onSubmit={handleForgotSubmit}
+                noValidate
+                {...stylex.props(loginStyles.forgotForm)}
               >
-                <X size={16} strokeWidth={1.5} aria-hidden="true" />
-              </button>
-            </div>
-            <p className="lg-forgot-desc">
-              Nhập email công việc của bạn. Nếu tài khoản tồn tại trong hệ thống, hướng dẫn đặt lại mật khẩu sẽ được gửi tới hộp thư này.
-            </p>
-            <form onSubmit={handleForgotSubmit} noValidate>
-              <label htmlFor="lg-forgot-email" className="lg-label">
-                Email nhận hướng dẫn
-              </label>
-              <div className="lg-input">
-                <Mail size={18} strokeWidth={1.5} aria-hidden="true" />
-                <input
+                <Text as="p" type="supporting" color="secondary">
+                  Nhập email công việc của bạn. Nếu tài khoản tồn tại trong hệ thống, hướng dẫn đặt lại mật khẩu sẽ được gửi tới hộp thư này.
+                </Text>
+
+                <TextInput
                   ref={forgotInputRef}
-                  id="lg-forgot-email"
-                  name="forgotEmail"
+                  id="forgot-email"
+                  htmlName="forgotEmail"
                   type="email"
+                  label="Email nhận hướng dẫn"
                   autoComplete="email"
+                  hasSpellCheck={false}
+                  hasAutoCorrect={false}
+                  autoCapitalize="none"
+                  hasAutoFocus
                   placeholder="ten@congty.vn"
+                  width="100%"
+                  startIcon={<Mail size={18} strokeWidth={1.5} aria-hidden="true" />}
                   value={forgotEmail}
-                  onChange={(e) => setForgotEmail(e.target.value)}
+                  onChange={(nextValue) => setForgotEmail(nextValue)}
+                  aria-invalid={forgotStatus?.kind === 'error' ? 'true' : undefined}
                 />
-              </div>
 
-              {forgotStatus ? (
-                <p
-                  role={forgotStatus.kind === 'error' ? 'alert' : 'status'}
-                  className={forgotStatus.kind === 'error' ? 'lg-error' : 'lg-forgot-status'}
-                >
-                  {forgotStatus.message}
-                </p>
-              ) : null}
+                {forgotStatus ? (
+                  <Banner
+                    status={forgotStatus.kind}
+                    role={forgotStatus.kind === 'error' ? 'alert' : 'status'}
+                    title={forgotStatus.message}
+                  />
+                ) : null}
 
-              <div className="lg-forgot-actions">
-                <button type="button" className="lg-forgot-cancel" onClick={closeForgotDialog}>
-                  Đóng
-                </button>
-                <button type="submit" className="lg-forgot-submit">
-                  Gửi yêu cầu
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
-      ) : null}
+                <HStack gap={2} hAlign="end">
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    label="Hủy"
+                    onClick={closeForgotDialog}
+                  />
+                  <Button type="submit" variant="primary" label="Gửi yêu cầu" />
+                </HStack>
+              </form>
+            </LayoutContent>
+          }
+        />
+      </Dialog>
     </main>
   );
 }

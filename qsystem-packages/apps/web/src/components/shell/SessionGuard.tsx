@@ -2,9 +2,12 @@
 
 import * as React from 'react';
 import { useRouter } from 'next/navigation';
+import * as stylex from '@stylexjs/stylex';
 import { MeResponseSchema, type MeResponse } from '@qsystem/contracts';
 import { apiFetch } from '../../lib/api/client';
 import { AppWorkspaceShell } from './AppWorkspaceShell';
+import { LoadingSkeleton } from '../ui';
+import { shellStyles } from './shell.styles';
 import { SessionProvider } from '../../lib/auth/session-context';
 
 const PROFILE_STORAGE_KEY = 'qsystem:account:profile:v1';
@@ -88,10 +91,12 @@ export function SessionGuard({ children }: { children: React.ReactNode }) {
   }, [router]);
 
   // Rendering the shell before the session lands would flash an empty account
-  // menu; the page area stays empty for the one round-trip.
+  // menu; the page area renders a clean loading skeleton for the round-trip.
   if (!me) {
     return (
-      <div role="status" aria-busy="true" aria-label="Đang xác nhận phiên đăng nhập" className="qs-session-loading" />
+      <div {...stylex.props(shellStyles.sessionLoading)}>
+        <LoadingSkeleton rows={5} label="Đang xác nhận phiên đăng nhập" />
+      </div>
     );
   }
 
