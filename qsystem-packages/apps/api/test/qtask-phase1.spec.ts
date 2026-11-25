@@ -583,4 +583,145 @@ describe('QTask Phase 1 Expansion API (Workflow, Checklists, Subtasks, Dependenc
       .expect(200);
     expect(complete2.body.spawnedNextTask).toBeNull();
   });
+
+  it('enforces FLOW2_MONITOR_ONLY on child mutations, cross-scope cycle/RLS safety, duplicate convert guard, and strict version/date validation', async () => {
+    // 1. C1: DIRECT-flow task blocks MANAGER on checklist, dependencies, and tags
+    const directRes = await request(app.getHttpServer())
+      .post('/org/tasks')
+      .set('Authorization', `Bearer ${directorToken}`)
+      .send({
+        title: `Direct Flow Task ${runId}`,
+        what: `Direct Flow Task ${runId}`,
+        who: employeeAId,
+        when: '2026-12-20',
+        where: 'QTask',
+        dueDate: '2026-12-20',
+        assigneeId: employeeAId,
+        departmentId: deptAId,
+        flow: 'DIRECT',
+      })
+      .expect(201);
+    const directTaskId = directRes.body.task.id as string;
+
+    const mgrChkBlock = await request(app.getHttpServer())
+      .post(`/org/tasks/${directTaskId}/checklist`)
+      .set('Authorization', `Bearer ${managerToken}`)
+      .send({ title: 'Manager should be blocked' })
+      .expect(403);
+    expect(mgrChkBlock.body.code).toBe('FLOW2_MONITOR_ONLY');
+
+    await request(app.getHttpServer())
+      .put(`/org/tasks/${directTaskId}/tags`)
+      .set('Authorization', `Bearer ${managerToken}`)
+      .send({ tagIds: [] })
+      .expect(403);
+
+    // 2. C2 & C3: Cross-department dependency neither crashes EmpA GET /org/tasks (500) nor allows cross-scope cycle
+    const deptBTaskRes = await request(app.getHttpServer())
+      .post('/org/tasks')
+      .set('Authorization', `Bearer ${directorToken}`)
+      .send({
+        title: `Hidden DeptB Task ${runId}`,
+        what: `Hidden DeptB Task ${runId}`,
+        who: employeeBId,
+        when: '2026-12-21',
+        where: 'QTask',
+        dueDate: '2026-12-21',
+        assigneeId: employeeBId,
+        departmentId: deptBId,
+      })
+      .expect(201);
+    const hiddenBId = deptBTaskRes.body.task.id as string;
+
+    const empAC3Res = await request(app.getHttpServer())
+      .post('/org/tasks')
+      .set('Authorization', `Bearer ${directorToken}`)
+      .send({
+        title: `Visible DeptA C3 ${runId}`,
+        what: `Visible DeptA C3 ${runId}`,
+        who: employeeAId,
+        when: '2026-12-22',
+        where: 'QTask',
+        dueDate: '2026-12-22',
+        assigneeId: employeeAId,
+        departmentId: deptAId,
+      })
+      .expect(201);
+    const visibleC3Id = empAC3Res.body.task.id as string;
+
+    // Director links visibleC3 -> hiddenB -> directTask (both endpoints in Dept A, middle node in Dept B)
+    await request(app.getHttpServer())
+      .post(`/org/tasks/${visibleC3Id}/dependencies`)
+      .set('Authorization', `Bearer ${directorToken}`)
+      .send({ dependsOnTaskId: hiddenBId })
+      .expect(201);
+    await request(app.getHttpServer())
+      .post(`/org/tasks/${hiddenBId}/dependencies`)
+      .set('Authorization', `Bearer ${directorToken}`)
+      .send({ dependsOnTaskId: directTaskId })
+      .expect(201);
+
+    // C2: EmpA calling GET /org/tasks and GET /dependencies must NOT crash with 500 despite hiddenBId
+    await request(app.getHttpServer())
+      .get(`/org/tasks?q=${encodeURIComponent(`Visible DeptA C3 ${runId}`)}`)
+      .set('Authorization', `Bearer ${empAToken}`)
+      .expect(200);
+    await request(app.getHttpServer())
+      .get(`/org/tasks/${visibleC3Id}/dependencies`)
+      .set('Authorization', `Bearer ${empAToken}`)
+      .expect(200);
+
+    // C3: EmpA trying to link directTask -> visibleC3 must STILL detect transitive cycle through hiddenBId!
+    const crossScopeCycle = await request(app.getHttpServer())
+      .post(`/org/tasks/${directTaskId}/dependencies`)
+      .set('Authorization', `Bearer ${empAToken}`)
+      .send({ dependsOnTaskId: visibleC3Id })
+      .expect(409);
+    expect(crossScopeCycle.body.code).toBe('DEPENDENCY_CYCLE');
+
+    // 3. I1 & I2: Checklist position monotonic after deletion + duplicate convert rejected with 409
+    const i1 = await request(app.getHttpServer())
+      .post(`/org/tasks/${directTaskId}/checklist`)
+      .set('Authorization', `Bearer ${empAToken}`)
+      .send({ title: 'Item pos 0' })
+      .expect(201);
+    const i2 = await request(app.getHttpServer())
+      .post(`/org/tasks/${directTaskId}/checklist`)
+      .set('Authorization', `Bearer ${empAToken}`)
+      .send({ title: 'Item pos 1' })
+      .expect(201);
+    await request(app.getHttpServer())
+      .delete(`/org/tasks/${directTaskId}/checklist/${i1.body.item.id}`)
+      .set('Authorization', `Bearer ${empAToken}`)
+      .expect(200);
+    const i3 = await request(app.getHttpServer())
+      .post(`/org/tasks/${directTaskId}/checklist`)
+      .set('Authorization', `Bearer ${empAToken}`)
+      .send({ title: 'Item pos 2 (no collision with pos 1)' })
+      .expect(201);
+    expect(i3.body.item.position).toBeGreaterThan(i2.body.item.position);
+
+    await request(app.getHttpServer())
+      .post(`/org/tasks/${directTaskId}/checklist/${i2.body.item.id}/convert`)
+      .set('Authorization', `Bearer ${empAToken}`)
+      .send({})
+      .expect(201);
+    await request(app.getHttpServer())
+      .post(`/org/tasks/${directTaskId}/checklist/${i2.body.item.id}/convert`)
+      .set('Authorization', `Bearer ${empAToken}`)
+      .send({})
+      .expect(409);
+
+    // 4. I3: Invalid version string & non-ISO dueDate return 400 (never 500)
+    await request(app.getHttpServer())
+      .patch(`/org/tasks/${directTaskId}`)
+      .set('Authorization', `Bearer ${empAToken}`)
+      .send({ status: 'Đang làm', version: 'not-a-number' })
+      .expect(400);
+    await request(app.getHttpServer())
+      .patch(`/org/tasks/${directTaskId}`)
+      .set('Authorization', `Bearer ${empAToken}`)
+      .send({ dueDate: '12/31/2099' })
+      .expect(400);
+  });
 });

@@ -118,7 +118,7 @@ export function scopeFor(model: ModelName, viewer: ScopeViewer): Where | undefin
       const taskScope = viewer.role === 'MANAGER'
         ? { OR: [{ ownerId: viewer.id }, { assigneeId: viewer.id }, { departmentId: managed }] }
         : { OR: [{ ownerId: viewer.id }, { assigneeId: viewer.id }] };
-      return { OR: [{ task: taskScope }, { dependsOnTask: taskScope }] };
+      return { AND: [{ task: taskScope }, { dependsOnTask: taskScope }] };
     }
     case 'tag':
       return undefined;
@@ -204,7 +204,7 @@ export function isAllowed(model: ModelName, viewer: ScopeViewer, row: Row): bool
     case 'taskDependency': {
       const task = row.task as Row | undefined;
       const dep = row.dependsOnTask as Row | undefined;
-      return (!!task && isAllowed('task', viewer, task)) || (!!dep && isAllowed('task', viewer, dep));
+      return !!task && isAllowed('task', viewer, task) && !!dep && isAllowed('task', viewer, dep);
     }
     case 'tag':
       return true;
@@ -405,6 +405,10 @@ const hooksFor = (model: ModelName, reader: ScopedReader): Record<string, (hook:
         notification: hooksFor('notification', client as ScopedReader),
         file: hooksFor('file', client as ScopedReader),
         task: hooksFor('task', client as ScopedReader),
+        taskChecklistItem: hooksFor('taskChecklistItem', client as ScopedReader),
+        taskDependency: hooksFor('taskDependency', client as ScopedReader),
+        tag: hooksFor('tag', client as ScopedReader),
+        taskTag: hooksFor('taskTag', client as ScopedReader),
       },
     }),
   );

@@ -206,8 +206,12 @@ describe('contracts', () => {
       recurrenceRule: null,
       recurrenceEndDate: null,
       tagIds: [],
+      version: '2',
     });
     expect(updatedTask.parentTaskId).toBeNull();
+    expect(updatedTask.version).toBe(2);
+    expect(UpdateTaskSchema.safeParse({ status: 'Đang làm', version: 'bad' }).success).toBe(false);
+    expect(UpdateTaskSchema.safeParse({ status: 'Đang làm', version: null }).success).toBe(false);
 
     const query = TaskQuerySchema.parse({
       status: 'Quá hạn',

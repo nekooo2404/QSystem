@@ -316,7 +316,22 @@ function scopedDelegate<T extends object>(delegate: T, model: ModelName, viewer:
       }
       if (SINGLE_READS.has(dProp)) {
         return async (args?: Record<string, unknown>) => {
-          const row = (await bound(args)) as Record<string, unknown> | null;
+          const needsAutoInclude =
+            args?.select === undefined &&
+            (TASK_CHILD_PREIMAGE_MODELS.has(model) || model === 'taskDependency');
+          const injectedInclude = needsAutoInclude
+            ? {
+                ...(args?.include && typeof args.include === 'object'
+                  ? (args.include as Record<string, unknown>)
+                  : {}),
+                ...(TASK_CHILD_PREIMAGE_MODELS.has(model)
+                  ? { task: true }
+                  : { task: true, dependsOnTask: true }),
+              }
+            : args?.include;
+          const queryArgs =
+            injectedInclude !== undefined ? { ...(args ?? {}), include: injectedInclude } : args;
+          const row = (await bound(queryArgs)) as Record<string, unknown> | null;
           if (row && !resolvedIsAllowed(model, viewer, row, 'read')) {
             if (dProp.endsWith('OrThrow')) throw new Error(SCOPED_ACCESS_DENIED);
             return null;
@@ -539,6 +554,22 @@ export class PrismaService extends PrismaClient implements OnModuleDestroy {
       SELECT nextval('task_code_seq') AS code
     `;
     return `CV-${rows[0].code}`;
+  }
+
+  /** Cross-scope parent hierarchy cycle check via SECURITY DEFINER SQL. */
+  async checkParentCycle(taskId: string | null, parentTaskId: string): Promise<boolean> {
+    const rows = await this.$queryRaw<Array<{ cycle: boolean }>>`
+      SELECT app_would_create_parent_cycle(${taskId}, ${parentTaskId}) AS cycle
+    `;
+    return Boolean(rows[0]?.cycle);
+  }
+
+  /** Cross-scope task dependency cycle check via SECURITY DEFINER SQL. */
+  async checkDependencyCycle(taskId: string, dependsOnTaskId: string): Promise<boolean> {
+    const rows = await this.$queryRaw<Array<{ cycle: boolean }>>`
+      SELECT app_would_create_dependency_cycle(${taskId}, ${dependsOnTaskId}) AS cycle
+    `;
+    return Boolean(rows[0]?.cycle);
   }
 
   async onModuleDestroy(): Promise<void> {

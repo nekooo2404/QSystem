@@ -128,6 +128,7 @@ export const UpdateTaskSchema = z
     recurrenceRule: TaskRecurrenceRuleSchema.nullable().optional(),
     recurrenceEndDate: z.string().min(1).nullable().optional(),
     tagIds: z.array(z.string().min(1)).max(20).optional(),
+    version: z.coerce.number().int().min(1).optional(),
     flow: z.string().optional(),
     action: z.string().optional(),
   })
@@ -152,6 +153,14 @@ export const TaskQuerySchema = z.object({
   workPackageId: z.string().min(1).optional(),
   parentTaskId: z.string().min(1).optional(),
   tagId: z.string().min(1).optional(),
+  tagIds: z
+    .union([z.string().min(1), z.array(z.string().min(1))])
+    .transform((v) =>
+      (Array.isArray(v) ? v : v.split(','))
+        .map((item) => item.trim())
+        .filter(Boolean),
+    )
+    .optional(),
   q: z.string().optional(),
   page: z.coerce.number().int().min(1).default(1),
   pageSize: z.coerce.number().int().min(1).max(100).default(20),

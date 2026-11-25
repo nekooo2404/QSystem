@@ -67,7 +67,7 @@ export class SensorsInterceptor implements NestInterceptor {
     if (cleanPath.startsWith('/org/tasks/') && req.method === 'PATCH') {
       const body = (req.body ?? {}) as { flow?: unknown; action?: unknown };
       if (viewer?.role === 'MANAGER' && body.flow === 'DIRECT') {
-        const entityId = cleanPath.split('/').pop() ?? 'unknown';
+        const entityId = cleanPath.split('/')[3] || 'unknown';
         await this.prisma.withIdentity(viewer.id, (tx) =>
           tx.auditLog.create({
             data: {
