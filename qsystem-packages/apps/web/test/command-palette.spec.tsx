@@ -152,9 +152,44 @@ describe('Global Ctrl+K', () => {
     await user.type(within(palette()).getByRole('combobox'), 'báo cáo');
 
     expect(await within(palette()).findByRole('alert')).toHaveTextContent(/Chưa tìm được tài liệu/);
-    await user.click(within(palette()).getByRole('button', { name: 'Thử lại' }));
+    const retryButton = within(palette()).getByRole('button', { name: 'Thử lại' });
+    await user.click(retryButton);
+    expect(within(palette()).getByRole('combobox')).toHaveFocus();
     expect(await within(palette()).findByRole('option', { name: /Báo cáo quý IV/ })).toBeInTheDocument();
     expect(searchCalls).toBe(2);
+  });
+
+  it('resets error state when closed via Ctrl+K and reopened', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL) => {
+        const url = String(input);
+        if (url.startsWith('/api/search')) {
+          return json(503, { code: 'INTERNAL' });
+        }
+        if (url === '/api/notifications') return json(200, []);
+        return json(200, { ok: true });
+      }),
+    );
+
+    const user = userEvent.setup();
+    renderShell();
+    const opener = screen.getByRole('button', { name: /Tìm mọi thứ trong QSystem/ });
+    await user.click(opener);
+    await user.type(within(palette()).getByRole('combobox'), 'báo cáo');
+
+    const alert = await within(palette()).findByRole('alert');
+    expect(alert).toHaveTextContent(/Chưa tìm được tài liệu/);
+
+    // Move focus to the non-input retry button so Ctrl+K global toggle activates.
+    within(palette()).getByRole('button', { name: 'Thử lại' }).focus();
+    await pressCtrlK();
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Tìm nhanh' })).toBeNull());
+    await waitFor(() => expect(opener).toHaveFocus());
+
+    await pressCtrlK();
+    expect(palette()).toBeInTheDocument();
+    expect(within(palette()).queryByRole('alert')).toBeNull();
   });
 
   it('filters Chuyển ứng dụng in Ctrl+K according to EMPLOYEE module permissions', async () => {

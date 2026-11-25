@@ -245,6 +245,7 @@ export function AppWorkspaceShell({ children, me, allowedModuleIds }: AppWorkspa
   const router = useRouter();
   const searchParams = useSearchParams();
   const isBelowLg = useMediaQuery('(width < 1024px)', false);
+  const isCompactTopBar = useMediaQuery('(width < 640px)', false);
 
   const [items, setItems] = React.useState<NotificationItem[]>([]);
   const [myTaskCount, setMyTaskCount] = React.useState<number | null>(null);
@@ -575,9 +576,16 @@ export function AppWorkspaceShell({ children, me, allowedModuleIds }: AppWorkspa
           <Button
             variant="secondary"
             size="sm"
+            isIconOnly={isCompactTopBar}
             label="Tìm mọi thứ trong QSystem"
             icon={<Search size={16} strokeWidth={1.5} aria-hidden="true" />}
-            endContent={<Kbd keys="mod+k" />}
+            endContent={
+              isCompactTopBar ? undefined : (
+                <span {...stylex.props(shellStyles.searchTriggerKbd)}>
+                  <Kbd keys="mod+k" />
+                </span>
+              )
+            }
             onClick={() => setPaletteOpen(true)}
           >
             <span {...stylex.props(shellStyles.searchTriggerLabel)}>Tìm trong QSystem</span>
@@ -585,10 +593,13 @@ export function AppWorkspaceShell({ children, me, allowedModuleIds }: AppWorkspa
           <Button
             variant="secondary"
             size="sm"
+            isIconOnly={isCompactTopBar}
             label="Giao việc mới"
             icon={<Plus size={16} strokeWidth={1.5} aria-hidden="true" />}
             onClick={() => setQuickTaskOpen(true)}
-          />
+          >
+            <span {...stylex.props(shellStyles.createTaskLabel)}>Giao việc mới</span>
+          </Button>
           <div {...stylex.props(shellStyles.notifWrap)}>
             <IconButton
               href="/notifications"

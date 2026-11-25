@@ -77,6 +77,8 @@ describe('/login', () => {
 
     await user.click(submit);
     expect(email).toHaveFocus();
+    expect(email).toHaveAttribute('aria-invalid', 'true');
+    expect(password).toHaveAttribute('aria-invalid', 'true');
     const emptyAlert = screen.getByText('Vui lòng nhập email hợp lệ và mật khẩu.').closest('[role="alert"]');
     expect(emptyAlert).toBeInTheDocument();
     expect(screen.getAllByText('Vui lòng nhập email công việc hợp lệ.').length).toBeGreaterThan(0);
@@ -84,6 +86,8 @@ describe('/login', () => {
     await user.type(email, 'minhtuan@qsystem.vn');
     await user.click(submit);
     expect(password).toHaveFocus();
+    expect(email).not.toHaveAttribute('aria-invalid', 'true');
+    expect(password).toHaveAttribute('aria-invalid', 'true');
     const passwordAlert = screen.getByText('Vui lòng nhập email hợp lệ và mật khẩu.').closest('[role="alert"]');
     expect(passwordAlert).toBeInTheDocument();
     expect(screen.getAllByText('Vui lòng nhập mật khẩu.').length).toBeGreaterThan(0);
@@ -149,5 +153,32 @@ describe('/login', () => {
     fireEvent.pointerUp(reopened);
     fireEvent.click(reopened);
     await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Khôi phục mật khẩu' })).toBeNull());
+  });
+
+  it('validates invalid email and confirms valid submission inside the forgot-password Dialog', async () => {
+    const user = userEvent.setup();
+    renderPage();
+
+    await user.click(screen.getByRole('button', { name: 'Quên mật khẩu?' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Khôi phục mật khẩu' });
+    const forgotEmail = within(dialog).getByLabelText('Email nhận hướng dẫn');
+    const submitForgot = within(dialog).getByRole('button', { name: 'Gửi yêu cầu' });
+
+    await user.type(forgotEmail, 'not-an-email');
+    await user.click(submitForgot);
+    expect(forgotEmail).toHaveAttribute('aria-invalid', 'true');
+    expect(forgotEmail).toHaveFocus();
+    expect(within(dialog).getByRole('alert')).toHaveTextContent(
+      'Vui lòng nhập địa chỉ email công việc hợp lệ.',
+    );
+
+    await user.clear(forgotEmail);
+    await user.type(forgotEmail, 'minhtuan@qsystem.vn');
+    await user.click(submitForgot);
+    expect(forgotEmail).not.toHaveAttribute('aria-invalid', 'true');
+    const confirmStatus = within(dialog)
+      .getByText(/Yêu cầu khôi phục mật khẩu đã được ghi nhận\./)
+      .closest('[role="status"]');
+    expect(confirmStatus).toBeInTheDocument();
   });
 });

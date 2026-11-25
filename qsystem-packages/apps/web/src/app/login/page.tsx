@@ -341,6 +341,7 @@ export default function LoginPage() {
                     width="100%"
                     startIcon={<Lock size={18} strokeWidth={1.5} aria-hidden="true" />}
                     value={password}
+                    status={fieldErrors.password ? { type: 'error' } : undefined}
                     onChange={(nextValue) => {
                       setPassword(nextValue);
                       if (fieldErrors.password && nextValue.trim().length > 0) {
@@ -471,8 +472,20 @@ export default function LoginPage() {
                   width="100%"
                   startIcon={<Mail size={18} strokeWidth={1.5} aria-hidden="true" />}
                   value={forgotEmail}
-                  onChange={(nextValue) => setForgotEmail(nextValue)}
-                  aria-invalid={forgotStatus?.kind === 'error' ? 'true' : undefined}
+                  onChange={(nextValue) => {
+                    setForgotEmail(nextValue);
+                    if (
+                      forgotStatus?.kind === 'error' &&
+                      LoginSchema.shape.email.safeParse(nextValue.trim()).success
+                    ) {
+                      setForgotStatus(null);
+                    }
+                  }}
+                  status={
+                    forgotStatus?.kind === 'error'
+                      ? { type: 'error', message: forgotStatus.message }
+                      : undefined
+                  }
                 />
 
                 {forgotStatus ? (

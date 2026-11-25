@@ -15,9 +15,27 @@ import {
 
 export const shellStyles = stylex.create({
   mainTarget: {
+    boxSizing: 'border-box',
     width: '100%',
+    maxWidth: '1536px',
+    minWidth: 0,
     minHeight: '100%',
+    marginInline: 'auto',
+    paddingTop: spacingVars['--spacing-4'],
+    paddingBottom: spacingVars['--spacing-4'],
+    paddingInline: spacingVars['--spacing-4'],
+    overflowX: 'hidden',
     outlineStyle: 'none',
+    '@media (min-width: 640px)': {
+      paddingTop: spacingVars['--spacing-5'],
+      paddingBottom: spacingVars['--spacing-8'],
+      paddingInline: spacingVars['--spacing-4'],
+    },
+    '@media (min-width: 1024px)': {
+      paddingTop: spacingVars['--spacing-6'],
+      paddingBottom: spacingVars['--spacing-6'],
+      paddingInline: spacingVars['--spacing-6'],
+    },
   },
   sessionLoading: {
     minHeight: '100dvh',
@@ -48,6 +66,8 @@ export const shellStyles = stylex.create({
     fontSize: textSizeVars['--font-size-base'],
     fontWeight: fontWeightVars['--font-weight-semibold'],
     color: colorVars['--color-text-primary'],
+    overflow: 'hidden',
+    textOverflow: 'ellipsis',
     whiteSpace: 'nowrap',
   },
   brandHeaderRow: {
@@ -189,7 +209,10 @@ export const shellStyles = stylex.create({
   topEndCluster: {
     display: 'flex',
     alignItems: 'center',
-    gap: spacingVars['--spacing-2'],
+    gap: spacingVars['--spacing-1'],
+    '@media (min-width: 640px)': {
+      gap: spacingVars['--spacing-2'],
+    },
   },
   breadcrumbWrap: {
     display: 'none',
@@ -199,6 +222,19 @@ export const shellStyles = stylex.create({
     },
   },
   searchTriggerLabel: {
+    display: 'none',
+    '@media (min-width: 640px)': {
+      display: 'inline',
+    },
+  },
+  searchTriggerKbd: {
+    display: 'none',
+    '@media (min-width: 640px)': {
+      display: 'inline-flex',
+      alignItems: 'center',
+    },
+  },
+  createTaskLabel: {
     display: 'none',
     '@media (min-width: 640px)': {
       display: 'inline',

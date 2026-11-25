@@ -5,6 +5,8 @@ import type { MeResponse } from '@qsystem/contracts';
 import { AppWorkspaceShell, type AppWorkspaceShellProps } from '../src/components/shell/AppWorkspaceShell';
 import { LAUNCHER_FAVORITES_KEY } from '../src/components/shell/AppLauncher';
 import { ToastRegion, dismissToast } from '../src/components/ui';
+import { cachedApiFetch, getCachedEntry } from '../src/lib/api/cache';
+import { getAccessToken, setAccessToken } from '../src/lib/api/client';
 import { ThemeProvider } from '../src/lib/theme';
 
 const push = vi.fn();
@@ -196,13 +198,21 @@ describe('AppWorkspaceShell', () => {
 
   it('shows the account menu with a Vietnamese role', async () => {
     const user = userEvent.setup();
-    renderShell();
+    const { rerender } = renderShell();
 
     await user.click(screen.getByRole('button', { name: 'Tài khoản' }));
-    const menu = screen.getByRole('menu', { name: 'Tài khoản' });
+    let menu = screen.getByRole('menu', { name: 'Tài khoản' });
+    expect(within(menu).getByText(/Quản trị viên/)).toBeInTheDocument();
     expect(within(menu).getByRole('menuitem', { name: 'Trang tài khoản' })).toBeInTheDocument();
     expect(within(menu).getByRole('menuitem', { name: 'Đăng xuất' })).toBeInTheDocument();
     expect(menu.textContent ?? '').not.toMatch(/DIRECTOR|MANAGER|EMPLOYEE|4W|WHO|PENDING|SENT|FAILED|DEAD/);
+
+    await user.keyboard('{Escape}');
+    rerender(shell({ me: makeMe('MANAGER') }));
+    await user.click(screen.getByRole('button', { name: 'Tài khoản' }));
+    menu = screen.getByRole('menu', { name: 'Tài khoản' });
+    expect(within(menu).getByText(/Quản lý/)).toBeInTheDocument();
+    expect(menu.textContent ?? '').not.toMatch(/DIRECTOR|MANAGER|EMPLOYEE/);
   });
 
   it('shows the unread notification count as Chưa đọc', async () => {
@@ -555,10 +565,99 @@ describe('AppWorkspaceShell', () => {
     await waitFor(() => expect(screen.queryByRole('dialog', { name: 'App Launcher' })).toBeNull());
     await waitFor(() => expect(launcherTrigger).toHaveFocus());
   });
+
+  it('activates the top matching AppLauncher module on Enter while ignoring IME composition (isComposing and keyCode 229)', async () => {
+    const user = userEvent.setup();
+    renderShell();
+
+    await user.click(screen.getByRole('button', { name: 'Mở App Launcher' }));
+    const launcher = screen.getByRole('dialog', { name: 'App Launcher' });
+    const searchInput = within(launcher).getByRole('searchbox', { name: 'Tìm ứng dụng hoặc chức năng' });
+
+    await user.type(searchInput, 'nhân sự');
+    const qhrmLink = within(launcher).getByRole('link', { name: /QHRM/ });
+    const linkClicked = vi.fn((event: MouseEvent) => event.preventDefault());
+    qhrmLink.addEventListener('click', linkClicked);
+
+    const composingEnter = new KeyboardEvent('keydown', { key: 'Enter', bubbles: true });
+    Object.defineProperty(composingEnter, 'isComposing', { value: true });
+    searchInput.dispatchEvent(composingEnter);
+    await Promise.resolve();
+    expect(linkClicked).not.toHaveBeenCalled();
+    expect(screen.getByRole('dialog', { name: 'App Launcher' })).toBeInTheDocument();
+
+    searchInput.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', keyCode: 229, bubbles: true }));
+    await Promise.resolve();
+    expect(linkClicked).not.toHaveBeenCalled();
+    expect(screen.getByRole('dialog', { name: 'App Launcher' })).toBeInTheDocument();
+
+    await user.keyboard('{Enter}');
+    expect(linkClicked).toHaveBeenCalledTimes(1);
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'App Launcher' })).toBeNull());
+  });
+
+  it('compacts TopNav search and create-task controls into icon-only buttons on 375px viewports', async () => {
+    const mq = installResponsiveMatchMedia();
+    window.innerWidth = 375;
+    renderShell();
+    mq.resizeTo(375);
+
+    const topbar = screen.getByRole('banner');
+    const searchBtn = await waitFor(() =>
+      within(topbar).getByRole('button', { name: 'Tìm mọi thứ trong QSystem' }),
+    );
+    const createBtn = within(topbar).getByRole('button', { name: 'Giao việc mới' });
+
+    await waitFor(() => expect(within(searchBtn).queryByText('Tìm trong QSystem')).toBeNull());
+    expect(searchBtn.querySelector('kbd')).toBeNull();
+    expect(within(createBtn).queryByText('Giao việc mới')).toBeNull();
+    expect(within(topbar).getByRole('button', { name: 'Mở điều hướng' })).toBeInTheDocument();
+  });
+
+  it('calls POST /api/auth/logout, clears API cache, purges qsystem:* storage, and resets cookies on logout', async () => {
+    const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url === '/api/notifications') return json(200, []);
+      if (url === '/api/org/users') return json(200, [{ id: 'u-1', name: 'Minh Tuấn' }]);
+      if (url === '/api/auth/logout' && init?.method === 'POST') return json(200, { ok: true });
+      return json(200, { ok: true });
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    setAccessToken('session-jwt');
+    await cachedApiFetch('/api/org/users');
+    expect(getCachedEntry('/api/org/users')).toBeDefined();
+
+    window.localStorage.setItem('qsystem:draft:task', 'keep-no-more');
+    window.localStorage.setItem('external:preference', 'keep-me');
+    document.cookie = 'refresh_token=stale-refresh; path=/';
+
+    const user = userEvent.setup();
+    renderShell();
+
+    await user.click(screen.getByRole('button', { name: 'Tài khoản' }));
+    await user.click(screen.getByRole('menuitem', { name: 'Đăng xuất' }));
+
+    await waitFor(() =>
+      expect(fetchMock).toHaveBeenCalledWith(
+        '/api/auth/logout',
+        expect.objectContaining({ method: 'POST', credentials: 'include' }),
+      ),
+    );
+    await waitFor(() => expect(getAccessToken()).toBeNull());
+    expect(getCachedEntry('/api/org/users')).toBeUndefined();
+    expect(window.localStorage.getItem('qsystem:draft:task')).toBeNull();
+    expect(window.localStorage.getItem('external:preference')).toBe('keep-me');
+    expect(document.cookie).toContain('qsystem_logged_out=1');
+    expect(document.cookie).not.toContain('refresh_token=stale-refresh');
+  });
 });
 
 afterEach(() => {
   window.innerWidth = 1024;
+  setAccessToken(null);
+  document.cookie = 'qsystem_logged_out=; path=/; max-age=0';
+  document.cookie = 'refresh_token=; path=/; max-age=0';
   Object.defineProperty(window, 'matchMedia', {
     writable: true,
     configurable: true,

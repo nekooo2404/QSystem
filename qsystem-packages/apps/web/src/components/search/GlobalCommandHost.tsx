@@ -306,15 +306,7 @@ export function GlobalCommandHost({ open, onOpenChange, role, allowedModuleIds }
   const itemsHrefRef = React.useRef<Map<string, string>>(new Map());
   const pendingCancelRef = React.useRef<(() => void) | null>(null);
   const immediateRetryRef = React.useRef(false);
-
-  const togglePalette = React.useCallback(() => {
-    onOpenChange(!open);
-  }, [onOpenChange, open]);
-
-  useHotkeys([
-    { keys: 'mod+k', onPress: togglePalette },
-    { keys: 'ctrl+k', onPress: togglePalette },
-  ]);
+  const paletteInputRef = React.useRef<HTMLInputElement>(null);
 
   const handleOpenChange = React.useCallback(
     (next: boolean) => {
@@ -328,6 +320,15 @@ export function GlobalCommandHost({ open, onOpenChange, role, allowedModuleIds }
     },
     [onOpenChange],
   );
+
+  const togglePalette = React.useCallback(() => {
+    handleOpenChange(!open);
+  }, [handleOpenChange, open]);
+
+  useHotkeys([
+    { keys: 'mod+k', onPress: togglePalette },
+    { keys: 'ctrl+k', onPress: togglePalette },
+  ]);
 
   const baseItems = React.useMemo(
     () => buildStaticItems(role, allowedModuleIds),
@@ -490,6 +491,7 @@ export function GlobalCommandHost({ open, onOpenChange, role, allowedModuleIds }
       input={
         <VStack gap={0} width="100%">
           <CommandPaletteInput
+            ref={paletteInputRef}
             label="Tìm công việc, nhân sự, tài liệu"
             placeholder="Tìm công việc, nhân sự, tài liệu"
             endContent={<Kbd keys="esc" />}
@@ -510,6 +512,7 @@ export function GlobalCommandHost({ open, onOpenChange, role, allowedModuleIds }
                     onClick={() => {
                       if (loading) return;
                       immediateRetryRef.current = true;
+                      paletteInputRef.current?.focus();
                       setError(undefined);
                       setAttempt((value) => value + 1);
                     }}
