@@ -40,7 +40,9 @@ const nextConfig = {
 };
 
 export default stylexPlugin({
-  useCSSLayers: true,
+  // Emit unlayered StyleX rules above Astryx's `@layer reset/astryx-base/astryx-theme`
+  // so `_stylex-webpack-generated.css` chunk order never drops app rules below astryx-base.
+  useCSSLayers: false,
   rsOptions: {
     aliases: { '@/*': ['./src/*'] },
     unstable_moduleResolution: { type: 'commonJS' },

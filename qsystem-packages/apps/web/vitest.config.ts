@@ -1,7 +1,7 @@
 import stylex from '@stylexjs/unplugin';
 import { defineConfig } from 'vitest/config';
 
-const baseStylexPlugin = stylex.vite({ useCSSLayers: true });
+const baseStylexPlugin = stylex.vite({ useCSSLayers: false });
 
 const stylexPlugin = {
   ...baseStylexPlugin,
