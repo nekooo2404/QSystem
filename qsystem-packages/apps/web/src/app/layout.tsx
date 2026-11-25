@@ -43,9 +43,9 @@ export const metadata: Metadata = {
   description: 'Không gian làm việc của QSystem.',
 };
 
-// Runs before first paint so an existing light or system preference never flashes dark.
-// Synchronizes both `data-theme` and `<meta name="color-scheme">` immediately.
-const THEME_SCRIPT = `(function(){var p='dark',t='dark',c='dark';try{var s=localStorage.getItem('qsystem-theme');if(s==='light'){p='light';t='light';c='light';}else if(s==='system'){p='system';c='light dark';t=window.matchMedia&&window.matchMedia('(prefers-color-scheme: light)').matches?'light':'dark';}}catch(e){}document.documentElement.setAttribute('data-theme',t);var m=document.querySelector('meta[name="color-scheme"]');if(m)m.setAttribute('content',c);})();`;
+// Runs before first paint so an existing light, system, or preset preference never flashes.
+// Synchronizes `data-theme`, `data-astryx-theme`, and `<meta name="color-scheme">` immediately.
+const THEME_SCRIPT = `(function(){var p='dark',t='dark',c='dark',pr='qsystem';try{var s=localStorage.getItem('qsystem-theme');if(s==='light'){p='light';t='light';c='light';}else if(s==='system'){p='system';c='light dark';t=window.matchMedia&&window.matchMedia('(prefers-color-scheme: light)').matches?'light':'dark';}var sp=localStorage.getItem('qsystem-theme-preset');if(sp==='qsystem'||sp==='stone'||sp==='neutral'){pr=sp;}}catch(e){}document.documentElement.setAttribute('data-theme',t);document.documentElement.setAttribute('data-astryx-theme',pr);var m=document.querySelector('meta[name="color-scheme"]');if(m)m.setAttribute('content',c);})();`;
 
 export default async function RootLayout({ children }: { children: React.ReactNode }) {
   let nonce: string | undefined;
@@ -59,6 +59,8 @@ export default async function RootLayout({ children }: { children: React.ReactNo
   return (
     <html
       lang="vi"
+      data-theme="dark"
+      data-astryx-theme="qsystem"
       className={`${ibmPlexSans.variable} ${beVietnamPro.variable} ${ibmPlexMono.variable}`}
       suppressHydrationWarning
     >
@@ -68,8 +70,10 @@ export default async function RootLayout({ children }: { children: React.ReactNo
         <script nonce={nonce} dangerouslySetInnerHTML={{ __html: THEME_SCRIPT }} />
       </head>
       <body {...stylex.props(layoutStyles.body)}>
-        <ThemeProvider>{children}</ThemeProvider>
-        <ToastRegion position="bottom-right" />
+        <ThemeProvider>
+          {children}
+          <ToastRegion position="bottom-right" />
+        </ThemeProvider>
       </body>
     </html>
   );

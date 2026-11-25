@@ -1,5 +1,4 @@
 'use client';
 
-// @qsystem/ui/ToastRegion uses hooks but ships no "use client" directive, so
-// the server layout needs this thin client boundary.
-export { ToastRegion } from '@qsystem/ui';
+export { ToastRegion } from './ui/ToastHost';
+export type { ToastRegionProps } from './ui/ToastHost';

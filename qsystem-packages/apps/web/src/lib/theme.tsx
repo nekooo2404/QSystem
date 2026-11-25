@@ -1,13 +1,32 @@
 'use client';
 
 import * as React from 'react';
+import { Theme as AstryxTheme } from '@astryxdesign/core/theme';
+import { InternationalizationProvider } from '@astryxdesign/core/i18n';
+import { themes as presetThemes, type ThemeSlug } from '../astryx-themes';
+import { qsystemTheme } from '../themes/qsystem.js';
+import '../themes/qsystem.css';
+import { viMessages } from './astryx-vi';
 
-export type Theme = 'dark' | 'light';
-export type ThemePreference = Theme | 'system';
+export type ThemeMode = 'dark' | 'light';
+/** Backward-compatible alias for `ThemeMode`. */
+export type Theme = ThemeMode;
+export type ThemePreference = ThemeMode | 'system';
+export type ThemePresetSlug = 'qsystem' | ThemeSlug;
 
 export const THEME_STORAGE_KEY = 'qsystem-theme';
+export const THEME_PRESET_STORAGE_KEY = 'qsystem-theme-preset';
 
-function resolveSystemTheme(): Theme {
+const THEME_REGISTRY = {
+  qsystem: qsystemTheme,
+  ...presetThemes,
+} as const;
+
+const ASTRYX_MESSAGES = {
+  'vi-VN': viMessages,
+} as const;
+
+function resolveSystemTheme(): ThemeMode {
   if (typeof window !== 'undefined' && typeof window.matchMedia === 'function') {
     return window.matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark';
   }
@@ -24,12 +43,22 @@ export function readStoredPreference(): ThemePreference {
   }
 }
 
-export function readStoredTheme(): Theme {
+export function readStoredTheme(): ThemeMode {
   const pref = readStoredPreference();
   return pref === 'system' ? resolveSystemTheme() : pref;
 }
 
-function syncColorSchemeMeta(preference: ThemePreference, resolvedTheme: Theme) {
+export function readStoredPreset(): ThemePresetSlug {
+  try {
+    const raw = localStorage.getItem(THEME_PRESET_STORAGE_KEY);
+    if (raw === 'qsystem' || raw === 'stone' || raw === 'neutral') return raw;
+    return 'qsystem';
+  } catch {
+    return 'qsystem';
+  }
+}
+
+function syncColorSchemeMeta(preference: ThemePreference, resolvedTheme: ThemeMode) {
   if (typeof document === 'undefined') return;
   let meta = document.querySelector<HTMLMetaElement>('meta[name="color-scheme"]');
   if (!meta && document.head) {
@@ -42,16 +71,23 @@ function syncColorSchemeMeta(preference: ThemePreference, resolvedTheme: Theme) 
   }
 }
 
-function applyTheme(theme: Theme, preference: ThemePreference = theme) {
+function applyTheme(
+  theme: ThemeMode,
+  preference: ThemePreference = theme,
+  preset: ThemePresetSlug = 'qsystem',
+) {
   document.documentElement.dataset.theme = theme;
+  document.documentElement.dataset.astryxTheme = preset;
   syncColorSchemeMeta(preference, theme);
 }
 
 interface ThemeContextValue {
-  theme: Theme;
+  theme: ThemeMode;
   preference: ThemePreference;
-  setTheme: (theme: Theme) => void;
+  preset: ThemePresetSlug;
+  setTheme: (theme: ThemeMode) => void;
   setPreference: (preference: ThemePreference) => void;
+  setPreset: (preset: ThemePresetSlug) => void;
   resetToSystem: () => void;
   toggle: () => void;
 }
@@ -63,25 +99,36 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
   // the tree on a hydration mismatch and re-applies the SSR attribute, so
   // reading it back would silently return the server's "dark".
   const [preference, setPreferenceState] = React.useState<ThemePreference>('dark');
-  const [theme, setThemeState] = React.useState<Theme>('dark');
+  const [theme, setThemeState] = React.useState<ThemeMode>('dark');
+  const [preset, setPresetState] = React.useState<ThemePresetSlug>('qsystem');
 
   React.useEffect(() => {
     const pref = readStoredPreference();
     const resolved = pref === 'system' ? resolveSystemTheme() : pref;
+    const storedPreset = readStoredPreset();
     setPreferenceState(pref);
     setThemeState(resolved);
-    applyTheme(resolved, pref);
+    setPresetState(storedPreset);
+    applyTheme(resolved, pref, storedPreset);
   }, []);
 
   // Sync across open browser tabs via the `storage` event and OS scheme changes when set to `system`.
   React.useEffect(() => {
     const onStorage = (event: StorageEvent) => {
-      if (event.key !== null && event.key !== THEME_STORAGE_KEY) return;
+      if (
+        event.key !== null &&
+        event.key !== THEME_STORAGE_KEY &&
+        event.key !== THEME_PRESET_STORAGE_KEY
+      ) {
+        return;
+      }
       const pref = readStoredPreference();
       const resolved = pref === 'system' ? resolveSystemTheme() : pref;
+      const nextPreset = readStoredPreset();
       setPreferenceState(pref);
       setThemeState(resolved);
-      applyTheme(resolved, pref);
+      setPresetState(nextPreset);
+      applyTheme(resolved, pref, nextPreset);
     };
     window.addEventListener('storage', onStorage);
 
@@ -92,7 +139,7 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
     const onSystemChange = () => {
       const resolved = resolveSystemTheme();
       setThemeState(resolved);
-      applyTheme(resolved, 'system');
+      applyTheme(resolved, 'system', preset);
     };
     mql?.addEventListener?.('change', onSystemChange);
 
@@ -100,13 +147,16 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
       window.removeEventListener('storage', onStorage);
       mql?.removeEventListener?.('change', onSystemChange);
     };
-  }, [preference]);
+  }, [preference, preset]);
 
   // <html> belongs to React, and a hydration mismatch makes it re-apply the
   // attributes it rendered on the server — silently undoing the saved theme.
   React.useEffect(() => {
-    if (document.documentElement.dataset.theme !== theme) {
-      applyTheme(theme, preference);
+    if (
+      document.documentElement.dataset.theme !== theme ||
+      document.documentElement.dataset.astryxTheme !== preset
+    ) {
+      applyTheme(theme, preference, preset);
     }
   });
 
@@ -115,38 +165,72 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
     const root = document.documentElement;
     const observer = new MutationObserver(() => {
       if (root.dataset.theme !== theme) root.dataset.theme = theme;
+      if (root.dataset.astryxTheme !== preset) root.dataset.astryxTheme = preset;
     });
-    observer.observe(root, { attributes: true, attributeFilter: ['data-theme'] });
+    observer.observe(root, { attributes: true, attributeFilter: ['data-theme', 'data-astryx-theme'] });
     return () => observer.disconnect();
-  }, [theme]);
+  }, [theme, preset]);
 
-  const setPreference = React.useCallback((next: ThemePreference) => {
-    const resolved = next === 'system' ? resolveSystemTheme() : next;
-    setPreferenceState(next);
-    setThemeState(resolved);
-    applyTheme(resolved, next);
-    try {
-      localStorage.setItem(THEME_STORAGE_KEY, next);
-    } catch {
-      /* private mode: theme just will not persist */
-    }
-  }, []);
+  const setPreference = React.useCallback(
+    (next: ThemePreference) => {
+      const resolved = next === 'system' ? resolveSystemTheme() : next;
+      setPreferenceState(next);
+      setThemeState(resolved);
+      applyTheme(resolved, next, preset);
+      try {
+        localStorage.setItem(THEME_STORAGE_KEY, next);
+      } catch {
+        /* private mode: theme just will not persist */
+      }
+    },
+    [preset],
+  );
 
-  const setTheme = React.useCallback((next: Theme) => {
-    setPreference(next);
-  }, [setPreference]);
+  const setTheme = React.useCallback(
+    (next: ThemeMode) => {
+      setPreference(next);
+    },
+    [setPreference],
+  );
+
+  const setPreset = React.useCallback(
+    (next: ThemePresetSlug) => {
+      setPresetState(next);
+      applyTheme(theme, preference, next);
+      try {
+        localStorage.setItem(THEME_PRESET_STORAGE_KEY, next);
+      } catch {
+        /* private mode: preset just will not persist */
+      }
+    },
+    [theme, preference],
+  );
 
   const resetToSystem = React.useCallback(() => {
     setPreference('system');
   }, [setPreference]);
 
-  const toggle = React.useCallback(() => setTheme(theme === 'dark' ? 'light' : 'dark'), [setTheme, theme]);
+  const toggle = React.useCallback(
+    () => setTheme(theme === 'dark' ? 'light' : 'dark'),
+    [setTheme, theme],
+  );
 
   const value = React.useMemo(
-    () => ({ theme, preference, setTheme, setPreference, resetToSystem, toggle }),
-    [theme, preference, setTheme, setPreference, resetToSystem, toggle],
+    () => ({ theme, preference, preset, setTheme, setPreference, setPreset, resetToSystem, toggle }),
+    [theme, preference, preset, setTheme, setPreference, setPreset, resetToSystem, toggle],
   );
-  return <ThemeContext.Provider value={value}>{children}</ThemeContext.Provider>;
+
+  const activeTheme = THEME_REGISTRY[preset];
+
+  return (
+    <ThemeContext.Provider value={value}>
+      <InternationalizationProvider locale="vi-VN" messages={ASTRYX_MESSAGES}>
+        <AstryxTheme theme={activeTheme} mode={preference}>
+          {children}
+        </AstryxTheme>
+      </InternationalizationProvider>
+    </ThemeContext.Provider>
+  );
 }
 
 export function useTheme(): ThemeContextValue {
