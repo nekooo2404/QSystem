@@ -60,6 +60,9 @@ export function UnifiedShell({
 
   return (
     <div className="qs-shell" data-sidebar={desktop ? 'fixed' : 'drawer'}>
+      <a href="#qs-main-content" className="qs-skip-link qs-visually-hidden">
+        Chuyển đến nội dung chính
+      </a>
       {desktop ? (
         <aside className="qs-shell__sidebar">{sidebarInner}</aside>
       ) : (
@@ -93,7 +96,7 @@ export function UnifiedShell({
           ) : null}
           <div className="qs-shell__top-actions">{topActions}</div>
         </header>
-        <main tabIndex={-1} className="qs-shell__content">{children}</main>
+        <main id="qs-main-content" tabIndex={-1} className="qs-shell__content">{children}</main>
       </div>
 
       {!desktop && navOpen ? createPortal(

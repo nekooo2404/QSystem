@@ -34,7 +34,7 @@ function usable(el: HTMLElement | null): el is HTMLElement {
   return !el.matches(':disabled');
 }
 function root(layer: Layer) { return layer.options.current.root?.current ?? null; }
-function modal() { return [...stack].reverse().find(layer => layer.modal && root(layer)); }
+function modal() { return stack.findLast(layer => layer.modal && root(layer)); }
 function roots(layer: Layer) {
   return stack.slice(stack.indexOf(layer)).map(root).filter((el): el is HTMLElement => !!el);
 }
@@ -62,7 +62,7 @@ function syncOverflow() {
   const allowed = roots(owner);
   const visit = (parent: HTMLElement) => {
     for (const child of Array.from(parent.children)) {
-      if (!(child instanceof HTMLElement) || child.matches('script,style,link')) continue;
+      if (!(child instanceof HTMLElement) || child.matches('script,style,link,[data-qs-toast-region]')) continue;
       if (allowed.includes(child)) continue;
       if (allowed.some(el => child.contains(el))) visit(child);
       else {

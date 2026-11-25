@@ -18,7 +18,7 @@ import {
   Trash2,
   Upload,
 } from 'lucide-react';
-import { toast } from '@qsystem/ui';
+import { toast, useFloatingLayer } from '@qsystem/ui';
 import { ApiError, apiFetch } from '../../../lib/api/client';
 import { addLocalDaysIso, diffCalendarDays, formatRelativeViDate } from '../../../lib/date';
 import { humanizeApiError } from '../../../lib/errors/humanize';
@@ -348,71 +348,34 @@ function writeLocalStorage(key: string, value: unknown) {
   }
 }
 
-function useModalFocusTrap(
-  open: boolean,
+function handleRovingMenuKeyDown(
+  event: React.KeyboardEvent<HTMLElement>,
   onClose: () => void,
-  modalRef: React.RefObject<HTMLElement | null>,
 ) {
-  const onCloseRef = React.useRef(onClose);
-  onCloseRef.current = onClose;
-
-  React.useEffect(() => {
-    if (!open) return;
-    const previousActive = document.activeElement as HTMLElement | null;
-    const previousOverflow = document.body.style.overflow;
-    document.body.style.overflow = 'hidden';
-
-    const container = modalRef.current;
-    if (container) {
-      const autoFocusEl = container.querySelector<HTMLElement>(
-        'input:not(:disabled), button:not(:disabled), [href], select:not(:disabled), textarea:not(:disabled), [tabindex]:not([tabindex="-1"])',
-      );
-      autoFocusEl?.focus();
-    }
-
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') {
-        event.preventDefault();
-        onCloseRef.current();
-        return;
-      }
-      if (event.key !== 'Tab') return;
-      const root = modalRef.current;
-      if (!root) return;
-      const focusables = Array.from(
-        root.querySelectorAll<HTMLElement>(
-          'button:not(:disabled), [href], input:not(:disabled), select:not(:disabled), textarea:not(:disabled), [tabindex]:not([tabindex="-1"])',
-        ),
-      );
-      if (focusables.length === 0) {
-        event.preventDefault();
-        return;
-      }
-      const first = focusables[0]!;
-      const last = focusables[focusables.length - 1]!;
-      const active = document.activeElement as HTMLElement | null;
-      if (event.shiftKey) {
-        if (!active || active === first || !root.contains(active)) {
-          event.preventDefault();
-          last.focus();
-        }
-      } else {
-        if (!active || active === last || !root.contains(active)) {
-          event.preventDefault();
-          first.focus();
-        }
-      }
-    };
-
-    document.addEventListener('keydown', onKeyDown);
-    return () => {
-      document.removeEventListener('keydown', onKeyDown);
-      document.body.style.overflow = previousOverflow;
-      if (previousActive && typeof previousActive.focus === 'function') {
-        previousActive.focus();
-      }
-    };
-  }, [open, modalRef]);
+  const items = Array.from(
+    event.currentTarget.querySelectorAll<HTMLElement>(
+      '[role="menuitem"]:not(:disabled), [role="menuitemradio"]:not(:disabled)',
+    ),
+  );
+  if (items.length === 0) return;
+  const active = document.activeElement as HTMLElement | null;
+  const index = active ? items.indexOf(active) : -1;
+  if (event.key === 'ArrowDown') {
+    event.preventDefault();
+    items[(index + 1) % items.length]?.focus();
+  } else if (event.key === 'ArrowUp') {
+    event.preventDefault();
+    items[(index - 1 + items.length) % items.length]?.focus();
+  } else if (event.key === 'Home') {
+    event.preventDefault();
+    items[0]?.focus();
+  } else if (event.key === 'End') {
+    event.preventDefault();
+    items[items.length - 1]?.focus();
+  } else if (event.key === 'Escape') {
+    event.preventDefault();
+    onClose();
+  }
 }
 
 export default function FilesPage() {
@@ -458,9 +421,9 @@ export default function FilesPage() {
   const renameModalRef = React.useRef<HTMLFormElement>(null);
   const quotaModalRef = React.useRef<HTMLDivElement>(null);
 
-  useModalFocusTrap(folderModalOpen, () => setFolderModalOpen(false), folderModalRef);
-  useModalFocusTrap(Boolean(renameTarget), () => setRenameTarget(null), renameModalRef);
-  useModalFocusTrap(quotaModalOpen, () => setQuotaModalOpen(false), quotaModalRef);
+  useFloatingLayer(folderModalOpen, () => setFolderModalOpen(false), true, { root: folderModalRef });
+  useFloatingLayer(Boolean(renameTarget), () => setRenameTarget(null), true, { root: renameModalRef });
+  useFloatingLayer(quotaModalOpen, () => setQuotaModalOpen(false), true, { root: quotaModalRef });
 
   React.useEffect(() => {
     alive.current = true;
@@ -797,6 +760,7 @@ export default function FilesPage() {
             role="menu"
             data-up={openUp ? 'true' : undefined}
             aria-label={`Thao tác ${row.title}`}
+            onKeyDown={(event) => handleRovingMenuKeyDown(event, () => setOpenMenuId(null))}
           >
             <button
               type="button"
@@ -879,12 +843,32 @@ export default function FilesPage() {
       </header>
 
       <div className="qfl__toolbar">
-        <div className="qx-tabs qfl__tabs" role="tablist" aria-label="Phân loại tài liệu">
+        <div
+          className="qx-tabs qfl__tabs"
+          role="tablist"
+          aria-label="Phân loại tài liệu"
+          onKeyDown={(event) => {
+            const idx = TABS.findIndex((t) => t.id === tab);
+            if (idx === -1) return;
+            let nextIdx = -1;
+            if (event.key === 'ArrowRight') nextIdx = (idx + 1) % TABS.length;
+            else if (event.key === 'ArrowLeft') nextIdx = (idx - 1 + TABS.length) % TABS.length;
+            else if (event.key === 'Home') nextIdx = 0;
+            else if (event.key === 'End') nextIdx = TABS.length - 1;
+            if (nextIdx !== -1) {
+              event.preventDefault();
+              setTab(TABS[nextIdx]!.id);
+              const buttons = event.currentTarget.querySelectorAll<HTMLButtonElement>('[role="tab"]');
+              buttons[nextIdx]?.focus();
+            }
+          }}
+        >
           {TABS.map((t) => (
             <button
               key={t.id}
               type="button"
               role="tab"
+              tabIndex={tab === t.id ? 0 : -1}
               className="qx-tab"
               aria-selected={tab === t.id}
               onClick={() => setTab(t.id)}
@@ -893,16 +877,18 @@ export default function FilesPage() {
             </button>
           ))}
         </div>
-        <div className="qx-field-search qfl__search">
+        <search className="qx-field-search qfl__search">
           <Search size={14} strokeWidth={1.7} aria-hidden="true" />
           <input
             type="search"
+            spellCheck={false}
+            autoCorrect="off"
             value={query}
             onChange={(event) => setQuery(event.target.value)}
             placeholder="Tìm tài liệu..."
             aria-label="Tìm tài liệu"
           />
-        </div>
+        </search>
       </div>
 
       <section className="qfl__folders-sec" aria-label="Thư mục được truy cập gần đây">
@@ -958,7 +944,12 @@ export default function FilesPage() {
               {viewMode === 'list' ? 'Danh sách' : 'Lưới'}
             </button>
             {filterOpen ? (
-              <div className="qfl__filter-pop" role="menu" aria-label="Lọc theo định dạng">
+              <div
+                className="qfl__filter-pop"
+                role="menu"
+                aria-label="Lọc theo định dạng"
+                onKeyDown={(event) => handleRovingMenuKeyDown(event, () => setFilterOpen(false))}
+              >
                 {TYPE_FILTERS.map((opt) => (
                   <button
                     key={opt.id}

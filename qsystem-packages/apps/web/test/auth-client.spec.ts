@@ -47,8 +47,8 @@ describe('apiFetch single-flight refresh', () => {
     expect(refreshCalls[0].init.credentials).toBe('include');
 
     const retries = calls.filter((c) => c.url !== '/api/auth/refresh' && authHeader(c.init) === 'Bearer fresh-token');
-    expect(retries.map((c) => c.url).sort()).toEqual([...paths].sort());
-    expect(results.map((r) => r.url).sort()).toEqual([...paths].sort());
+    expect(retries.map((c) => c.url).toSorted()).toEqual(paths.toSorted());
+    expect(results.map((r) => r.url).toSorted()).toEqual(paths.toSorted());
   });
 
   it('keeps the access token in memory only (never in localStorage)', async () => {

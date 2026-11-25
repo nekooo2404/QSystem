@@ -1,6 +1,32 @@
 const DEFAULT_TIME_ZONE = 'Asia/Ho_Chi_Minh';
 const MS_PER_DAY = 86_400_000;
 
+interface TemporalPlainDateLike {
+  year: number;
+  month: number;
+  day: number;
+  dayOfWeek: number;
+  add(duration: { days: number }): TemporalPlainDateLike;
+  since(other: TemporalPlainDateLike, options?: { largestUnit?: 'day' }): { days: number };
+  toString(): string;
+}
+
+interface TemporalNamespaceLike {
+  PlainDate: {
+    from(
+      item: string | { year: number; month: number; day: number },
+      options?: { overflow?: 'constrain' | 'reject' },
+    ): TemporalPlainDateLike;
+  };
+  Instant: {
+    fromEpochMilliseconds(epochMs: number): {
+      toZonedDateTimeISO(tz: string): { toPlainDate(): TemporalPlainDateLike };
+    };
+  };
+}
+
+const nativeTemporal = (globalThis as { Temporal?: TemporalNamespaceLike }).Temporal;
+
 interface YmdParts {
   year: number;
   month: number;
@@ -31,6 +57,14 @@ function isValidCalendarYmd(year: number, month: number, day: number): boolean {
   ) {
     return false;
   }
+  if (nativeTemporal) {
+    try {
+      nativeTemporal.PlainDate.from({ year, month, day }, { overflow: 'reject' });
+      return true;
+    } catch {
+      return false;
+    }
+  }
   const probe = new Date(Date.UTC(year, month - 1, day));
   return (
     probe.getUTCFullYear() === year &&
@@ -41,6 +75,16 @@ function isValidCalendarYmd(year: number, month: number, day: number): boolean {
 
 function getDatePartsInTimeZone(date: Date, timeZone: string): YmdParts {
   const safeDate = Number.isNaN(date.getTime()) ? new Date() : date;
+  if (nativeTemporal) {
+    try {
+      const pd = nativeTemporal.Instant.fromEpochMilliseconds(safeDate.getTime())
+        .toZonedDateTimeISO(timeZone)
+        .toPlainDate();
+      return { year: pd.year, month: pd.month, day: pd.day };
+    } catch {
+      // Fall back to Intl.DateTimeFormat if an invalid IANA zone string is supplied.
+    }
+  }
   try {
     const formatter = new Intl.DateTimeFormat('en-US', {
       timeZone,

@@ -272,7 +272,9 @@ function AllTasksWorkspace({ initialView }: { initialView?: ViewId }) {
   // conservative interval so server-side assignments appear naturally.
   React.useEffect(() => {
     const refreshIfVisible = () => {
-      if (document.visibilityState === 'visible') setReloadTick((tick) => tick + 1);
+      if (document.visibilityState === 'visible' && !creating && selectedId === null) {
+        setReloadTick((tick) => tick + 1);
+      }
     };
     const interval = window.setInterval(refreshIfVisible, 30_000);
     window.addEventListener('focus', refreshIfVisible);
@@ -282,7 +284,7 @@ function AllTasksWorkspace({ initialView }: { initialView?: ViewId }) {
       window.removeEventListener('focus', refreshIfVisible);
       document.removeEventListener('visibilitychange', refreshIfVisible);
     };
-  }, []);
+  }, [creating, selectedId]);
 
   React.useEffect(() => {
     if (!filterOpen) return;
@@ -1109,6 +1111,30 @@ function AllTasksWorkspace({ initialView }: { initialView?: ViewId }) {
                 zIndex: 140,
               }}
               onClick={(event) => event.stopPropagation()}
+              onKeyDown={(event) => {
+                const items = Array.from(
+                  event.currentTarget.querySelectorAll<HTMLElement>('[role="menuitem"]:not(:disabled)'),
+                );
+                if (items.length === 0) return;
+                const active = document.activeElement as HTMLElement | null;
+                const idx = active ? items.indexOf(active) : -1;
+                if (event.key === 'ArrowDown') {
+                  event.preventDefault();
+                  items[(idx + 1) % items.length]?.focus();
+                } else if (event.key === 'ArrowUp') {
+                  event.preventDefault();
+                  items[(idx - 1 + items.length) % items.length]?.focus();
+                } else if (event.key === 'Home') {
+                  event.preventDefault();
+                  items[0]?.focus();
+                } else if (event.key === 'End') {
+                  event.preventDefault();
+                  items[items.length - 1]?.focus();
+                } else if (event.key === 'Escape') {
+                  event.preventDefault();
+                  setMenuTaskId(null);
+                }
+              }}
             >
               <button
                 type="button"

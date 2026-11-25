@@ -5,11 +5,17 @@ import { ArrowDown, ArrowUp, ArrowUpDown } from 'lucide-react';
 
 export interface TableProps extends React.TableHTMLAttributes<HTMLTableElement> {
   wrapperClassName?: string;
+  wrapperProps?: React.HTMLAttributes<HTMLDivElement>;
 }
 
-export function Table({ children, wrapperClassName, className, ...rest }: TableProps) {
+export function Table({ children, wrapperClassName, wrapperProps, className, ...rest }: TableProps) {
   return (
-    <div className={['qs-table__wrapper', wrapperClassName ?? ''].filter(Boolean).join(' ')} style={{ overflowX: 'auto' }}>
+    <div
+      tabIndex={0}
+      className={['qs-table__wrapper', wrapperClassName ?? ''].filter(Boolean).join(' ')}
+      style={{ overflowX: 'auto' }}
+      {...wrapperProps}
+    >
       <table className={['qs-table', className ?? ''].filter(Boolean).join(' ')} {...rest}>
         {children}
       </table>
@@ -56,6 +62,7 @@ export interface DataTableColumn<T> {
   id: string;
   header: React.ReactNode;
   accessor: (row: T) => React.ReactNode;
+  sortValue?: (row: T) => string | number;
   sortable?: boolean;
 }
 
@@ -84,10 +91,15 @@ function isEditable(target: EventTarget | null): boolean {
   return target instanceof Element && target.closest('input,select,textarea,[contenteditable]') !== null;
 }
 
-function compareValues(a: React.ReactNode, b: React.ReactNode): number {
+const viCollator = new Intl.Collator('vi', { sensitivity: 'base', numeric: true });
+
+function compareValues(a: unknown, b: unknown): number {
+  if (typeof a === 'number' && typeof b === 'number') {
+    return a - b;
+  }
   const sa = String(a ?? '');
   const sb = String(b ?? '');
-  return sa.localeCompare(sb, undefined, { sensitivity: 'base', numeric: true });
+  return viCollator.compare(sa, sb);
 }
 
 export function DataTable<T>({
@@ -106,7 +118,9 @@ export function DataTable<T>({
 }: DataTableProps<T>) {
   const [sortColumn, setSortColumn] = React.useState<string | null>(null);
   const [sortDirection, setSortDirection] = React.useState<SortDirection>('none');
+  const [sortAnnouncement, setSortAnnouncement] = React.useState('');
   const [activeRowIndex, setActiveRowIndex] = React.useState(0);
+  const captionId = React.useId();
   const rowRefs = React.useRef<Array<HTMLTableRowElement | null>>([]);
 
   if (error) {
@@ -148,20 +162,23 @@ export function DataTable<T>({
   if (sortColumn && sortDirection !== 'none') {
     const col = columns.find((c) => c.id === sortColumn);
     if (col) {
-      visible = [...data].sort((ra, rb) => {
-        const cmp = compareValues(col.accessor(ra), col.accessor(rb));
+      visible = data.toSorted((ra, rb) => {
+        const va = col.sortValue ? col.sortValue(ra) : col.accessor(ra);
+        const vb = col.sortValue ? col.sortValue(rb) : col.accessor(rb);
+        const cmp = compareValues(va, vb);
         return sortDirection === 'ascending' ? cmp : -cmp;
       });
     }
   }
 
-  const toggleSort = (columnId: string) => {
-    if (sortColumn !== columnId) {
-      setSortColumn(columnId);
-      setSortDirection('ascending');
-      return;
-    }
-    setSortDirection((prev) => (prev === 'ascending' ? 'descending' : 'ascending'));
+  const toggleSort = (columnId: string, headerLabel: string) => {
+    const nextDir: SortDirection =
+      sortColumn !== columnId ? 'ascending' : sortDirection === 'ascending' ? 'descending' : 'ascending';
+    setSortColumn(columnId);
+    setSortDirection(nextDir);
+    setSortAnnouncement(
+      `Đã sắp xếp theo ${headerLabel} (${nextDir === 'ascending' ? 'tăng dần' : 'giảm dần'})`,
+    );
   };
 
   const focusRow = (index: number) => {
@@ -195,39 +212,53 @@ export function DataTable<T>({
     getRowKey ? getRowKey(row, index) : index;
 
   return (
-    <Table>
-      {caption ? <TableCaption>{caption}</TableCaption> : null}
-      <TableHeader>
-        <TableRow>
-          {columns.map((col) => {
-            const isSortable = sortable && col.sortable;
-            const active = sortColumn === col.id ? sortDirection : 'none';
-            return (
-              <TableHead key={col.id} scope="col" aria-sort={isSortable ? active : undefined}>
-                {isSortable ? (
-                  <button
-                    type="button"
-                    aria-label={`Sắp xếp theo ${typeof col.header === 'string' ? col.header : col.id}`}
-                    onClick={() => toggleSort(col.id)}
-                    className="qs-table__sort"
-                  >
-                    <span>{col.header}</span>
-                    {active === 'ascending' ? (
-                      <ArrowUp size={16} strokeWidth={1.5} aria-hidden="true" className="qs-table__sort-icon" />
-                    ) : active === 'descending' ? (
-                      <ArrowDown size={16} strokeWidth={1.5} aria-hidden="true" className="qs-table__sort-icon" />
-                    ) : (
-                      <ArrowUpDown size={16} strokeWidth={1.5} aria-hidden="true" className="qs-table__sort-icon" />
-                    )}
-                  </button>
-                ) : (
-                  col.header
-                )}
-              </TableHead>
-            );
-          })}
-        </TableRow>
-      </TableHeader>
+    <>
+      {sortAnnouncement ? (
+        <div role="status" aria-live="polite" className="qs-visually-hidden">
+          {sortAnnouncement}
+        </div>
+      ) : null}
+      <Table
+        wrapperProps={
+          caption ? { role: 'region', 'aria-labelledby': captionId } : undefined
+        }
+      >
+        {caption ? <TableCaption id={captionId}>{caption}</TableCaption> : null}
+        <TableHeader>
+          <TableRow>
+            {columns.map((col) => {
+              const isSortable = sortable && col.sortable;
+              const active = sortColumn === col.id ? sortDirection : 'none';
+              const headerText = typeof col.header === 'string' ? col.header : col.id;
+              return (
+                <TableHead
+                  key={col.id}
+                  scope="col"
+                  aria-sort={isSortable && active !== 'none' ? active : undefined}
+                >
+                  {isSortable ? (
+                    <button
+                      type="button"
+                      onClick={() => toggleSort(col.id, headerText)}
+                      className="qs-table__sort"
+                    >
+                      <span>{col.header}</span>
+                      {active === 'ascending' ? (
+                        <ArrowUp size={16} strokeWidth={1.5} aria-hidden="true" className="qs-table__sort-icon" />
+                      ) : active === 'descending' ? (
+                        <ArrowDown size={16} strokeWidth={1.5} aria-hidden="true" className="qs-table__sort-icon" />
+                      ) : (
+                        <ArrowUpDown size={16} strokeWidth={1.5} aria-hidden="true" className="qs-table__sort-icon" />
+                      )}
+                    </button>
+                  ) : (
+                    col.header
+                  )}
+                </TableHead>
+              );
+            })}
+          </TableRow>
+        </TableHeader>
       <TableBody>
         {visible.map((row, index) => (
           <TableRow
@@ -257,6 +288,7 @@ export function DataTable<T>({
           </TableRow>
         ))}
       </TableBody>
-    </Table>
+      </Table>
+    </>
   );
 }

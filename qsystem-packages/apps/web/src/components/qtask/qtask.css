@@ -1123,10 +1123,13 @@
 }
 
 .qtk-textarea {
-  border: 1px solid var(--qs-border);
+  border: 1px solid var(--qs-border-control, var(--qs-border));
   background: var(--qs-bg);
   width: 100%;
+  field-sizing: content;
   min-height: 84px;
+  min-block-size: 3lh;
+  max-block-size: 10lh;
   color: var(--qs-fg);
   font: inherit;
   resize: vertical;

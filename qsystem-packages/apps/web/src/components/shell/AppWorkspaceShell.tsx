@@ -46,8 +46,9 @@ import {
   saveStoredWorkspaceId,
 } from '../qtask/qtask.storage';
 import { SAMPLE_PEOPLE } from '../qtask/TaskDetailContent';
+import { listTasksPage } from '../../lib/adapters/tasks.adapter';
 import { countUnread, formatRole, startPolling, type NotificationItem } from '../../lib/adapters/notifications.adapter';
-import { apiFetch, setAccessToken } from '../../lib/api/client';
+import { apiFetch, clearApiCache, setAccessToken } from '../../lib/api/client';
 import './shell.css';
 
 interface NavItem {
@@ -87,7 +88,7 @@ const MODULE_NAV_BY_ID: Record<ModuleId, { navLabel: string; nav: NavItem[] }> =
     nav: [
       { label: 'Tổng quan', href: '/?muc=tong-quan', icon: Home, match: '/?tong-quan' },
       { label: 'Tất cả công việc', href: '/', icon: SquareCheck, match: '/' },
-      { label: 'Công việc của tôi', href: '/tasks', icon: Check, match: '/tasks', count: 3 },
+      { label: 'Công việc của tôi', href: '/tasks', icon: Check, match: '/tasks' },
       { label: 'Calendar', href: '/calendar', icon: CalendarDays, match: '/calendar' },
       { label: 'Analytics', href: '/analytics', icon: BarChart3, match: '/analytics' },
       { label: 'Dự án', href: '/projects', icon: Folder, match: '/projects' },
@@ -224,6 +225,7 @@ export function AppWorkspaceShell({ children, me, allowedModuleIds }: AppWorkspa
   const router = useRouter();
   const searchParams = useSearchParams();
   const [items, setItems] = React.useState<NotificationItem[]>([]);
+  const [myTaskCount, setMyTaskCount] = React.useState<number | null>(null);
   const [menuOpen, setMenuOpen] = React.useState(false);
   const [wsMenuOpen, setWsMenuOpen] = React.useState(false);
   const [workspace, setWorkspace] = React.useState<WorkspaceProfile>(WORKSPACES[0]);
@@ -252,6 +254,30 @@ export function AppWorkspaceShell({ children, me, allowedModuleIds }: AppWorkspa
   const mobileNavOpen = navOpen && isMobileViewport;
 
   React.useEffect(() => startPolling(setItems), []);
+  React.useEffect(() => {
+    if (!me?.id) {
+      setMyTaskCount(null);
+      return;
+    }
+    let active = true;
+    const loadMyTaskCount = () => {
+      void listTasksPage({ assigneeId: me.id, page: 1, pageSize: 1 }).then(
+        (result) => {
+          if (active) setMyTaskCount(Math.max(0, result.total));
+        },
+        () => {
+          if (active) setMyTaskCount(null);
+        },
+      );
+    };
+    loadMyTaskCount();
+    const refresh = () => loadMyTaskCount();
+    window.addEventListener('qsystem:task-created', refresh);
+    return () => {
+      active = false;
+      window.removeEventListener('qsystem:task-created', refresh);
+    };
+  }, [me?.id]);
   React.useEffect(() => setNavOpen(false), [pathname, section]);
 
   React.useEffect(() => {
@@ -350,6 +376,12 @@ export function AppWorkspaceShell({ children, me, allowedModuleIds }: AppWorkspa
   }, [menuOpen]);
 
   React.useEffect(() => {
+    if (wsMenuOpen) {
+      wsMenuRef.current?.querySelector<HTMLElement>('[role="menuitemradio"], [role="menuitem"]')?.focus();
+    }
+  }, [wsMenuOpen]);
+
+  React.useEffect(() => {
     if (!menuOpen && !wsMenuOpen) return;
     const close = (event: MouseEvent) => {
       if (menuOpen && !menuRef.current?.contains(event.target as Node)) setMenuOpen(false);
@@ -367,6 +399,29 @@ export function AppWorkspaceShell({ children, me, allowedModuleIds }: AppWorkspa
     if (event.key === 'Tab') setTimeout(() => setMenuOpen(false), 0);
   }
 
+  function wsMenuKey(event: React.KeyboardEvent) {
+    const entries = Array.from(
+      wsMenuRef.current?.querySelectorAll<HTMLElement>('[role="menuitemradio"], [role="menuitem"]') ?? [],
+    );
+    if (entries.length === 0) return;
+    const index = entries.indexOf(document.activeElement as HTMLElement);
+    const next =
+      event.key === 'Home'
+        ? 0
+        : event.key === 'End'
+          ? entries.length - 1
+          : event.key === 'ArrowDown'
+            ? (index + 1) % entries.length
+            : event.key === 'ArrowUp'
+              ? (index - 1 + entries.length) % entries.length
+              : -1;
+    if (next >= 0) {
+      event.preventDefault();
+      entries[next]?.focus();
+    }
+    if (event.key === 'Tab') setTimeout(() => setWsMenuOpen(false), 0);
+  }
+
   async function handleLogout() {
     try {
       await apiFetch('/api/auth/logout', { method: 'POST' });
@@ -374,11 +429,25 @@ export function AppWorkspaceShell({ children, me, allowedModuleIds }: AppWorkspa
       // Redirect cleanly to login even if API is offline in preview.
     } finally {
       setAccessToken(null);
+      clearApiCache();
+      if (typeof window !== 'undefined') {
+        try {
+          for (const key of Object.keys(window.localStorage)) {
+            if (key.startsWith('qsystem:')) {
+              window.localStorage.removeItem(key);
+            }
+          }
+        } catch {
+          // Ignore storage errors in restricted contexts.
+        }
+      }
       if (typeof document !== 'undefined') {
-        document.cookie = 'refresh_token=; path=/; max-age=0; SameSite=Lax';
-        document.cookie = 'refresh_token=; path=/api/auth; max-age=0; SameSite=Lax';
-        document.cookie = 'refresh_token=; path=/auth; max-age=0; SameSite=Lax';
-        document.cookie = 'qsystem_logged_out=1; path=/; max-age=86400; SameSite=Lax';
+        const secureFlag =
+          typeof window !== 'undefined' && window.location.protocol === 'https:' ? '; Secure' : '';
+        document.cookie = `refresh_token=; path=/; max-age=0; SameSite=Lax${secureFlag}`;
+        document.cookie = `refresh_token=; path=/api/auth; max-age=0; SameSite=Lax${secureFlag}`;
+        document.cookie = `refresh_token=; path=/auth; max-age=0; SameSite=Lax${secureFlag}`;
+        document.cookie = `qsystem_logged_out=1; path=/; max-age=86400; SameSite=Lax${secureFlag}`;
       }
       window.location.assign('/login');
     }
@@ -395,6 +464,7 @@ export function AppWorkspaceShell({ children, me, allowedModuleIds }: AppWorkspa
 
   const renderLink = (item: NavItem) => {
     const Icon = item.icon;
+    const count = item.href === '/tasks' ? myTaskCount : item.count;
     if (item.href === '#search') {
       return (
         <button
@@ -422,7 +492,7 @@ export function AppWorkspaceShell({ children, me, allowedModuleIds }: AppWorkspa
       >
         <Icon size={18} strokeWidth={1.5} aria-hidden="true" />
         {item.label}
-        {item.count ? <span className="qx-nav__count">{item.count}</span> : null}
+        {count !== null && count !== undefined && count > 0 ? <span className="qx-nav__count">{count}</span> : null}
       </Link>
     );
   };
@@ -433,6 +503,9 @@ export function AppWorkspaceShell({ children, me, allowedModuleIds }: AppWorkspa
       data-nav={navOpen ? 'open' : 'closed'}
       data-qtask={module?.id === 'qtask' ? 'true' : undefined}
     >
+      <a href="#qs-main-content" className="qs-skip-link qs-visually-hidden">
+        Chuyển đến nội dung chính
+      </a>
       <div ref={navLayerRef} className="qx-nav-layer">
         <div className="qx-backdrop" aria-hidden="true" onClick={() => setNavOpen(false)} />
         <aside
@@ -443,8 +516,23 @@ export function AppWorkspaceShell({ children, me, allowedModuleIds }: AppWorkspa
           tabIndex={mobileNavOpen ? -1 : undefined}
         >
           <div className="qx-brand">
-            <span className="qx-brand__mark" data-fallback={logoError ? 'true' : undefined} aria-label="Logo QTS">
-              {logoError ? 'Q' : <img src="/qts-logo.png" alt="" onError={() => setLogoError(true)} />}
+            <span
+              className="qx-brand__mark"
+              role="img"
+              data-fallback={logoError ? 'true' : undefined}
+              aria-label="Logo QTS"
+            >
+              {logoError ? (
+                'Q'
+              ) : (
+                <img
+                  src="/qts-logo.png"
+                  alt=""
+                  width={32}
+                  height={32}
+                  onError={() => setLogoError(true)}
+                />
+              )}
             </span>
             <span className="qx-brand__name">QSystem</span>
           </div>
@@ -458,6 +546,12 @@ export function AppWorkspaceShell({ children, me, allowedModuleIds }: AppWorkspa
               aria-haspopup="menu"
               aria-expanded={wsMenuOpen ? 'true' : 'false'}
               onClick={() => setWsMenuOpen((open) => !open)}
+              onKeyDown={(event) => {
+                if ((event.key === 'ArrowDown' || event.key === 'ArrowUp') && !wsMenuOpen) {
+                  event.preventDefault();
+                  setWsMenuOpen(true);
+                }
+              }}
             >
               <Building2 className="qx-ws__icon" size={18} strokeWidth={1.5} aria-hidden="true" />
               <span className="qx-ws__text">
@@ -468,7 +562,7 @@ export function AppWorkspaceShell({ children, me, allowedModuleIds }: AppWorkspa
             </button>
 
             {wsMenuOpen ? (
-              <div role="menu" aria-label="Không gian làm việc" className="qx-ws-popover">
+              <div role="menu" aria-label="Không gian làm việc" className="qx-ws-popover" onKeyDown={wsMenuKey}>
                 <span className="qx-ws-popover__label">Không gian làm việc</span>
                 {WORKSPACES.map((item) => (
                   <button
@@ -631,7 +725,7 @@ export function AppWorkspaceShell({ children, me, allowedModuleIds }: AppWorkspa
             </div>
           </div>
         </header>
-        <main tabIndex={-1} className="qx-content">{children}</main>
+        <main id="qs-main-content" tabIndex={-1} className="qx-content">{children}</main>
       </div>
 
       <GlobalCommandHost

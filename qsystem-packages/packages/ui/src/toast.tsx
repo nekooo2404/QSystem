@@ -1,7 +1,7 @@
 'use client';
 
 import * as React from 'react';
-import { X } from 'lucide-react';
+import { AlertCircle, AlertTriangle, CheckCircle2, Info, X } from 'lucide-react';
 
 export type ToastVariant = 'info' | 'success' | 'warning' | 'error' | 'default';
 export type ToastPosition =
@@ -45,6 +45,19 @@ function push(message: React.ReactNode, variant: ToastVariant, options?: ToastOp
   const id = nextId++;
   const item: ToastItem = { id, message, variant, duration: options?.duration };
   toasts = [...toasts, item];
+  if (typeof document !== 'undefined' && typeof message === 'string') {
+    const ariaNotify = (document as Document & { ariaNotify?: (text: string, opts?: { priority?: string }) => void })
+      .ariaNotify;
+    if (typeof ariaNotify === 'function') {
+      try {
+        ariaNotify.call(document, message, {
+          priority: variant === 'error' || variant === 'warning' ? 'high' : 'normal',
+        });
+      } catch {
+        // Fallback to standard ARIA live roles on ToastCard.
+      }
+    }
+  }
   notify();
   return id;
 }
@@ -92,6 +105,21 @@ function subscribe(listener: Listener): () => void {
 
 function roleFor(variant: ToastVariant): 'status' | 'alert' {
   return variant === 'success' || variant === 'default' ? 'status' : 'alert';
+}
+
+function VariantIcon({ variant }: { variant: ToastVariant }) {
+  switch (variant) {
+    case 'success':
+      return <CheckCircle2 size={16} strokeWidth={1.5} aria-hidden="true" />;
+    case 'error':
+      return <AlertCircle size={16} strokeWidth={1.5} aria-hidden="true" />;
+    case 'warning':
+      return <AlertTriangle size={16} strokeWidth={1.5} aria-hidden="true" />;
+    case 'info':
+      return <Info size={16} strokeWidth={1.5} aria-hidden="true" />;
+    default:
+      return null;
+  }
 }
 
 function ToastCard({ item }: { item: ResolvedToast }) {
@@ -182,8 +210,14 @@ function ToastCard({ item }: { item: ResolvedToast }) {
       hidden={item.hidden}
       className="qs-toast"
     >
+      <VariantIcon variant={item.variant} />
       <span className="qs-toast__message">{item.message}</span>
-      <button type="button" className="qs-toast__close" aria-label="Đóng thông báo" onClick={() => dismissToast(item.id)}>
+      <button
+        type="button"
+        className="qs-toast__close"
+        aria-label="Đóng thông báo"
+        onClick={() => dismissToast(item.id)}
+      >
         <X size={16} strokeWidth={1.5} aria-hidden="true" />
       </button>
     </div>
@@ -226,6 +260,7 @@ export function ToastRegion({
     <div
       role="region"
       aria-label="Thông báo"
+      data-qs-toast-region=""
       data-position={position}
       data-theme={theme}
       data-rich-colors={richColors ? 'true' : undefined}

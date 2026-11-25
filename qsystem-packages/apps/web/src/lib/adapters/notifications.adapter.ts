@@ -47,8 +47,8 @@ export function countUnread(items: NotificationItem[]): number {
   return items.filter((item) => item.readAt === null || item.readAt === undefined).length;
 }
 
-export function list(): Promise<NotificationItem[]> {
-  return apiFetch<NotificationItem[]>('/api/notifications');
+export function list(init?: { priority?: RequestPriority }): Promise<NotificationItem[]> {
+  return apiFetch<NotificationItem[]>('/api/notifications', init?.priority ? { priority: init.priority } : undefined);
 }
 
 export function markRead(id: string): Promise<NotificationItem> {
@@ -80,7 +80,7 @@ async function singletonPull() {
   if (subscribers.size === 0 || (typeof document !== 'undefined' && document.hidden) || sharedInFlight) return;
   sharedInFlight = true;
   try {
-    const items = await list();
+    const items = await list({ priority: 'low' });
     sharedItems = items;
     for (const sub of Array.from(subscribers)) {
       try {

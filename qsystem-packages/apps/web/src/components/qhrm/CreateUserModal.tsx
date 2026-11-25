@@ -147,6 +147,14 @@ function CreateUserDialog({
     setErrors(nextErrors);
     if (Object.keys(nextErrors).length > 0) {
       setErrorAttempt((count) => count + 1);
+      const firstId = nextErrors.name
+        ? 'hr-user-name'
+        : nextErrors.email
+          ? 'hr-user-email'
+          : nextErrors.departmentId
+            ? 'hr-user-dept'
+            : 'hr-user-password';
+      modalRef.current?.querySelector<HTMLElement>(`#${firstId}`)?.focus();
       return;
     }
 
@@ -253,6 +261,8 @@ function CreateUserDialog({
               <label htmlFor="hr-user-name">Họ và tên *</label>
               <input
                 id="hr-user-name"
+                name="name"
+                autoComplete="name"
                 type="text"
                 className="hr-input"
                 value={name}
@@ -272,6 +282,9 @@ function CreateUserDialog({
               <label htmlFor="hr-user-email">Email công việc *</label>
               <input
                 id="hr-user-email"
+                name="email"
+                autoComplete="email"
+                spellCheck={false}
                 type="email"
                 className="hr-input"
                 value={email}
@@ -353,9 +366,15 @@ function CreateUserDialog({
 
             <div className="hr-field hr-field--full hr-field--gap">
               <label htmlFor="hr-user-password">Mật khẩu tạm *</label>
+              <p id="hr-user-password-hint" className="hr-hint">
+                Người dùng sẽ được yêu cầu đổi mật khẩu ở lần đăng nhập đầu tiên.
+              </p>
               <div className="hr-input-wrap">
                 <input
                   id="hr-user-password"
+                  name="newPassword"
+                  autoComplete="new-password"
+                  aria-describedby="hr-user-password-hint"
                   type={showPassword ? 'text' : 'password'}
                   className="hr-input hr-input--pwd"
                   value={password}
@@ -379,9 +398,6 @@ function CreateUserDialog({
                   )}
                 </button>
               </div>
-              <p className="hr-hint">
-                Người dùng sẽ được yêu cầu đổi mật khẩu ở lần đăng nhập đầu tiên.
-              </p>
               {errors.password ? (
                 <p key={`pwd-err-${errorAttempt}`} className="hr-error" role="alert">
                   {errors.password}

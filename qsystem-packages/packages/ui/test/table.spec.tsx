@@ -55,10 +55,10 @@ describe('DataTable', () => {
   it('reports sort state through aria-sort on th columnheader', async () => {
     const user = userEvent.setup();
     render(<DataTable data={rows} columns={columns} sortable />);
-    const sortButton = screen.getByRole('button', { name: /sắp xếp theo name/i });
+    const sortButton = screen.getByRole('button', { name: 'Name' });
     const th = sortButton.closest('th')!;
     expect(sortButton).not.toHaveAttribute('aria-sort');
-    expect(th).toHaveAttribute('aria-sort', 'none');
+    expect(th).not.toHaveAttribute('aria-sort');
     await user.click(sortButton);
     expect(th).toHaveAttribute('aria-sort', 'ascending');
     // Ascending puts Jane before John
@@ -199,7 +199,7 @@ describe('DataTable', () => {
   it('renders Lucide sort icons reflecting sort direction and keeps sentence-case headers in CSS', async () => {
     const user = userEvent.setup();
     render(<DataTable data={rows} columns={columns} sortable />);
-    const sortButton = screen.getByRole('button', { name: /sắp xếp theo name/i });
+    const sortButton = screen.getByRole('button', { name: 'Name' });
     const iconBefore = sortButton.querySelector('svg.qs-table__sort-icon');
     expect(iconBefore).not.toBeNull();
     expect(iconBefore).toHaveAttribute('aria-hidden', 'true');

@@ -25,9 +25,10 @@ export class ApiError extends Error {
     readonly code: string | undefined,
     readonly status: number,
     readonly details?: unknown,
+    cause?: unknown,
   ) {
     // `message` carries the human sentence, never the raw code or a stack.
-    super(code ?? 'REQUEST_FAILED');
+    super(code ?? 'REQUEST_FAILED', cause !== undefined ? { cause } : undefined);
     this.name = 'ApiError';
   }
 }
@@ -65,12 +66,26 @@ export interface ApiFetchInit<T> extends RequestInit {
   useCache?: boolean;
   /** Custom TTL and cache options when useCache is enabled. */
   cacheOptions?: CacheOptions;
+  /** Optional request deadline in milliseconds combined via AbortSignal.any. */
+  timeoutMs?: number;
 }
 
-async function send(path: string, init: RequestInit): Promise<Response> {
+function buildSignal(signal?: AbortSignal | null, timeoutMs?: number): AbortSignal | undefined {
+  if (!timeoutMs) return signal ?? undefined;
+  if (typeof AbortSignal === 'undefined' || typeof AbortSignal.timeout !== 'function') {
+    return signal ?? undefined;
+  }
+  const deadline = AbortSignal.timeout(timeoutMs);
+  return signal && typeof AbortSignal.any === 'function'
+    ? AbortSignal.any([signal, deadline])
+    : (signal ?? deadline);
+}
+
+async function send(path: string, init: RequestInit, timeoutMs?: number): Promise<Response> {
   const headers = new Headers(init.headers);
   if (accessToken) headers.set('Authorization', `Bearer ${accessToken}`);
-  return fetch(path, { ...init, credentials: 'include', headers });
+  const signal = buildSignal(init.signal, timeoutMs);
+  return fetch(path, { ...init, ...(signal ? { signal } : {}), credentials: 'include', headers });
 }
 
 const SKIP_REFRESH_PATHS = new Set(['/api/auth/refresh', '/api/auth/login', '/api/auth/logout']);
@@ -81,12 +96,12 @@ export async function apiFetch<T = unknown>(path: string, init: ApiFetchInit<T> 
     return cachedApiFetch<T>(path, rest, cacheOptions);
   }
 
-  const { schema, useCache, cacheOptions, ...requestInit } = init;
-  let res = await send(path, requestInit);
+  const { schema, useCache, cacheOptions, timeoutMs, ...requestInit } = init;
+  let res = await send(path, requestInit, timeoutMs);
 
   if (res.status === 401 && !SKIP_REFRESH_PATHS.has(path)) {
     const fresh = await refreshOnce();
-    if (fresh) res = await send(path, requestInit);
+    if (fresh) res = await send(path, requestInit, timeoutMs);
     else accessToken = null;
   }
 
@@ -96,6 +111,7 @@ export async function apiFetch<T = unknown>(path: string, init: ApiFetchInit<T> 
       body && typeof body.code === 'string' ? body.code : undefined,
       res.status,
       body && typeof body === 'object' && 'details' in body ? body.details : undefined,
+      body ?? undefined,
     );
   }
 

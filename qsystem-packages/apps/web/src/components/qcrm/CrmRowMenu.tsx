@@ -69,6 +69,10 @@ export function CrmRowMenu({
   React.useLayoutEffect(() => {
     if (!open) return;
     updateCoords();
+    const first = menuRef.current?.querySelector<HTMLElement>(
+      '[role="menuitem"]:not(:disabled), button:not(:disabled)',
+    );
+    first?.focus();
   }, [open, updateCoords]);
 
   React.useEffect(() => {
@@ -103,6 +107,12 @@ export function CrmRowMenu({
         aria-expanded={open}
         aria-haspopup="menu"
         onClick={() => onOpenChange(!open)}
+        onKeyDown={(event) => {
+          if ((event.key === 'ArrowDown' || event.key === 'ArrowUp') && !open) {
+            event.preventDefault();
+            onOpenChange(true);
+          }
+        }}
       >
         <MoreHorizontal size={16} strokeWidth={1.5} aria-hidden="true" />
       </button>
@@ -113,6 +123,31 @@ export function CrmRowMenu({
               className="crm-row-menu"
               role="menu"
               aria-label={menuLabel}
+              onKeyDown={(event) => {
+                const items = Array.from(
+                  event.currentTarget.querySelectorAll<HTMLElement>(
+                    '[role="menuitem"]:not(:disabled), button:not(:disabled)',
+                  ),
+                );
+                if (items.length === 0) return;
+                const active = document.activeElement as HTMLElement | null;
+                const index = active ? items.indexOf(active) : -1;
+                if (event.key === 'ArrowDown') {
+                  event.preventDefault();
+                  items[(index + 1) % items.length]?.focus();
+                } else if (event.key === 'ArrowUp') {
+                  event.preventDefault();
+                  items[(index - 1 + items.length) % items.length]?.focus();
+                } else if (event.key === 'Home') {
+                  event.preventDefault();
+                  items[0]?.focus();
+                } else if (event.key === 'End') {
+                  event.preventDefault();
+                  items[items.length - 1]?.focus();
+                } else if (event.key === 'Tab') {
+                  onOpenChange(false);
+                }
+              }}
               style={{
                 position: 'fixed',
                 top: `${coords.top}px`,

@@ -23,6 +23,7 @@ import { QhrmAttendance } from './QhrmAttendance';
 import { QhrmLeave } from './QhrmLeave';
 import { QhrmOverview } from './QhrmOverview';
 import {
+  ATTENDANCE_STORAGE_KEY,
   buildSeedAttendance,
   buildSeedLeaves,
   computeLeaveBalances,
@@ -34,6 +35,7 @@ import {
   formatWorkedHours,
   loadStoredAttendance,
   loadStoredLeaves,
+  LEAVES_STORAGE_KEY,
   recordCheckIn,
   recordCheckOut,
   resolveEmployeeCode,
@@ -649,32 +651,12 @@ export function QhrmDirectory({ me }: { me: MeResponse }) {
 
   React.useEffect(() => {
     if (!departments || usersForStore.length === 0) return;
-    const storedLeaves = loadStoredLeaves();
-    const nextLeaves =
-      storedLeaves && storedLeaves.length > 0
-        ? storedLeaves
-        : buildSeedLeaves(usersForStore, departments, me.id, isSample);
-    if (!storedLeaves) {
-      saveStoredLeaves(nextLeaves);
+    setLeavesState([]);
+    setAttendanceState([]);
+    if (typeof window !== 'undefined') {
+      window.localStorage.removeItem(LEAVES_STORAGE_KEY);
+      window.localStorage.removeItem(ATTENDANCE_STORAGE_KEY);
     }
-
-    const storedAttendance = loadStoredAttendance();
-    const baseAttendance =
-      storedAttendance && storedAttendance.length > 0
-        ? storedAttendance
-        : buildSeedAttendance(usersForStore, departments, nextLeaves, me.id);
-    const syncedAttendance = ensureAttendanceSyncedWithUsers(
-      baseAttendance,
-      usersForStore,
-      departments,
-      nextLeaves,
-    );
-    if (!storedAttendance || syncedAttendance.length !== storedAttendance.length) {
-      saveStoredAttendance(syncedAttendance);
-    }
-
-    setLeavesState(nextLeaves);
-    setAttendanceState(syncedAttendance);
   }, [departments, usersForStore, me.id, isSample]);
 
   React.useEffect(() => {
@@ -858,7 +840,7 @@ export function QhrmDirectory({ me }: { me: MeResponse }) {
   };
 
   const orderedDepartments = sortDeptDesc
-    ? [...departments].sort((a, b) => departmentCountFor(b) - departmentCountFor(a))
+    ? departments.toSorted((a, b) => departmentCountFor(b) - departmentCountFor(a))
     : departments;
 
   const totalStaffStat = isSample ? Math.max(0, SAMPLE_TOTAL_USERS + extraCreatedCount) : users.length;
@@ -1047,18 +1029,8 @@ export function QhrmDirectory({ me }: { me: MeResponse }) {
   }
 
   const managerOptions = users.map((u) => ({ id: u.id, name: u.name }));
-  const resolvedLeaves: LeaveRequest[] =
-    leavesState ??
-    (loadStoredLeaves() ?? buildSeedLeaves(usersForStore, departments, me.id, isSample));
-  const resolvedAttendance: AttendanceRecord[] =
-    attendanceState ??
-    ensureAttendanceSyncedWithUsers(
-      loadStoredAttendance() ??
-        buildSeedAttendance(usersForStore, departments, resolvedLeaves, me.id),
-      usersForStore,
-      departments,
-      resolvedLeaves,
-    );
+  const resolvedLeaves: LeaveRequest[] = leavesState ?? [];
+  const resolvedAttendance: AttendanceRecord[] = attendanceState ?? [];
   const leaveBalances = computeLeaveBalances(usersForStore, departments, resolvedLeaves);
 
   const currentMeIndex = Math.max(
@@ -1712,6 +1684,30 @@ export function QhrmDirectory({ me }: { me: MeResponse }) {
                 top: rowMenuPos.top,
                 left: rowMenuPos.left,
                 zIndex: 140,
+              }}
+              onKeyDown={(event) => {
+                const items = Array.from(
+                  event.currentTarget.querySelectorAll<HTMLElement>('[role="menuitem"]:not(:disabled)'),
+                );
+                if (items.length === 0) return;
+                const active = document.activeElement as HTMLElement | null;
+                const idx = active ? items.indexOf(active) : -1;
+                if (event.key === 'ArrowDown') {
+                  event.preventDefault();
+                  items[(idx + 1) % items.length]?.focus();
+                } else if (event.key === 'ArrowUp') {
+                  event.preventDefault();
+                  items[(idx - 1 + items.length) % items.length]?.focus();
+                } else if (event.key === 'Home') {
+                  event.preventDefault();
+                  items[0]?.focus();
+                } else if (event.key === 'End') {
+                  event.preventDefault();
+                  items[items.length - 1]?.focus();
+                } else if (event.key === 'Escape') {
+                  event.preventDefault();
+                  setOpenRowMenuId(null);
+                }
               }}
             >
               <button

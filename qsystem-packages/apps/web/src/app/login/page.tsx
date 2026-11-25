@@ -49,9 +49,12 @@ export default function LoginPage() {
     kind: 'error' | 'success';
     message: string;
   } | null>(null);
+  const emailInputRef = React.useRef<HTMLInputElement | null>(null);
+  const passwordInputRef = React.useRef<HTMLInputElement | null>(null);
   const forgotTriggerRef = React.useRef<HTMLButtonElement | null>(null);
   const forgotDialogRef = React.useRef<HTMLDivElement | null>(null);
   const forgotInputRef = React.useRef<HTMLInputElement | null>(null);
+  const forgotBackdropPointerDownRef = React.useRef(false);
 
   const closeForgotDialog = React.useCallback(() => {
     setForgotOpen(false);
@@ -88,7 +91,9 @@ export default function LoginPage() {
   }
 
   function clearLoggedOutCookie() {
-    document.cookie = 'qsystem_logged_out=; path=/; max-age=0; SameSite=Lax';
+    const secureFlag =
+      typeof window !== 'undefined' && window.location.protocol === 'https:' ? '; Secure' : '';
+    document.cookie = `qsystem_logged_out=; path=/; max-age=0; SameSite=Lax${secureFlag}`;
   }
 
   function redirectAfterLogin() {
@@ -108,6 +113,9 @@ export default function LoginPage() {
     }
     clearLoggedOutCookie();
     const cookieParts = ['refresh_token=dev-session', 'path=/', 'SameSite=Lax'];
+    if (typeof window !== 'undefined' && window.location.protocol === 'https:') {
+      cookieParts.push('Secure');
+    }
     if (remember) {
       cookieParts.push('max-age=604800');
     }
@@ -131,6 +139,12 @@ export default function LoginPage() {
     const parsed = LoginSchema.safeParse({ email, password, remember });
     if (!parsed.success) {
       setError('Vui lòng nhập email hợp lệ và mật khẩu.');
+      const emailValid = LoginSchema.shape.email.safeParse(email).success;
+      if (!emailValid) {
+        emailInputRef.current?.focus();
+      } else {
+        passwordInputRef.current?.focus();
+      }
       return;
     }
     setError(null);
@@ -167,9 +181,18 @@ export default function LoginPage() {
     <main className="lg-root">
       <section className="lg-brand">
         <div className="lg-logo">
-          <span className="lg-logo__mark" aria-label="Logo QTS">
+          <span className="lg-logo__mark" role="img" aria-label="Logo QTS">
             Q
-            <img src="/qts-logo.png" alt="" onError={(event) => { event.currentTarget.hidden = true; }} />
+            <img
+              src="/qts-logo.png"
+              alt=""
+              width={48}
+              height={48}
+              fetchPriority="high"
+              onError={(event) => {
+                event.currentTarget.hidden = true;
+              }}
+            />
           </span>
           <span className="lg-logo__word">QSystem</span>
         </div>
@@ -262,10 +285,14 @@ export default function LoginPage() {
             <div className="lg-input">
               <Mail size={18} strokeWidth={1.5} aria-hidden="true" />
               <input
+                ref={emailInputRef}
                 id="email"
                 name="email"
                 type="email"
                 autoComplete="username"
+                spellCheck={false}
+                enterKeyHint="next"
+                aria-invalid={Boolean(error && !LoginSchema.shape.email.safeParse(email).success)}
                 placeholder="Nhập email của bạn"
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
@@ -276,10 +303,13 @@ export default function LoginPage() {
             <div className="lg-input">
               <Lock size={18} strokeWidth={1.5} aria-hidden="true" />
               <input
+                ref={passwordInputRef}
                 id="password"
                 name="password"
                 type={revealed ? 'text' : 'password'}
                 autoComplete="current-password"
+                enterKeyHint="done"
+                aria-invalid={Boolean(error && !password)}
                 placeholder="Nhập mật khẩu"
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
@@ -288,6 +318,7 @@ export default function LoginPage() {
                 type="button"
                 className="lg-reveal"
                 onClick={() => setRevealed((v) => !v)}
+                aria-pressed={revealed}
                 aria-label={revealed ? 'Ẩn mật khẩu' : 'Hiện mật khẩu'}
               >
                 {revealed ? <EyeOff size={18} strokeWidth={1.5} /> : <Eye size={18} strokeWidth={1.5} />}
@@ -296,7 +327,12 @@ export default function LoginPage() {
 
             <div className="lg-row">
               <label className="lg-check">
-                <input type="checkbox" checked={remember} onChange={(e) => setRemember(e.target.checked)} />
+                <input
+                  type="checkbox"
+                  name="remember"
+                  checked={remember}
+                  onChange={(e) => setRemember(e.target.checked)}
+                />
                 <span className="lg-check__box" aria-hidden="true">
                   <Check size={14} strokeWidth={2} />
                 </span>
@@ -350,7 +386,19 @@ export default function LoginPage() {
       </div>
 
       {forgotOpen ? (
-        <div className="lg-forgot-backdrop" role="presentation" onClick={closeForgotDialog}>
+        <div
+          className="lg-forgot-backdrop"
+          role="presentation"
+          onPointerDown={(e) => {
+            forgotBackdropPointerDownRef.current = e.target === e.currentTarget;
+          }}
+          onClick={(e) => {
+            if (e.target === e.currentTarget && forgotBackdropPointerDownRef.current) {
+              closeForgotDialog();
+            }
+            forgotBackdropPointerDownRef.current = false;
+          }}
+        >
           <div
             ref={forgotDialogRef}
             tabIndex={-1}

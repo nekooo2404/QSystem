@@ -2,12 +2,13 @@
 
 import * as React from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
-import { Bell, KeyRound, Settings, ShieldCheck, User } from 'lucide-react';
+import { Bell, KeyRound, Monitor, Moon, Settings, ShieldCheck, Sun, User } from 'lucide-react';
 import { StateRegion, toast } from '@qsystem/ui';
 import { ChangePasswordSchema, type MeResponse } from '@qsystem/contracts';
 import { ApiError, apiFetch, setAccessToken } from '../../../lib/api/client';
 import { useSession } from '../../../lib/auth/session-context';
 import { humanizeApiError } from '../../../lib/errors/humanize';
+import { useOptionalTheme, type ThemePreference } from '../../../lib/theme';
 import '../../../components/account/account.css';
 
 type NavKey = 'profile' | 'security' | 'notifications';
@@ -120,9 +121,12 @@ function AccountPageContent() {
   // MFA and remote session management are intentionally unavailable until
   // their server-backed flows exist; never present a localStorage toggle as
   // account security.
+  const themeCtx = useOptionalTheme();
   const [twoFactorEnabled] = React.useState(false);
   const profileRef = React.useRef<HTMLDivElement>(null);
   const securityRef = React.useRef<HTMLDivElement>(null);
+  const oldPasswordRef = React.useRef<HTMLInputElement>(null);
+  const newPasswordRef = React.useRef<HTMLInputElement>(null);
 
   React.useEffect(() => {
     let active = true;
@@ -188,6 +192,11 @@ function AccountPageContent() {
     const parsed = ChangePasswordSchema.safeParse({ oldPassword, newPassword });
     if (!parsed.success) {
       setPasswordError('Mật khẩu mới cần ít nhất 8 ký tự.');
+      if (!oldPassword.trim()) {
+        oldPasswordRef.current?.focus();
+      } else {
+        newPasswordRef.current?.focus();
+      }
       return;
     }
     setPasswordError(null);
@@ -365,6 +374,8 @@ function AccountPageContent() {
                   <label htmlFor="qa-name">Họ và tên</label>
                   <input
                     id="qa-name"
+                    name="name"
+                    autoComplete="name"
                     className="qa-input"
                     type="text"
                     readOnly={!editingProfile}
@@ -376,6 +387,9 @@ function AccountPageContent() {
                   <label htmlFor="qa-email">Email công việc</label>
                   <input
                     id="qa-email"
+                    name="email"
+                    autoComplete="email"
+                    spellCheck={false}
                     className="qa-input"
                     type="email"
                     readOnly
@@ -386,6 +400,7 @@ function AccountPageContent() {
                   <label htmlFor="qa-role">Vai trò</label>
                   <input
                     id="qa-role"
+                    name="role"
                     className="qa-input"
                     type="text"
                     readOnly
@@ -396,6 +411,8 @@ function AccountPageContent() {
                   <label htmlFor="qa-department">Phòng ban</label>
                   <input
                     id="qa-department"
+                    name="organization"
+                    autoComplete="organization"
                     className="qa-input"
                     type="text"
                     readOnly={!editingProfile}
@@ -463,10 +480,13 @@ function AccountPageContent() {
                       <div className="qa-field">
                         <label htmlFor="qa-old-password">Mật khẩu hiện tại</label>
                         <input
+                          ref={oldPasswordRef}
                           id="qa-old-password"
+                          name="currentPassword"
                           className="qa-input"
                           type="password"
                           autoComplete="current-password"
+                          aria-invalid={Boolean(passwordError && !oldPassword.trim())}
                           value={oldPassword}
                           disabled={pending}
                           onChange={(event) => setOldPassword(event.target.value)}
@@ -474,16 +494,22 @@ function AccountPageContent() {
                       </div>
                       <div className="qa-field">
                         <label htmlFor="qa-new-password">Mật khẩu mới</label>
+                        <p id="qa-new-password-hint" className="qa-helper">
+                          Ít nhất 8 ký tự.
+                        </p>
                         <input
+                          ref={newPasswordRef}
                           id="qa-new-password"
+                          name="newPassword"
                           className="qa-input"
                           type="password"
                           autoComplete="new-password"
+                          aria-describedby="qa-new-password-hint"
+                          aria-invalid={Boolean(passwordError)}
                           value={newPassword}
                           disabled={pending}
                           onChange={(event) => setNewPassword(event.target.value)}
                         />
-                        <p className="qa-helper">Ít nhất 8 ký tự.</p>
                       </div>
                     </div>
                     {passwordError ? (
@@ -536,6 +562,44 @@ function AccountPageContent() {
 
             </div>
           </div>
+
+          {themeCtx ? (
+            <div className="qx-card qa-card">
+              <div className="qa-card__head">
+                <h2>Giao diện hiển thị</h2>
+              </div>
+              <p className="qa-sec-desc" style={{ marginBottom: '12px' }}>
+                Chọn chế độ màu hiển thị hoặc tự động đồng bộ theo cài đặt hệ điều hành.
+              </p>
+              <div
+                role="group"
+                aria-label="Chế độ giao diện"
+                style={{ display: 'inline-flex', flexWrap: 'wrap', gap: '8px' }}
+              >
+                {(
+                  [
+                    { id: 'light', label: 'Sáng', icon: Sun },
+                    { id: 'dark', label: 'Tối', icon: Moon },
+                    { id: 'system', label: 'Theo hệ thống', icon: Monitor },
+                  ] as Array<{ id: ThemePreference; label: string; icon: typeof Sun }>
+                ).map(({ id, label, icon: Icon }) => {
+                  const active = themeCtx.preference === id;
+                  return (
+                    <button
+                      key={id}
+                      type="button"
+                      className={active ? 'qx-btn qx-btn--primary qx-btn--sm' : 'qx-btn qx-btn--sm'}
+                      aria-pressed={active}
+                      onClick={() => themeCtx.setPreference(id)}
+                    >
+                      <Icon size={15} strokeWidth={1.6} aria-hidden="true" />
+                      <span>{label}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          ) : null}
 
         </div>
       </div>

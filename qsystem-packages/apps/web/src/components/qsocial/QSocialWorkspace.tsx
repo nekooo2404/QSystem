@@ -281,7 +281,7 @@ export function QSocialWorkspace({ me }: { me: MeResponse }) {
   const [authorFilter, setAuthorFilter] = React.useState<string | null>(null);
   const [activeNoticeId, setActiveNoticeId] = React.useState<string | null>(null);
 
-  const composerRef = React.useRef<HTMLInputElement>(null);
+  const composerRef = React.useRef<HTMLTextAreaElement>(null);
   const fileInputRef = React.useRef<HTMLInputElement>(null);
   const menuHostRef = React.useRef<HTMLDivElement>(null);
 
@@ -388,7 +388,7 @@ export function QSocialWorkspace({ me }: { me: MeResponse }) {
       if (authorFilter && post.author !== authorFilter) return false;
       return true;
     });
-    return [...filtered].sort((a, b) =>
+    return filtered.toSorted((a, b) =>
       sortBy === 'popular' ? b.likes - a.likes || b.createdAtMs - a.createdAtMs : b.createdAtMs - a.createdAtMs,
     );
   }, [baseFeed, hiddenIds, channel, tab, savedIds, authorFilter, sortBy, me.name]);
@@ -701,9 +701,10 @@ export function QSocialWorkspace({ me }: { me: MeResponse }) {
             <div className="qso__compose-row">
               <span className="qx-avatar qso__av" aria-hidden="true">{initialsOf(me.name)}</span>
               <label className="qso__sr" htmlFor="qso-draft">Nội dung bài viết</label>
-              <input
+              <textarea
                 id="qso-draft"
                 ref={composerRef}
+                rows={2}
                 className="qso__input"
                 placeholder="Chia sẻ thông tin, tài liệu hoặc câu hỏi công việc"
                 data-error={composerError ? 'true' : undefined}
@@ -712,6 +713,17 @@ export function QSocialWorkspace({ me }: { me: MeResponse }) {
                 onChange={(e) => {
                   setDraft(e.target.value);
                   if (composerError) setComposerError(false);
+                }}
+                onKeyDown={(e) => {
+                  if (
+                    e.key === 'Enter' &&
+                    (e.ctrlKey || e.metaKey) &&
+                    !e.nativeEvent.isComposing &&
+                    e.nativeEvent.keyCode !== 229
+                  ) {
+                    e.preventDefault();
+                    e.currentTarget.form?.requestSubmit();
+                  }
                 }}
               />
             </div>
@@ -770,12 +782,32 @@ export function QSocialWorkspace({ me }: { me: MeResponse }) {
           </form> : null}
 
           <div className="qso__tabbar">
-            <div className="qx-tabs qso__tabs" role="tablist" aria-label="Chế độ xem bảng tin">
+            <div
+              className="qx-tabs qso__tabs"
+              role="tablist"
+              aria-label="Chế độ xem bảng tin"
+              onKeyDown={(event) => {
+                const idx = TABS.findIndex((t) => t.id === tab);
+                if (idx === -1) return;
+                let nextIdx = -1;
+                if (event.key === 'ArrowRight') nextIdx = (idx + 1) % TABS.length;
+                else if (event.key === 'ArrowLeft') nextIdx = (idx - 1 + TABS.length) % TABS.length;
+                else if (event.key === 'Home') nextIdx = 0;
+                else if (event.key === 'End') nextIdx = TABS.length - 1;
+                if (nextIdx !== -1) {
+                  event.preventDefault();
+                  setTab(TABS[nextIdx]!.id);
+                  const buttons = event.currentTarget.querySelectorAll<HTMLButtonElement>('[role="tab"]');
+                  buttons[nextIdx]?.focus();
+                }
+              }}
+            >
               {TABS.map((t) => (
                 <button
                   key={t.id}
                   type="button"
                   role="tab"
+                  tabIndex={tab === t.id ? 0 : -1}
                   className="qx-tab"
                   aria-selected={tab === t.id}
                   onClick={() => setTab(t.id)}
@@ -858,11 +890,45 @@ export function QSocialWorkspace({ me }: { me: MeResponse }) {
                         aria-haspopup="menu"
                         aria-expanded={isMenuOpen}
                         onClick={() => setOpenMenuId(isMenuOpen ? null : post.id)}
+                        onKeyDown={(event) => {
+                          if ((event.key === 'ArrowDown' || event.key === 'ArrowUp') && !isMenuOpen) {
+                            event.preventDefault();
+                            setOpenMenuId(post.id);
+                          }
+                        }}
                       >
                         <MoreHorizontal size={16} strokeWidth={1.5} aria-hidden="true" />
                       </button>
                       {isMenuOpen ? (
-                        <div className="qso__menu" role="menu" aria-label="Thao tác bài viết">
+                        <div
+                          className="qso__menu"
+                          role="menu"
+                          aria-label="Thao tác bài viết"
+                          onKeyDown={(event) => {
+                            const items = Array.from(
+                              event.currentTarget.querySelectorAll<HTMLElement>('[role="menuitem"]:not(:disabled)'),
+                            );
+                            if (items.length === 0) return;
+                            const active = document.activeElement as HTMLElement | null;
+                            const idx = active ? items.indexOf(active) : -1;
+                            if (event.key === 'ArrowDown') {
+                              event.preventDefault();
+                              items[(idx + 1) % items.length]?.focus();
+                            } else if (event.key === 'ArrowUp') {
+                              event.preventDefault();
+                              items[(idx - 1 + items.length) % items.length]?.focus();
+                            } else if (event.key === 'Home') {
+                              event.preventDefault();
+                              items[0]?.focus();
+                            } else if (event.key === 'End') {
+                              event.preventDefault();
+                              items[items.length - 1]?.focus();
+                            } else if (event.key === 'Escape') {
+                              event.preventDefault();
+                              setOpenMenuId(null);
+                            }
+                          }}
+                        >
                           {allowPin ? (
                             <button
                               type="button"

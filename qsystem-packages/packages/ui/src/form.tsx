@@ -57,7 +57,7 @@ export function FormField({
         name: child.props.name ?? name,
         required: required || Boolean(child.props.required),
         disabled: disabled || Boolean(child.props.disabled),
-        'aria-invalid': hasError ? 'true' : undefined,
+        'aria-invalid': hasError ? 'true' : 'false',
         'aria-describedby': describedBy || undefined,
       })
     : child;
@@ -72,12 +72,12 @@ export function FormField({
           </span>
         ) : null}
       </label>
-      {injected}
       {helperText ? (
         <p id={helperId} className="qs-field__helper">
           {helperText}
         </p>
       ) : null}
+      {injected}
       {errorMessage ? (
         <p id={errorId} role="alert" className="qs-field__error">
           {errorMessage}

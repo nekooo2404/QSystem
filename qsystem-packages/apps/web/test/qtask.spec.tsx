@@ -188,8 +188,8 @@ describe('QTask workspace', () => {
   });
 
   it('serializes status and completion writes for one task and recovers after rejection', async () => {
-    let reject!: (error: Error) => void;
-    vi.mocked(tasksAdapter.updateTaskStatus).mockImplementationOnce(() => new Promise((_, fail) => { reject = fail; }));
+    const statusDeferred = Promise.withResolvers<never>();
+    vi.mocked(tasksAdapter.updateTaskStatus).mockImplementationOnce(() => statusDeferred.promise);
     renderWorkspace();
     const user = await openFirstTask();
     const status = screen.getByRole('combobox', { name: 'Trạng thái' });
@@ -205,7 +205,7 @@ describe('QTask workspace', () => {
     expect(tasksAdapter.updateTaskStatus).toHaveBeenCalledTimes(1);
     expect(status).toBeDisabled();
     expect(complete).toBeDisabled();
-    await act(async () => reject(new Error('offline')));
+    await act(async () => statusDeferred.reject(new Error('offline')));
     expect(await screen.findByText(/Chưa cập nhật được công việc/)).toBeInTheDocument();
     expect(status).toHaveTextContent('Đang làm');
     expect(status).toBeEnabled();

@@ -71,7 +71,7 @@ export async function cachedApiFetch<T>(
 
   // 3. Stale cache hit: return stale data immediately and revalidate in background
   if (!forceRefresh && cached) {
-    const revalidatePromise = apiFetch<T>(path, { ...init, useCache: false })
+    const revalidatePromise = apiFetch<T>(path, { ...init, priority: 'low', useCache: false })
       .then((data) => {
         cacheStore.set(cacheKey, { data, timestamp: Date.now() });
         return data;

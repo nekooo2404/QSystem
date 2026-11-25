@@ -9,7 +9,7 @@
   grid-template-rows: auto 1fr;
   column-gap: clamp(32px, 5vw, 88px);
   align-items: start;
-  padding: 28px max(36px, calc((100vw - 1300px) / 2)) 0;
+  padding: 28px max(36px, calc((100% - 1300px) / 2)) 0;
   background: var(--qs-bg);
   color: var(--qs-fg);
   overflow: clip;
@@ -38,14 +38,14 @@
   display: inline-flex;
   align-items: center;
   gap: 7px;
-  height: 32px;
-  padding: 0 14px;
+  min-block-size: 32px;
+  padding: 4px 14px;
   border: 1px solid transparent;
   border-radius: var(--qs-radius-control);
   background: transparent;
   color: var(--qs-fg-muted);
   font: inherit;
-  font-size: 13px;
+  font-size: 0.8125rem;
   font-weight: 500;
   cursor: pointer;
   transition: background-color 150ms ease, border-color 150ms ease, color 150ms ease;
@@ -371,7 +371,7 @@
 
 .lg-card h1 {
   margin: 0;
-  font-size: 28px;
+  font-size: 1.75rem;
   font-weight: 700;
   letter-spacing: -0.025em;
   line-height: 1.2;
@@ -380,14 +380,14 @@
 
 .lg-card__sub {
   margin: 8px 0 26px;
-  font-size: 14px;
+  font-size: 0.875rem;
   color: var(--qs-fg-muted);
 }
 
 .lg-label {
   display: block;
   margin: 0 0 8px;
-  font-size: 13.5px;
+  font-size: 0.84375rem;
   font-weight: 600;
   color: var(--qs-fg);
 }
@@ -396,10 +396,10 @@
   display: flex;
   align-items: center;
   gap: 11px;
-  height: 48px;
-  padding: 0 14px;
+  min-block-size: 48px;
+  padding: 6px 14px;
   margin-bottom: 20px;
-  border: 1px solid var(--qs-border);
+  border: 1px solid var(--qs-border-control, var(--qs-border));
   border-radius: 8px;
   background: var(--qs-bg-inverse);
   color: var(--qs-fg-muted);
@@ -426,7 +426,7 @@
   background: transparent;
   color: var(--qs-fg);
   font: inherit;
-  font-size: 14px;
+  font-size: 0.875rem;
   outline: none;
 }
 
@@ -473,7 +473,7 @@
   display: inline-flex;
   align-items: center;
   gap: 9px;
-  font-size: 13.5px;
+  font-size: 0.84375rem;
   color: var(--qs-fg-secondary);
   cursor: pointer;
   user-select: none;
@@ -492,7 +492,7 @@
   place-items: center;
   width: 18px;
   height: 18px;
-  border: 1.5px solid var(--qs-border);
+  border: 1.5px solid var(--qs-border-control, var(--qs-border));
   border-radius: 5px;
   background: var(--qs-bg-inverse);
   color: var(--qs-on-brand);
@@ -520,7 +520,7 @@
 }
 
 .lg-link {
-  font-size: 13.5px;
+  font-size: 0.84375rem;
   font-weight: 500;
   color: var(--qs-focus);
   text-decoration: none;
@@ -538,7 +538,7 @@
   border-radius: 8px;
   background: color-mix(in srgb, var(--qs-error) 12%, transparent);
   color: var(--qs-error);
-  font-size: 13px;
+  font-size: 0.8125rem;
 }
 
 .lg-submit {
@@ -547,14 +547,14 @@
   justify-content: center;
   gap: 10px;
   width: 100%;
-  height: 46px;
-  padding: 0 20px;
+  min-block-size: 46px;
+  padding: 8px 20px;
   border: 0;
   border-radius: 8px;
   background: var(--qs-brand);
   color: var(--qs-on-brand);
   font: inherit;
-  font-size: 15px;
+  font-size: 0.9375rem;
   font-weight: 700;
   cursor: pointer;
   transition: background-color 150ms ease;
@@ -601,14 +601,14 @@
   align-items: center;
   justify-content: center;
   gap: 9px;
-  height: 44px;
-  padding: 0 12px;
+  min-block-size: 44px;
+  padding: 6px 12px;
   border: 1px solid var(--qs-border);
   border-radius: 8px;
   background: var(--qs-surface-2);
   color: var(--qs-fg);
   font: inherit;
-  font-size: 13px;
+  font-size: 0.8125rem;
   font-weight: 500;
   white-space: nowrap;
   cursor: pointer;

@@ -384,12 +384,32 @@ export default function NotificationsPage() {
 
       <div className="qn-grid">
         <div className="qx-card qn-list">
-          <div className="qx-tabs" role="tablist" aria-label="Lọc thông báo">
+          <div
+            className="qx-tabs"
+            role="tablist"
+            aria-label="Lọc thông báo"
+            onKeyDown={(event) => {
+              const idx = TABS.findIndex((t) => t.id === tab);
+              if (idx === -1) return;
+              let nextIdx = -1;
+              if (event.key === 'ArrowRight') nextIdx = (idx + 1) % TABS.length;
+              else if (event.key === 'ArrowLeft') nextIdx = (idx - 1 + TABS.length) % TABS.length;
+              else if (event.key === 'Home') nextIdx = 0;
+              else if (event.key === 'End') nextIdx = TABS.length - 1;
+              if (nextIdx !== -1) {
+                event.preventDefault();
+                setTab(TABS[nextIdx].id);
+                const buttons = event.currentTarget.querySelectorAll<HTMLButtonElement>('[role="tab"]');
+                buttons[nextIdx]?.focus();
+              }
+            }}
+          >
             {TABS.map((t) => (
               <button
                 key={t.id}
                 type="button"
                 role="tab"
+                tabIndex={tab === t.id ? 0 : -1}
                 className="qx-tab"
                 aria-selected={tab === t.id}
                 onClick={() => setTab(t.id)}
@@ -506,7 +526,6 @@ export default function NotificationsPage() {
                             className="qn-save-btn"
                             aria-pressed={Boolean(row.saved)}
                             aria-label={row.saved ? 'Bỏ lưu thông báo' : 'Lưu thông báo'}
-                            title={row.saved ? 'Bỏ lưu' : 'Lưu thông báo'}
                             onClick={() => toggleSaved(row)}
                           >
                             <Bookmark size={14} strokeWidth={1.7} aria-hidden="true" />
@@ -516,7 +535,6 @@ export default function NotificationsPage() {
                             <button
                               type="button"
                               aria-label="Đánh dấu đã đọc"
-                              title="Đánh dấu đã đọc"
                               disabled={rowPending}
                               onClick={() => void readOne(row)}
                               style={{

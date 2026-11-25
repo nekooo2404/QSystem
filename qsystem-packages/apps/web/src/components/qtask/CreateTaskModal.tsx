@@ -158,6 +158,12 @@ export function CreateTaskModal({ open, onOpenChange, people, onCreated }: Creat
     setSubmitError(null);
     if (!iso || Object.keys(nextErrors).length > 0) {
       setErrorAttempt((count) => count + 1);
+      const firstId = nextErrors.title
+        ? 'qtk-create-name'
+        : nextErrors.assignee
+          ? 'qtk-create-assignee'
+          : 'qtk-create-due';
+      modalRef.current?.querySelector<HTMLElement>(`#${firstId}`)?.focus();
       return;
     }
 

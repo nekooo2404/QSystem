@@ -1,4 +1,5 @@
 import type { Metadata } from 'next';
+import { headers } from 'next/headers';
 import { Be_Vietnam_Pro, IBM_Plex_Mono, IBM_Plex_Sans } from 'next/font/google';
 import { ToastRegion } from '../components/ToastHost';
 import { ThemeProvider } from '../lib/theme';
@@ -26,16 +27,26 @@ const ibmPlexMono = IBM_Plex_Mono({
 });
 
 export const metadata: Metadata = {
-  title: 'QSystem',
+  title: {
+    template: '%s | QSystem',
+    default: 'QSystem',
+  },
   description: 'Không gian làm việc của QSystem.',
 };
 
-// Runs before first paint so an existing light preference never flashes dark.
-// It owns `data-theme` exclusively: React renders no such attribute, so
-// hydration can never re-apply a server value over the user's saved choice.
-const THEME_SCRIPT = `(function(){var t='dark';try{if(localStorage.getItem('qsystem-theme')==='light')t='light';}catch(e){}document.documentElement.setAttribute('data-theme',t);})();`;
+// Runs before first paint so an existing light or system preference never flashes dark.
+// Synchronizes both `data-theme` and `<meta name="color-scheme">` immediately.
+const THEME_SCRIPT = `(function(){var p='dark',t='dark',c='dark';try{var s=localStorage.getItem('qsystem-theme');if(s==='light'){p='light';t='light';c='light';}else if(s==='system'){p='system';c='light dark';t=window.matchMedia&&window.matchMedia('(prefers-color-scheme: light)').matches?'light':'dark';}}catch(e){}document.documentElement.setAttribute('data-theme',t);var m=document.querySelector('meta[name="color-scheme"]');if(m)m.setAttribute('content',c);})();`;
 
-export default function RootLayout({ children }: { children: React.ReactNode }) {
+export default async function RootLayout({ children }: { children: React.ReactNode }) {
+  let nonce: string | undefined;
+  try {
+    const hdrs = await headers();
+    nonce = hdrs.get('x-nonce') ?? undefined;
+  } catch {
+    nonce = undefined;
+  }
+
   return (
     <html
       lang="vi"
@@ -44,7 +55,8 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
     >
       <head>
         <meta name="color-scheme" content="dark light" />
-        <script dangerouslySetInnerHTML={{ __html: THEME_SCRIPT }} />
+        <meta name="text-scale" content="scale" />
+        <script nonce={nonce} dangerouslySetInnerHTML={{ __html: THEME_SCRIPT }} />
       </head>
       <body>
         <ThemeProvider>{children}</ThemeProvider>

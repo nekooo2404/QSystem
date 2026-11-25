@@ -284,7 +284,6 @@ export function AppLauncher({
           className="qx-launcher-pin"
           aria-pressed={isPinned}
           aria-label={isPinned ? `Bỏ ghim ${mod.name}` : `Ghim ${mod.name}`}
-          title={isPinned ? `Bỏ ghim ${mod.name}` : `Ghim ${mod.name}`}
           onClick={(event) => {
             event.stopPropagation();
             togglePin(mod.id);
@@ -333,18 +332,26 @@ export function AppLauncher({
                 <X size={16} strokeWidth={1.5} aria-hidden="true" />
               </button>
             </div>
-            <div className="qx-launcher-search">
+            <search className="qx-launcher-search">
               <Search size={16} strokeWidth={1.5} className="qx-launcher-search__icon" aria-hidden="true" />
               <input
                 ref={searchInputRef}
                 type="search"
+                spellCheck={false}
+                autoCorrect="off"
                 className="qx-launcher-search__input"
                 placeholder="Tìm ứng dụng hoặc chức năng"
                 aria-label="Tìm ứng dụng hoặc chức năng"
                 value={query}
                 onChange={(event) => setQuery(event.target.value)}
                 onKeyDown={(event) => {
-                  if (event.key === 'Enter' && !event.nativeEvent.isComposing && query.trim() && matchingModules.length > 0) {
+                  if (
+                    event.key === 'Enter' &&
+                    !event.nativeEvent.isComposing &&
+                    event.nativeEvent.keyCode !== 229 &&
+                    query.trim() &&
+                    matchingModules.length > 0
+                  ) {
                     event.preventDefault();
                     panelRef.current?.querySelector<HTMLAnchorElement>('.qx-launcher-item__link')?.click();
                   }
@@ -363,7 +370,7 @@ export function AppLauncher({
                   <X size={16} strokeWidth={1.5} aria-hidden="true" />
                 </button>
               ) : null}
-            </div>
+            </search>
           </div>
 
           <div className="qx-launcher-body">

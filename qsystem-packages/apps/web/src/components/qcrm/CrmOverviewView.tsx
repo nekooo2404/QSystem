@@ -47,16 +47,16 @@ export function CrmOverviewView({
 
   const upcomingOpportunities = React.useMemo(
     () =>
-      [...openDeals]
-        .sort((a, b) => a.expectedCloseIso.localeCompare(b.expectedCloseIso))
+      openDeals
+        .toSorted((a, b) => a.expectedCloseIso.localeCompare(b.expectedCloseIso))
         .slice(0, 5),
     [openDeals],
   );
 
   const recentContacts = React.useMemo(
     () =>
-      [...contacts]
-        .sort((a, b) => b.lastInteractionIso.localeCompare(a.lastInteractionIso))
+      contacts
+        .toSorted((a, b) => b.lastInteractionIso.localeCompare(a.lastInteractionIso))
         .slice(0, 5),
     [contacts],
   );

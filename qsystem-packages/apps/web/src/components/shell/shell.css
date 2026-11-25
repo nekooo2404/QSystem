@@ -16,6 +16,7 @@ body {
   --qx-sidebar-width: 240px;
   display: flex;
   min-height: 100vh;
+  min-height: 100dvh;
   background: var(--qs-bg);
   color: var(--qs-fg);
   overflow-x: hidden;
@@ -46,53 +47,56 @@ body {
 /* Keep the workspace rail visible while the main surface scrolls. */
 .qx-sidebar {
   align-self: flex-start;
-  scrollbar-width: thin;
-  scrollbar-color: var(--qs-border-strong) transparent;
 }
 
-.qx-sidebar::-webkit-scrollbar {
-  width: 6px;
+@supports (scrollbar-color: auto) {
+  .qx-sidebar,
+  .qx-main {
+    scrollbar-width: thin;
+    scrollbar-color: var(--qs-fg-muted) transparent;
+  }
 }
 
-.qx-sidebar::-webkit-scrollbar-track {
-  background: transparent;
-}
+@supports not (scrollbar-color: auto) {
+  .qx-sidebar::-webkit-scrollbar {
+    width: 6px;
+  }
 
-.qx-sidebar::-webkit-scrollbar-thumb {
-  border: 1px solid transparent;
-  border-radius: 999px;
-  background: var(--qs-border-strong);
-  background-clip: padding-box;
-}
+  .qx-sidebar::-webkit-scrollbar-track {
+    background: transparent;
+  }
 
-.qx-sidebar::-webkit-scrollbar-thumb:hover {
-  background: var(--qs-fg-muted);
-  background-clip: padding-box;
-}
+  .qx-sidebar::-webkit-scrollbar-thumb {
+    border: 1px solid transparent;
+    border-radius: 999px;
+    background: var(--qs-fg-muted);
+    background-clip: padding-box;
+  }
 
-.qx-main {
-  scrollbar-width: thin;
-  scrollbar-color: var(--qs-border-strong) transparent;
-}
+  .qx-sidebar::-webkit-scrollbar-thumb:hover {
+    background: var(--qs-fg-secondary);
+    background-clip: padding-box;
+  }
 
-.qx-main::-webkit-scrollbar {
-  width: 8px;
-}
+  .qx-main::-webkit-scrollbar {
+    width: 8px;
+  }
 
-.qx-main::-webkit-scrollbar-track {
-  background: transparent;
-}
+  .qx-main::-webkit-scrollbar-track {
+    background: transparent;
+  }
 
-.qx-main::-webkit-scrollbar-thumb {
-  border: 2px solid transparent;
-  border-radius: 999px;
-  background: var(--qs-border-strong);
-  background-clip: padding-box;
-}
+  .qx-main::-webkit-scrollbar-thumb {
+    border: 2px solid transparent;
+    border-radius: 999px;
+    background: var(--qs-fg-muted);
+    background-clip: padding-box;
+  }
 
-.qx-main::-webkit-scrollbar-thumb:hover {
-  background: var(--qs-fg-muted);
-  background-clip: padding-box;
+  .qx-main::-webkit-scrollbar-thumb:hover {
+    background: var(--qs-fg-secondary);
+    background-clip: padding-box;
+  }
 }
 
 .qx-brand {
@@ -288,8 +292,8 @@ body {
   display: flex;
   align-items: center;
   gap: 8px;
-  height: 36px;
-  padding: 0 12px;
+  min-block-size: 36px;
+  padding: 6px 12px;
   border-radius: var(--qs-radius-control);
   color: var(--qs-fg-secondary);
   font-size: 0.875rem;
@@ -465,7 +469,7 @@ body {
   top: calc(100% + 8px);
   left: 0;
   z-index: 60;
-  width: min(352px, calc(100vw - 24px));
+  width: min(352px, calc(100dvw - 24px));
   max-height: 70vh;
   display: flex;
   flex-direction: column;
@@ -847,6 +851,18 @@ body {
   animation: none;
   overscroll-behavior: contain;
 }
+@supports (position-area: block-end span-inline-start) {
+  .qx-account { anchor-scope: --qx-account-anchor; }
+  .qx-account > button { anchor-name: --qx-account-anchor; }
+  .qx-menu {
+    position: fixed;
+    position-anchor: --qx-account-anchor;
+    position-area: block-end span-inline-start;
+    inset: auto;
+    margin-block-start: 8px;
+    position-try-fallbacks: flip-block, flip-inline, flip-block flip-inline;
+  }
+}
 .qx-menu__identity {
   display: grid;
   padding: 8px;
@@ -1054,11 +1070,22 @@ body {
     position: fixed;
     top: 60px;
     left: 12px;
-    width: min(352px, calc(100vw - 24px));
+    width: min(352px, calc(100dvw - 24px));
   }
   .qx-field-search input,
   .qx-launcher-search__input {
     font-size: 1rem;
+  }
+}
+
+@media (pointer: coarse) {
+  .qx-field-search input,
+  .qx-launcher-search__input {
+    font-size: max(1rem, 1em);
+  }
+  .qx-launcher-search__clear {
+    min-width: 36px;
+    min-height: 36px;
   }
 }
 @media (max-width: 374px) {
@@ -1115,8 +1142,8 @@ body {
   align-items: center;
   justify-content: center;
   gap: 8px;
-  height: 40px;
-  padding: 0 16px;
+  min-block-size: 40px;
+  padding: 6px 16px;
   border: 1px solid var(--qs-border);
   border-radius: var(--qs-radius-control);
   background: var(--qs-surface-1);
@@ -1151,8 +1178,8 @@ body {
   box-shadow: var(--qs-highlight-top);
 }
 .qx-btn--sm {
-  height: 36px;
-  padding: 0 12px;
+  min-block-size: 36px;
+  padding: 4px 12px;
   font-size: 0.8125rem;
 }
 .qx-btn--ghost {
@@ -1276,6 +1303,7 @@ body {
   color: var(--qs-fg-muted);
   font: inherit;
   font-size: 0.875rem;
+  font-weight: 500;
   line-height: 1.25;
   cursor: pointer;
   text-decoration: none;
@@ -1285,16 +1313,13 @@ body {
 }
 .qx-tab[aria-selected='true'] {
   color: var(--qs-fg);
-  font-weight: 500;
 }
 .qx-tab[aria-selected='true']::after {
   content: '';
   position: absolute;
-  left: 0;
-  right: 0;
-  bottom: -1px;
-  height: 2px;
-  background: var(--qs-brand);
+  inset-inline: 0;
+  inset-block-end: -1px;
+  border-block-end: 2px solid var(--qs-brand);
 }
 
 .qx-badge {
@@ -1341,9 +1366,9 @@ body {
   display: flex;
   align-items: center;
   gap: 8px;
-  height: 40px;
-  padding: 0 12px;
-  border: 1px solid var(--qs-border);
+  min-block-size: 40px;
+  padding: 4px 12px;
+  border: 1px solid var(--qs-border-control, var(--qs-border));
   border-radius: var(--qs-radius-control);
   background: var(--qs-bg-inverse);
   color: var(--qs-fg-muted);

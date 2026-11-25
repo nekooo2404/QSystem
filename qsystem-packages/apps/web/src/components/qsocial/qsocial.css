@@ -163,14 +163,18 @@
   box-sizing: border-box;
   flex: 1;
   min-width: 0;
-  height: 40px;
-  padding: 0 12px;
-  border: 1px solid var(--qs-border);
+  field-sizing: content;
+  min-block-size: 40px;
+  max-block-size: 10lh;
+  padding: 8px 12px;
+  border: 1px solid var(--qs-border-control, var(--qs-border));
   border-radius: var(--qs-radius-control);
   background: var(--qs-bg-inverse);
   color: var(--qs-fg);
   font: inherit;
-  font-size: 14px;
+  font-size: 0.875rem;
+  line-height: 1.45;
+  resize: vertical;
   outline: none;
   transition: border-color var(--qs-duration-fast) var(--qs-ease),
     background-color var(--qs-duration-fast) var(--qs-ease);
@@ -399,6 +403,11 @@
 .qso__post-card {
   padding: 24px;
   border-color: var(--qs-border-strong);
+}
+
+.qso__post-card:nth-of-type(n + 4) {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 220px;
 }
 
 .qso__post-head {

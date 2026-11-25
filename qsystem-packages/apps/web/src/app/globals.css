@@ -1,4 +1,5 @@
 /* QSystem Web Global Styles — QTS Steel-Cobalt · Graphite Dark & Cool-Slate Light */
+@layer reset, tokens, primitives, shell, modules, utilities;
 @import '@qsystem/ui/styles.css';
 
 :root {
@@ -21,42 +22,46 @@ body {
   overflow-x: clip;
 }
 
-html {
-  scrollbar-width: thin;
-  scrollbar-color: var(--qs-fg-muted) transparent;
+@supports (scrollbar-color: auto) {
+  html {
+    scrollbar-width: thin;
+    scrollbar-color: var(--qs-fg-muted) transparent;
+  }
 }
 
-html::-webkit-scrollbar,
-body::-webkit-scrollbar {
-  width: 10px;
-  height: 10px;
-}
+@supports not (scrollbar-color: auto) {
+  html::-webkit-scrollbar,
+  body::-webkit-scrollbar {
+    width: 10px;
+    height: 10px;
+  }
 
-html::-webkit-scrollbar-track,
-body::-webkit-scrollbar-track {
-  background: transparent;
-}
+  html::-webkit-scrollbar-track,
+  body::-webkit-scrollbar-track {
+    background: transparent;
+  }
 
-html::-webkit-scrollbar-thumb,
-body::-webkit-scrollbar-thumb {
-  min-height: 44px;
-  border: 3px solid transparent;
-  border-radius: 999px;
-  background: var(--qs-fg-muted);
-  background-clip: padding-box;
-}
+  html::-webkit-scrollbar-thumb,
+  body::-webkit-scrollbar-thumb {
+    min-height: 44px;
+    border: 3px solid transparent;
+    border-radius: 999px;
+    background: var(--qs-fg-muted);
+    background-clip: padding-box;
+  }
 
-html::-webkit-scrollbar-thumb:hover,
-body::-webkit-scrollbar-thumb:hover {
-  background: var(--qs-fg-secondary);
-  background-clip: padding-box;
-}
+  html::-webkit-scrollbar-thumb:hover,
+  body::-webkit-scrollbar-thumb:hover {
+    background: var(--qs-fg-secondary);
+    background-clip: padding-box;
+  }
 
-html::-webkit-scrollbar-button,
-body::-webkit-scrollbar-button {
-  display: none;
-  width: 0;
-  height: 0;
+  html::-webkit-scrollbar-button,
+  body::-webkit-scrollbar-button {
+    display: none;
+    width: 0;
+    height: 0;
+  }
 }
 
 body {

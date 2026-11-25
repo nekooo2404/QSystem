@@ -133,12 +133,12 @@ describe('/notifications', () => {
 
   it('retries failed reads, retains rows on refresh failure, and settles per-item rejection', async () => {
     let listFailed = true;
-    let rejectRead!: (error: Error) => void;
+    const readDeferred = Promise.withResolvers<Response>();
     const fetcher = vi.fn(async (input: RequestInfo | URL) => {
       const url = String(input);
       if (url === '/api/notifications') return listFailed ? json(503, {}) : json(200, ROWS);
       if (url === '/api/notifications/read-all') return json(503, {});
-      if (url.endsWith('/n-1/read')) return new Promise<Response>((_, reject) => { rejectRead = reject; });
+      if (url.endsWith('/n-1/read')) return readDeferred.promise;
       return json(200, {});
     });
     vi.stubGlobal('fetch', fetcher);
@@ -154,7 +154,7 @@ describe('/notifications', () => {
     await user.dblClick(read);
     expect(fetcher.mock.calls.filter(call => String(call[0]).endsWith('/n-1/read'))).toHaveLength(1);
     expect(read).toBeDisabled();
-    await act(async () => rejectRead(new Error('offline')));
+    await act(async () => readDeferred.reject(new Error('offline')));
     expect(await within(row).findByRole('alert')).toHaveTextContent('Vui lòng thử lại');
     expect(read).toBeEnabled();
     listFailed = true;
