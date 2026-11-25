@@ -149,7 +149,7 @@ export function getSampleTasks(): TaskViewItem[] {
       assigneeId: 'hm',
       assigneeName: 'Hà My',
       dueDate: addLocalDaysIso(3),
-      status: 'Đang làm',
+      status: 'Cần làm',
       displayStatus: 'Cần làm',
       priority: 'Trung bình',
       departmentName: 'Kinh doanh',

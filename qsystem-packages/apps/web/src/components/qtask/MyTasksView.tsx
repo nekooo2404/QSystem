@@ -2,6 +2,7 @@
 
 import * as React from 'react';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
+import { Avatar } from '@astryxdesign/core/Avatar';
 import { Badge } from '@astryxdesign/core/Badge';
 import { Button } from '@astryxdesign/core/Button';
 import { Card } from '@astryxdesign/core/Card';
@@ -9,6 +10,10 @@ import { Heading } from '@astryxdesign/core/Heading';
 import { HStack } from '@astryxdesign/core/HStack';
 import { Popover } from '@astryxdesign/core/Popover';
 import { ProgressBar } from '@astryxdesign/core/ProgressBar';
+import {
+  SegmentedControl,
+  SegmentedControlItem,
+} from '@astryxdesign/core/SegmentedControl';
 import { Selector } from '@astryxdesign/core/Selector';
 import { Tab, TabList } from '@astryxdesign/core/TabList';
 import { Text } from '@astryxdesign/core/Text';
@@ -18,7 +23,12 @@ import {
   ArrowRight,
   Calendar,
   CheckCircle2,
+  CheckSquare,
   ChevronUp,
+  Columns3,
+  GitBranch,
+  LayoutGrid,
+  List,
   ListFilter,
   Plus,
 } from 'lucide-react';
@@ -41,6 +51,7 @@ import {
 import { humanizeApiError } from '../../lib/errors/humanize';
 import { EmptyState, ErrorState, KpiGrid, PageHeader, toast } from '../ui';
 import { CreateTaskModal, type AssigneeOption } from './CreateTaskModal';
+import { QTaskKanbanBoard } from './QTaskKanbanBoard';
 import {
   applyStatusPatch,
   canUseDevPersistence,
@@ -51,6 +62,8 @@ import {
 } from './qtask.storage';
 import { qtaskStyles } from './qtask.styles';
 import {
+  formatDueDate,
+  getPriorityBadgeVariant,
   getStatusBadgeVariant,
   TaskDetailDrawer,
   type TaskViewItem,
@@ -60,11 +73,13 @@ const FILTER_ALL = '__all__';
 
 const MY_STATUS_FILTER_OPTIONS = [
   { value: FILTER_ALL, label: 'Tất cả trạng thái' },
-  { value: 'Ưu tiên cao', label: 'Ưu tiên cao' },
+  { value: 'Cần làm', label: 'Cần làm' },
   { value: 'Đang làm', label: 'Đang làm' },
-  { value: 'Cần xử lý', label: 'Cần xử lý' },
   { value: 'Chờ duyệt', label: 'Chờ duyệt' },
   { value: 'Hoàn thành', label: 'Hoàn thành' },
+  { value: 'Quá hạn', label: 'Quá hạn' },
+  { value: 'Ưu tiên cao', label: 'Ưu tiên cao' },
+  { value: 'Cần xử lý', label: 'Cần xử lý' },
 ];
 
 function getSampleMyTasks(): TaskViewItem[] {
@@ -398,6 +413,7 @@ export function MyTasksView() {
   const [calHighlight, setCalHighlight] = React.useState(false);
   const [filterOpen, setFilterOpen] = React.useState(false);
   const [statusFilter, setStatusFilter] = React.useState('');
+  const [viewMode, setViewMode] = React.useState<'table' | 'cards' | 'kanban'>('table');
   const [selectedId, setSelectedId] = React.useState<string | null>(null);
   const [creating, setCreating] = React.useState(false);
   const [people, setPeople] = React.useState<AssigneeOption[]>([]);
@@ -526,7 +542,9 @@ export function MyTasksView() {
       } else if (tab === 'done') {
         if (task.status !== 'Hoàn thành') return false;
       }
-      if (
+      if (statusFilter === 'Quá hạn') {
+        if (!computeTaskOverdue(task.dueDate, task.status, task.isOverdue)) return false;
+      } else if (
         statusFilter &&
         (task.displayStatus ?? task.status) !== statusFilter &&
         task.status !== statusFilter
@@ -768,27 +786,57 @@ export function MyTasksView() {
 
       <div {...stylex.props(qtaskStyles.splitBody)}>
         <div {...stylex.props(qtaskStyles.splitMain)}>
-          <div {...stylex.props(qtaskStyles.mineGrid)}>
+          <div
+            {...stylex.props(
+              qtaskStyles.mineGrid,
+              viewMode === 'kanban' && qtaskStyles.mineGridFull,
+            )}
+          >
             <Card padding={0} xstyle={qtaskStyles.sectionCard}>
               <div {...stylex.props(qtaskStyles.cardHeadBar)}>
                 <Heading level={2}>Danh sách công việc</Heading>
-                <Popover
-                  isOpen={filterOpen}
-                  onOpenChange={setFilterOpen}
-                  label="Bộ lọc công việc"
-                  placement="below"
-                  alignment="end"
-                  width={260}
-                  hasLightDismiss={false}
-                  content={filterOpen ? filterPopoverContent : null}
-                >
-                  <Button
-                    variant="secondary"
+                <HStack gap={2} vAlign="center" wrap="wrap">
+                  <SegmentedControl
+                    value={viewMode}
+                    onChange={(next) => setViewMode(next as 'table' | 'cards' | 'kanban')}
+                    label="Chế độ hiển thị"
                     size="sm"
-                    label="Bộ lọc"
-                    icon={<ListFilter size={15} strokeWidth={1.5} aria-hidden="true" />}
-                  />
-                </Popover>
+                  >
+                    <SegmentedControlItem
+                      value="table"
+                      label="Bảng"
+                      icon={<List size={15} strokeWidth={1.5} aria-hidden="true" />}
+                    />
+                    <SegmentedControlItem
+                      value="cards"
+                      label="Thẻ"
+                      icon={<LayoutGrid size={15} strokeWidth={1.5} aria-hidden="true" />}
+                    />
+                    <SegmentedControlItem
+                      value="kanban"
+                      label="Kanban"
+                      icon={<Columns3 size={15} strokeWidth={1.5} aria-hidden="true" />}
+                    />
+                  </SegmentedControl>
+
+                  <Popover
+                    isOpen={filterOpen}
+                    onOpenChange={setFilterOpen}
+                    label="Bộ lọc công việc"
+                    placement="below"
+                    alignment="end"
+                    width={260}
+                    hasLightDismiss={false}
+                    content={filterOpen ? filterPopoverContent : null}
+                  >
+                    <Button
+                      variant="secondary"
+                      size="sm"
+                      label="Bộ lọc"
+                      icon={<ListFilter size={15} strokeWidth={1.5} aria-hidden="true" />}
+                    />
+                  </Popover>
+                </HStack>
               </div>
 
               <div {...stylex.props(qtaskStyles.mineTabsWrap)}>
@@ -806,12 +854,115 @@ export function MyTasksView() {
                 </TabList>
               </div>
 
-              {filteredTasks.length === 0 ? (
+              {viewMode === 'kanban' ? (
+                <div id={minePanelId} role="tabpanel">
+                  <QTaskKanbanBoard
+                    tasks={filteredTasks}
+                    selectedId={selectedId}
+                    pendingIds={pendingIds}
+                    onSelectTask={(t) => setSelectedId(t.id)}
+                    onMoveTask={handleStatusChange}
+                    resolveDepartmentName={departmentName}
+                  />
+                </div>
+              ) : filteredTasks.length === 0 ? (
                 <div id={minePanelId} role="tabpanel" {...stylex.props(qtaskStyles.emptyPad)}>
                   <EmptyState
                     title="Không có công việc nào khớp bộ lọc hiện tại"
                     description="Chuyển sang thẻ khác hoặc đặt lại bộ lọc trạng thái."
                   />
+                </div>
+              ) : viewMode === 'cards' ? (
+                <div id={minePanelId} role="tabpanel" {...stylex.props(qtaskStyles.cardsGrid)}>
+                  {filteredTasks.map((task) => {
+                    const badgeLabel = task.displayStatus ?? task.status;
+                    const taskOverdue = computeTaskOverdue(
+                      task.dueDate,
+                      task.status,
+                      task.isOverdue,
+                    );
+                    const checklistTotal = task.checklistTotal ?? 0;
+                    const subtaskCount = task.subtaskCount ?? 0;
+                    const isSelected = selectedId === task.id;
+                    return (
+                      <Card
+                        key={task.id}
+                        padding={4}
+                        xstyle={[qtaskStyles.taskCard, isSelected && qtaskStyles.taskCardSelected]}
+                        onClick={() => setSelectedId(task.id)}
+                      >
+                        <div {...stylex.props(qtaskStyles.taskCardBody)}>
+                          <HStack gap={2} hAlign="between" vAlign="center">
+                            <Text type="code" size="sm" color="secondary" hasTabularNumbers>
+                              {task.code}
+                            </Text>
+                            <HStack gap={1.5} vAlign="center" wrap="wrap">
+                              <Badge variant={getStatusBadgeVariant(badgeLabel)} label={badgeLabel} />
+                              {taskOverdue && badgeLabel !== 'Quá hạn' ? (
+                                <Badge variant="error" label="Quá hạn" />
+                              ) : null}
+                            </HStack>
+                          </HStack>
+
+                          <Heading level={3}>
+                            <button
+                              type="button"
+                              {...stylex.props(qtaskStyles.tableTitleBtn)}
+                              aria-current={isSelected ? 'true' : undefined}
+                              onClick={(event) => {
+                                event.stopPropagation();
+                                setSelectedId(task.id);
+                              }}
+                            >
+                              {task.title}
+                            </button>
+                          </Heading>
+
+                          <HStack gap={2} hAlign="between" vAlign="center" wrap="wrap">
+                            <Text type="supporting" color="secondary">
+                              {task.project ?? departmentName(task.departmentId, task.departmentName)}
+                            </Text>
+                            <Badge
+                              variant={getPriorityBadgeVariant(task.priority)}
+                              label={task.priority ?? 'Trung bình'}
+                            />
+                          </HStack>
+
+                          {checklistTotal > 0 || subtaskCount > 0 ? (
+                            <div {...stylex.props(qtaskStyles.metaChipsRow)}>
+                              {checklistTotal > 0 ? (
+                                <span {...stylex.props(qtaskStyles.metaChip)}>
+                                  <CheckSquare size={12} strokeWidth={1.5} aria-hidden="true" />
+                                  <span>{`${task.checklistDone ?? 0}/${checklistTotal}`}</span>
+                                </span>
+                              ) : null}
+                              {subtaskCount > 0 ? (
+                                <span {...stylex.props(qtaskStyles.metaChip)}>
+                                  <GitBranch size={12} strokeWidth={1.5} aria-hidden="true" />
+                                  <span>{`${task.subtaskDoneCount ?? 0}/${subtaskCount} việc con`}</span>
+                                </span>
+                              ) : null}
+                            </div>
+                          ) : null}
+
+                          <HStack
+                            gap={2}
+                            hAlign="between"
+                            vAlign="center"
+                            xstyle={qtaskStyles.taskCardFoot}
+                          >
+                            <HStack gap={2} vAlign="center">
+                              <Avatar name={task.assigneeName} size="sm" tooltip={false} />
+                              <Text size="sm">{task.assigneeName}</Text>
+                            </HStack>
+                            <Text type="supporting" color="secondary" hasTabularNumbers>
+                              {formatDueDate(task.dueDate)}
+                            </Text>
+                          </HStack>
+                        </div>
+                      </Card>
+                    );
+                  })}
                 </div>
               ) : (
                 <ul id={minePanelId} role="tabpanel" {...stylex.props(qtaskStyles.mineList)}>

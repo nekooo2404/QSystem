@@ -12,6 +12,10 @@ import { HStack } from '@astryxdesign/core/HStack';
 import { IconButton } from '@astryxdesign/core/IconButton';
 import { MoreMenu } from '@astryxdesign/core/MoreMenu';
 import { Popover } from '@astryxdesign/core/Popover';
+import {
+  SegmentedControl,
+  SegmentedControlItem,
+} from '@astryxdesign/core/SegmentedControl';
 import { Selector } from '@astryxdesign/core/Selector';
 import {
   Table,
@@ -28,11 +32,14 @@ import { VStack } from '@astryxdesign/core/VStack';
 import * as stylex from '@stylexjs/stylex';
 import {
   Check,
+  CheckSquare,
   ChevronLeft,
   ChevronRight,
+  Columns3,
   Download,
   Eye,
   Flag,
+  GitBranch,
   LayoutGrid,
   List,
   ListFilter,
@@ -64,6 +71,7 @@ import {
 } from '../ui';
 import { CreateTaskModal, type AssigneeOption } from './CreateTaskModal';
 import { MyTasksView } from './MyTasksView';
+import { QTaskKanbanBoard } from './QTaskKanbanBoard';
 import { QTaskOverview } from './QTaskOverview';
 import {
   applyStatusPatch,
@@ -178,7 +186,7 @@ function AllTasksWorkspace({ initialView }: { initialView?: ViewId }) {
   const [workPackages, setWorkPackages] = React.useState<WorkPackageRow[]>([]);
   const [filters, setFilters] = React.useState<Filters>(initialFilters);
   const [filterOpen, setFilterOpen] = React.useState(false);
-  const [viewMode, setViewMode] = React.useState<'table' | 'cards'>('table');
+  const [viewMode, setViewMode] = React.useState<'table' | 'cards' | 'kanban'>('table');
   const [editedSampleMap, setEditedSampleMap] = React.useState<Record<string, TaskViewItem>>({});
   const [deletedIds, setDeletedIds] = React.useState<Set<string>>(() => new Set());
   const [query, setQuery] = React.useState(initialQuery);
@@ -219,6 +227,13 @@ function AllTasksWorkspace({ initialView }: { initialView?: ViewId }) {
     return () => window.removeEventListener('qsystem:task-created', onTaskCreated);
   }, []);
 
+  const serverFetchPageSize =
+    process.env.NODE_ENV === 'test' || canUseDevPersistence()
+      ? 0
+      : viewMode === 'kanban'
+        ? 50
+        : 6;
+
   React.useEffect(() => {
     let active = true;
     if (canUseDevPersistence()) {
@@ -229,11 +244,11 @@ function AllTasksWorkspace({ initialView }: { initialView?: ViewId }) {
     }
 
     const tasksPromise = (
-      process.env.NODE_ENV === 'test' || canUseDevPersistence()
+      serverFetchPageSize === 0
         ? listTasks().then((items) => ({ items, total: items.length, page: 1, pageSize: items.length }))
         : listTasksPage({
-            page,
-            pageSize: 6,
+            page: serverFetchPageSize === 50 ? 1 : page,
+            pageSize: serverFetchPageSize,
             q: query || undefined,
             status: filters.status,
             assigneeId: filters.assigneeId,
@@ -287,7 +302,7 @@ function AllTasksWorkspace({ initialView }: { initialView?: ViewId }) {
     return () => {
       active = false;
     };
-  }, [reloadTick, page, query, filters.status, filters.assigneeId, sessionMe]);
+  }, [reloadTick, page, query, filters.status, filters.assigneeId, sessionMe, serverFetchPageSize]);
 
   // Keep the task surface live without forcing a reload while the user is
   // actively editing a drawer or modal.
@@ -829,20 +844,28 @@ function AllTasksWorkspace({ initialView }: { initialView?: ViewId }) {
               </HStack>
 
               <HStack gap={2} vAlign="center" wrap="wrap">
-                <Button
-                  variant="secondary"
+                <SegmentedControl
+                  value={viewMode}
+                  onChange={(next) => setViewMode(next as 'table' | 'cards' | 'kanban')}
+                  label="Chế độ hiển thị"
                   size="sm"
-                  label={viewMode === 'table' ? 'Chế độ bảng' : 'Chế độ thẻ'}
-                  icon={
-                    viewMode === 'table' ? (
-                      <List size={15} strokeWidth={1.5} aria-hidden="true" />
-                    ) : (
-                      <LayoutGrid size={15} strokeWidth={1.5} aria-hidden="true" />
-                    )
-                  }
-                  aria-pressed={viewMode === 'cards'}
-                  onClick={() => setViewMode((v) => (v === 'table' ? 'cards' : 'table'))}
-                />
+                >
+                  <SegmentedControlItem
+                    value="table"
+                    label="Bảng"
+                    icon={<List size={15} strokeWidth={1.5} aria-hidden="true" />}
+                  />
+                  <SegmentedControlItem
+                    value="cards"
+                    label="Thẻ"
+                    icon={<LayoutGrid size={15} strokeWidth={1.5} aria-hidden="true" />}
+                  />
+                  <SegmentedControlItem
+                    value="kanban"
+                    label="Kanban"
+                    icon={<Columns3 size={15} strokeWidth={1.5} aria-hidden="true" />}
+                  />
+                </SegmentedControl>
 
                 <Popover
                   isOpen={filterOpen}
@@ -905,7 +928,17 @@ function AllTasksWorkspace({ initialView }: { initialView?: ViewId }) {
             </div>
 
             <div id={viewPanelId} role="tabpanel">
-            {viewMode === 'table' ? (
+            {viewMode === 'kanban' ? (
+              <QTaskKanbanBoard
+                tasks={visible}
+                selectedId={selected?.id ?? null}
+                pendingIds={pendingIds}
+                onSelectTask={(t) => setSelectedId(t.id)}
+                onMoveTask={changeStatus}
+                resolveDepartmentName={departmentName}
+                onDeleteTask={removeTask}
+              />
+            ) : viewMode === 'table' ? (
               paged.length === 0 ? (
                 <div {...stylex.props(qtaskStyles.emptyPad)}>
                   <EmptyState
@@ -931,6 +964,9 @@ function AllTasksWorkspace({ initialView }: { initialView?: ViewId }) {
                     <TableBody>
                       {paged.map((task) => {
                         const badgeLabel = task.displayStatus ?? task.status;
+                        const taskOverdue = isOverdue(task);
+                        const checklistTotal = task.checklistTotal ?? 0;
+                        const subtaskCount = task.subtaskCount ?? 0;
                         const workPackage =
                           workPackages.find((row) => row.id === task.workPackageId) ?? null;
                         const isSelected = selected?.id === task.id;
@@ -962,6 +998,22 @@ function AllTasksWorkspace({ initialView }: { initialView?: ViewId }) {
                               >
                                 {task.title}
                               </button>
+                              {checklistTotal > 0 || subtaskCount > 0 ? (
+                                <div {...stylex.props(qtaskStyles.metaChipsRow)}>
+                                  {checklistTotal > 0 ? (
+                                    <span {...stylex.props(qtaskStyles.metaChip)}>
+                                      <CheckSquare size={12} strokeWidth={1.5} aria-hidden="true" />
+                                      <span>{`${task.checklistDone ?? 0}/${checklistTotal}`}</span>
+                                    </span>
+                                  ) : null}
+                                  {subtaskCount > 0 ? (
+                                    <span {...stylex.props(qtaskStyles.metaChip)}>
+                                      <GitBranch size={12} strokeWidth={1.5} aria-hidden="true" />
+                                      <span>{`${task.subtaskDoneCount ?? 0}/${subtaskCount} việc con`}</span>
+                                    </span>
+                                  ) : null}
+                                </div>
+                              ) : null}
                             </TableCell>
                             <TableCell>
                               <Text size="sm">
@@ -991,7 +1043,12 @@ function AllTasksWorkspace({ initialView }: { initialView?: ViewId }) {
                               </Text>
                             </TableCell>
                             <TableCell>
-                              <Badge variant={getStatusBadgeVariant(badgeLabel)} label={badgeLabel} />
+                              <HStack gap={1.5} vAlign="center" wrap="wrap">
+                                <Badge variant={getStatusBadgeVariant(badgeLabel)} label={badgeLabel} />
+                                {taskOverdue && badgeLabel !== 'Quá hạn' ? (
+                                  <Badge variant="error" label="Quá hạn" />
+                                ) : null}
+                              </HStack>
                             </TableCell>
                             <TableCell>
                               <div
@@ -1026,6 +1083,9 @@ function AllTasksWorkspace({ initialView }: { initialView?: ViewId }) {
               <div {...stylex.props(qtaskStyles.cardsGrid)}>
                 {paged.map((task) => {
                   const badgeLabel = task.displayStatus ?? task.status;
+                  const taskOverdue = isOverdue(task);
+                  const checklistTotal = task.checklistTotal ?? 0;
+                  const subtaskCount = task.subtaskCount ?? 0;
                   const isSelected = selected?.id === task.id;
                   return (
                     <Card
@@ -1039,8 +1099,11 @@ function AllTasksWorkspace({ initialView }: { initialView?: ViewId }) {
                           <Text type="code" size="sm" color="secondary" hasTabularNumbers>
                             {task.code}
                           </Text>
-                          <HStack gap={1.5} vAlign="center">
+                          <HStack gap={1.5} vAlign="center" wrap="wrap">
                             <Badge variant={getStatusBadgeVariant(badgeLabel)} label={badgeLabel} />
+                            {taskOverdue && badgeLabel !== 'Quá hạn' ? (
+                              <Badge variant="error" label="Quá hạn" />
+                            ) : null}
                             <div
                               {...stylex.props(qtaskStyles.interactiveSlot)}
                               onClick={(event) => event.stopPropagation()}
@@ -1081,6 +1144,23 @@ function AllTasksWorkspace({ initialView }: { initialView?: ViewId }) {
                           />
                         </HStack>
 
+                        {checklistTotal > 0 || subtaskCount > 0 ? (
+                          <div {...stylex.props(qtaskStyles.metaChipsRow)}>
+                            {checklistTotal > 0 ? (
+                              <span {...stylex.props(qtaskStyles.metaChip)}>
+                                <CheckSquare size={12} strokeWidth={1.5} aria-hidden="true" />
+                                <span>{`${task.checklistDone ?? 0}/${checklistTotal}`}</span>
+                              </span>
+                            ) : null}
+                            {subtaskCount > 0 ? (
+                              <span {...stylex.props(qtaskStyles.metaChip)}>
+                                <GitBranch size={12} strokeWidth={1.5} aria-hidden="true" />
+                                <span>{`${task.subtaskDoneCount ?? 0}/${subtaskCount} việc con`}</span>
+                              </span>
+                            ) : null}
+                          </div>
+                        ) : null}
+
                         <HStack
                           gap={2}
                           hAlign="between"
@@ -1105,38 +1185,42 @@ function AllTasksWorkspace({ initialView }: { initialView?: ViewId }) {
 
             <div {...stylex.props(qtaskStyles.cardFootBar)}>
               <Text type="supporting" color="secondary" hasTabularNumbers>
-                {`Hiển thị ${paged.length} trên ${totalCount} công việc`}
+                {viewMode === 'kanban'
+                  ? `Hiển thị ${visible.length} trên ${totalCount} công việc`
+                  : `Hiển thị ${paged.length} trên ${totalCount} công việc`}
               </Text>
-              <HStack gap={2} vAlign="center">
-                {safePage > 1 ? (
+              {viewMode !== 'kanban' ? (
+                <HStack gap={2} vAlign="center">
+                  {safePage > 1 ? (
+                    <IconButton
+                      variant="secondary"
+                      size="sm"
+                      label="Trang trước"
+                      icon={<ChevronLeft size={16} strokeWidth={1.5} aria-hidden="true" />}
+                      onClick={() => {
+                        const prevPage = Math.max(1, safePage - 1);
+                        setPage(prevPage);
+                        syncUrl({ page: prevPage });
+                      }}
+                    />
+                  ) : null}
+                  <Text type="supporting" color="secondary" hasTabularNumbers>
+                    {`Trang ${safePage} / ${totalPages}`}
+                  </Text>
                   <IconButton
                     variant="secondary"
                     size="sm"
-                    label="Trang trước"
-                    icon={<ChevronLeft size={16} strokeWidth={1.5} aria-hidden="true" />}
+                    label="Trang sau"
+                    icon={<ChevronRight size={16} strokeWidth={1.5} aria-hidden="true" />}
+                    isDisabled={safePage >= totalPages}
                     onClick={() => {
-                      const prevPage = Math.max(1, safePage - 1);
-                      setPage(prevPage);
-                      syncUrl({ page: prevPage });
+                      const nextPage = Math.min(totalPages, safePage + 1);
+                      setPage(nextPage);
+                      syncUrl({ page: nextPage });
                     }}
                   />
-                ) : null}
-                <Text type="supporting" color="secondary" hasTabularNumbers>
-                  {`Trang ${safePage} / ${totalPages}`}
-                </Text>
-                <IconButton
-                  variant="secondary"
-                  size="sm"
-                  label="Trang sau"
-                  icon={<ChevronRight size={16} strokeWidth={1.5} aria-hidden="true" />}
-                  isDisabled={safePage >= totalPages}
-                  onClick={() => {
-                    const nextPage = Math.min(totalPages, safePage + 1);
-                    setPage(nextPage);
-                    syncUrl({ page: nextPage });
-                  }}
-                />
-              </HStack>
+                </HStack>
+              ) : null}
             </div>
           </Card>
         </div>
