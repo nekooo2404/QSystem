@@ -2,8 +2,16 @@ import { fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { MeResponse } from '@qsystem/contracts';
-import { ToastRegion, dismissToast } from '@qsystem/ui';
+import { ToastRegion, dismissToast } from '../src/components/ui';
+import { CreateLeaveModal } from '../src/components/qhrm/CreateLeaveModal';
+import { CreateUserModal } from '../src/components/qhrm/CreateUserModal';
+import { QhrmAttendance } from '../src/components/qhrm/QhrmAttendance';
 import { QhrmDirectory } from '../src/components/qhrm/QhrmDirectory';
+import { QhrmLeave } from '../src/components/qhrm/QhrmLeave';
+import { QhrmOverview } from '../src/components/qhrm/QhrmOverview';
+import { buildSeedAttendance, buildSeedLeaves, computeLeaveBalances } from '../src/components/qhrm/qhrm.storage';
+import type { OrgUser } from '../src/components/qhrm/qhrm.types';
+import { ThemeProvider } from '../src/lib/theme';
 
 let mockSearchParams = new URLSearchParams();
 const mockReplace = vi.fn((href: string) => {
@@ -74,9 +82,19 @@ function json(status: number, body: unknown): Response {
   });
 }
 
+function renderWithTheme(ui: React.ReactElement) {
+  return render(
+    <ThemeProvider>
+      {ui}
+      <ToastRegion position="bottom-right" />
+    </ThemeProvider>,
+  );
+}
+
 let fail = false;
 
 beforeEach(() => {
+  Object.defineProperty(window, 'innerWidth', { configurable: true, value: 1440 });
   fail = false;
   mockSearchParams = new URLSearchParams();
   mockReplace.mockClear();
@@ -111,9 +129,10 @@ afterEach(() => {
 
 describe('QhrmDirectory & QHRM modules', () => {
   it('renders the five required columns and the dynamic heading', async () => {
-    render(<QhrmDirectory me={me('DIRECTOR')} />);
+    const { container } = renderWithTheme(<QhrmDirectory me={me('DIRECTOR')} />);
 
     expect(await screen.findByRole('heading', { name: 'Nhân sự · Toàn công ty' })).toBeInTheDocument();
+    expect(container.querySelector('[class*="qx-"], [class*="qs-"], [class*="hr-"]')).toBeNull();
     const headers = screen
       .getAllByRole('columnheader')
       .map((cell) => cell.textContent)
@@ -128,7 +147,7 @@ describe('QhrmDirectory & QHRM modules', () => {
 
   it('shows department counts and filters the table when a department is picked', async () => {
     const user = userEvent.setup();
-    render(<QhrmDirectory me={me('DIRECTOR')} />);
+    renderWithTheme(<QhrmDirectory me={me('DIRECTOR')} />);
     await screen.findByRole('heading', { name: 'Nhân sự · Toàn công ty' });
 
     const all = screen.getByRole('button', { name: /Toàn công ty/ });
@@ -144,28 +163,31 @@ describe('QhrmDirectory & QHRM modules', () => {
   });
 
   it('gates + Thêm nhân sự on Giám đốc / Quản lý only', async () => {
-    const { unmount } = render(<QhrmDirectory me={me('EMPLOYEE')} />);
+    const { unmount } = renderWithTheme(<QhrmDirectory me={me('EMPLOYEE')} />);
     await screen.findByRole('heading', { name: 'Nhân sự · Toàn công ty' });
     expect(screen.queryByRole('button', { name: /Thêm nhân sự/ })).toBeNull();
     unmount();
 
-    render(<QhrmDirectory me={me('DIRECTOR')} />);
+    renderWithTheme(<QhrmDirectory me={me('DIRECTOR')} />);
     expect(await screen.findByRole('button', { name: /Thêm nhân sự/ })).toBeInTheDocument();
   });
 
   it('uses custom Select in CreateUserModal, labels roles in Vietnamese, and never leaks internal codes', async () => {
     const user = userEvent.setup();
-    render(<QhrmDirectory me={me('DIRECTOR')} />);
+    renderWithTheme(<QhrmDirectory me={me('DIRECTOR')} />);
     const table = await screen.findByRole('table');
 
     expect(within(table).getAllByText('Trần Thị Lan').length).toBeGreaterThanOrEqual(2);
     expect(within(table).getAllByText('Phạm Bảo Châu').length).toBeGreaterThanOrEqual(2);
 
     await user.click(screen.getByRole('button', { name: 'Thao tác với Phạm Bảo Châu' }));
-    await user.click(screen.getByRole('menuitem', { name: 'Xem hồ sơ chi tiết' }));
+    const openMenu1 = document.querySelector<HTMLElement>('[data-astryx-layer-root][data-popover-open="true"]');
+    expect(openMenu1).not.toBeNull();
+    await user.click(within(openMenu1!).getByRole('menuitem', { name: 'Xem hồ sơ chi tiết' }));
     const dialog = await screen.findByRole('dialog');
     expect(within(dialog).getByText('Giám đốc')).toBeInTheDocument();
-    await user.click(within(dialog).getByRole('button', { name: 'Đóng hồ sơ nhân sự' }));
+    const closeButtons = within(dialog).getAllByRole('button', { name: /Đóng/ });
+    await user.click(closeButtons[0]!);
 
     await user.click(screen.getByRole('button', { name: /Thêm nhân sự/ }));
     const modal = await screen.findByRole('dialog');
@@ -173,7 +195,7 @@ describe('QhrmDirectory & QHRM modules', () => {
 
     const roleCombobox = within(modal).getByRole('combobox', { name: 'Vai trò truy cập' });
     await user.click(roleCombobox);
-    const listbox = await screen.findByRole('listbox');
+    const listbox = await screen.findByRole('listbox', { name: 'Vai trò truy cập' });
     expect(within(listbox).getByRole('option', { name: 'Nhân viên' })).toBeInTheDocument();
     expect(within(listbox).getByRole('option', { name: 'Quản lý' })).toBeInTheDocument();
     expect(within(listbox).getByRole('option', { name: 'Giám đốc' })).toBeInTheDocument();
@@ -183,7 +205,7 @@ describe('QhrmDirectory & QHRM modules', () => {
   });
 
   it('does not invent a job title or employment status the API lacks', async () => {
-    render(<QhrmDirectory me={me('DIRECTOR')} />);
+    renderWithTheme(<QhrmDirectory me={me('DIRECTOR')} />);
     const table = await screen.findByRole('table');
     const cells = within(table).getAllByRole('row').slice(1).map((row) => ({
       title: row.children[1].textContent,
@@ -198,14 +220,14 @@ describe('QhrmDirectory & QHRM modules', () => {
 
   it('creates a new staff member via Thêm nhân sự modal and POST /api/org/users', async () => {
     const user = userEvent.setup();
-    render(<QhrmDirectory me={me('DIRECTOR')} />);
+    renderWithTheme(<QhrmDirectory me={me('DIRECTOR')} />);
 
     const addBtn = await screen.findByRole('button', { name: /Thêm nhân sự/ });
     await user.click(addBtn);
 
     await user.type(screen.getByLabelText(/Họ và tên/), 'Lê Minh Khôi');
     await user.type(screen.getByLabelText(/Email/), 'khoi@qsystem.vn');
-    await user.type(screen.getByLabelText(/Mật khẩu tạm/), 'Secret-1234!');
+    await user.type(screen.getByLabelText(/Mật khẩu tạm/, { selector: 'input' }), 'Secret-1234!');
 
     const deptCombobox = screen.getByRole('combobox', { name: 'Phòng ban' });
     await user.click(deptCombobox);
@@ -219,7 +241,7 @@ describe('QhrmDirectory & QHRM modules', () => {
 
   it('shows a Vietnamese sentence, not the backend code, when the directory fails', async () => {
     fail = true;
-    render(<QhrmDirectory me={me('DIRECTOR')} />);
+    renderWithTheme(<QhrmDirectory me={me('DIRECTOR')} />);
 
     const alert = await screen.findByRole('alert');
     expect(alert.textContent ?? '').toMatch(/Hệ thống đang gặp sự cố/);
@@ -232,12 +254,7 @@ describe('QhrmDirectory & QHRM modules', () => {
     mockSearchParams = new URLSearchParams('muc=cham-cong');
 
     const user = userEvent.setup();
-    render(
-      <>
-        <QhrmDirectory me={me('EMPLOYEE', 'u-1')} />
-        <ToastRegion position="bottom-right" />
-      </>,
-    );
+    renderWithTheme(<QhrmDirectory me={me('EMPLOYEE', 'u-1')} />);
 
     expect(await screen.findByRole('heading', { name: 'Chấm công' })).toBeInTheDocument();
     expect(document.querySelectorAll('select')).toHaveLength(0);
@@ -308,12 +325,7 @@ describe('QhrmDirectory & QHRM modules', () => {
     mockSearchParams = new URLSearchParams('muc=nghi-phep');
 
     const user = userEvent.setup();
-    const { unmount } = render(
-      <>
-        <QhrmDirectory me={me('EMPLOYEE', 'u-1')} />
-        <ToastRegion position="bottom-right" />
-      </>,
-    );
+    const { unmount } = renderWithTheme(<QhrmDirectory me={me('EMPLOYEE', 'u-1')} />);
 
     expect(await screen.findByRole('heading', { name: 'Nghỉ phép' })).toBeInTheDocument();
     expect(document.querySelectorAll('select')).toHaveLength(0);
@@ -361,12 +373,7 @@ describe('QhrmDirectory & QHRM modules', () => {
     unmount();
 
     // Now render as DIRECTOR to reject NP-1002 (restoring balance) and approve NP-1005 (updating attendance & balance)
-    const { unmount: unmountDirector } = render(
-      <>
-        <QhrmDirectory me={me('DIRECTOR', 'u-0')} />
-        <ToastRegion position="bottom-right" />
-      </>,
-    );
+    const { unmount: unmountDirector } = renderWithTheme(<QhrmDirectory me={me('DIRECTOR', 'u-0')} />);
     await screen.findByRole('heading', { name: 'Nghỉ phép' });
 
     // Reject NP-1002 -> requires reason
@@ -382,7 +389,7 @@ describe('QhrmDirectory & QHRM modules', () => {
     await user.click(screen.getByRole('button', { name: 'Duyệt đơn NP-1005' }));
     expect(await screen.findByText(/Đã duyệt đơn NP-1005 và cập nhật bảng chấm công/)).toBeInTheDocument();
 
-    // Filter using UnderlineTabs ("Đã duyệt" and "Từ chối") and Loại phép custom Select
+    // Filter using Tabs ("Đã duyệt" and "Từ chối") and Loại phép custom Selector
     await user.click(screen.getByRole('tab', { name: /Đã duyệt/ }));
     const leaveTable = screen.getByRole('table', { name: 'Danh sách đơn xin nghỉ phép' });
     expect(within(leaveTable).getByText('NP-1005')).toBeInTheDocument();
@@ -415,7 +422,7 @@ describe('QhrmDirectory & QHRM modules', () => {
 
     // Switch to Chấm công and verify Nguyễn Minh Tuấn's today attendance is synced to Nghỉ phép!
     mockSearchParams = new URLSearchParams('muc=cham-cong');
-    render(<QhrmDirectory me={me('DIRECTOR', 'u-0')} />);
+    renderWithTheme(<QhrmDirectory me={me('DIRECTOR', 'u-0')} />);
     const attTable = await screen.findByRole('table', { name: 'Bảng chấm công nhân sự' });
     const tuanAttRow = within(attTable).getByText('Nguyễn Minh Tuấn').closest('tr');
     expect(tuanAttRow).not.toBeNull();
@@ -429,7 +436,7 @@ describe('QhrmDirectory & QHRM modules', () => {
     vi.setSystemTime(new Date(2026, 10, 17, 9, 30, 0));
     mockSearchParams = new URLSearchParams('muc=tong-quan');
 
-    render(<QhrmDirectory me={me('DIRECTOR', 'u-0')} />);
+    renderWithTheme(<QhrmDirectory me={me('DIRECTOR', 'u-0')} />);
     expect(await screen.findByRole('heading', { name: 'Tổng quan nhân sự' })).toBeInTheDocument();
     expect(screen.getByText('Hiện diện hôm nay')).toBeInTheDocument();
     expect(screen.getByText('Đơn phép chờ duyệt')).toBeInTheDocument();
@@ -437,5 +444,231 @@ describe('QhrmDirectory & QHRM modules', () => {
     expect(screen.getByRole('heading', { name: 'Đơn nghỉ phép chờ duyệt' })).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: 'Cơ cấu nhân sự theo phòng ban' })).toBeInTheDocument();
     expect(document.body.textContent ?? '').not.toMatch(FORBIDDEN);
+  });
+});
+
+describe('QHRM Astryx UI migration verification', () => {
+  const orgUsers: OrgUser[] = USERS.map((u) => ({
+    ...u,
+    role: u.role as MeResponse['role'],
+  }));
+
+  beforeEach(() => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = String(input);
+        if (url === '/api/org/departments') return json(200, DEPARTMENTS);
+        if (url === '/api/org/leaves') return json(200, []);
+        if (url === '/api/org/users' && init?.method === 'POST') {
+          const body = JSON.parse(String(init.body));
+          return json(201, {
+            id: 'u-new',
+            email: body.email,
+            name: body.name,
+            role: body.role ?? 'EMPLOYEE',
+            departmentId: body.departmentId ?? null,
+            reportsToId: body.reportsToId ?? null,
+          });
+        }
+        if (url === '/api/org/users') return json(200, USERS);
+        return json(404, { code: 'NOT_FOUND', message: 'unknown route' });
+      }),
+    );
+  });
+
+  it('renders QhrmDirectory with Astryx Table, MoreMenu, Dialog, and zero legacy classes', async () => {
+    const user = userEvent.setup();
+    const { container } = renderWithTheme(<QhrmDirectory me={me('DIRECTOR', 'u-0')} />);
+
+    expect(await screen.findByRole('heading', { name: 'Nhân sự · Toàn công ty' })).toBeInTheDocument();
+    expect(container.querySelector('[class*="qx-"], [class*="qs-"], [class*="hr-"]')).toBeNull();
+    expect(container.querySelectorAll('select')).toHaveLength(0);
+
+    const headers = screen
+      .getAllByRole('columnheader')
+      .map((cell) => cell.textContent)
+      .filter(Boolean);
+    expect(headers).toEqual(['Nhân sự', 'Chức danh', 'Phòng ban', 'Quản lý', 'Trạng thái']);
+
+    // Filter by department
+    await user.click(screen.getByRole('button', { name: /Phòng Sản phẩm/ }));
+    expect(screen.getByRole('heading', { name: 'Nhân sự · Phòng Sản phẩm' })).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: /Toàn công ty/ }));
+
+    // Open MoreMenu -> Hồ sơ nhân sự Dialog
+    await user.click(screen.getByRole('button', { name: 'Thao tác với Phạm Bảo Châu' }));
+    const openRowMenu = document.querySelector<HTMLElement>('[data-astryx-layer-root][data-popover-open="true"]');
+    expect(openRowMenu).not.toBeNull();
+    await user.click(within(openRowMenu!).getByRole('menuitem', { name: 'Xem hồ sơ chi tiết' }));
+    const detailDialog = await screen.findByRole('dialog');
+    expect(within(detailDialog).getByText('Giám đốc')).toBeInTheDocument();
+    await user.click(within(detailDialog).getAllByRole('button', { name: /Đóng/ })[0]!);
+
+    // Open CreateUserModal -> verify focus-first-invalid and Vietnamese role options
+    await user.click(screen.getByRole('button', { name: /Thêm nhân sự/ }));
+    const createDialog = await screen.findByRole('dialog');
+    expect(document.querySelectorAll('select')).toHaveLength(0);
+
+    await user.click(within(createDialog).getByRole('button', { name: 'Tạo nhân sự' }));
+    expect(within(createDialog).getByLabelText(/Họ và tên/)).toHaveFocus();
+
+    const roleCombobox = within(createDialog).getByRole('combobox', { name: 'Vai trò truy cập' });
+    await user.click(roleCombobox);
+    const listbox = await screen.findByRole('listbox', { name: 'Vai trò truy cập' });
+    expect(within(listbox).getByRole('option', { name: 'Nhân viên' })).toBeInTheDocument();
+    expect(within(listbox).getByRole('option', { name: 'Quản lý' })).toBeInTheDocument();
+    expect(within(listbox).getByRole('option', { name: 'Giám đốc' })).toBeInTheDocument();
+    await user.keyboard('{Escape}');
+
+    await user.type(within(createDialog).getByLabelText(/Họ và tên/), 'Lê Minh Khôi');
+    await user.type(within(createDialog).getByLabelText(/Email/), 'khoi@qsystem.vn');
+    await user.type(
+      within(createDialog).getByLabelText(/Mật khẩu tạm/, { selector: 'input' }),
+      'Secret-1234!',
+    );
+    await user.click(within(createDialog).getByRole('button', { name: 'Tạo nhân sự' }));
+
+    const table = await screen.findByRole('table');
+    expect(await within(table).findByText('Lê Minh Khôi')).toBeInTheDocument();
+    expect(document.body.textContent ?? '').not.toMatch(FORBIDDEN);
+  });
+
+  it('renders QhrmAttendance with Astryx Table, Selector filters, and DetailDrawer without aria-selected on tr', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    vi.setSystemTime(new Date(2026, 10, 17, 8, 15, 0));
+    const user = userEvent.setup();
+    const seedLeaves = buildSeedLeaves(orgUsers, DEPARTMENTS, 'u-1', false);
+    const seedAttendance = buildSeedAttendance(orgUsers, DEPARTMENTS, seedLeaves, 'u-1');
+    const onUpdateRecord = vi.fn();
+
+    const { container } = renderWithTheme(
+      <QhrmAttendance
+        me={me('EMPLOYEE', 'u-1')}
+        users={orgUsers}
+        departments={DEPARTMENTS}
+        records={seedAttendance}
+        onCheckIn={vi.fn()}
+        onCheckOut={vi.fn()}
+        onUpdateRecord={onUpdateRecord}
+      />,
+    );
+
+    expect(screen.getByRole('heading', { name: 'Chấm công' })).toBeInTheDocument();
+    expect(container.querySelector('[class*="qx-"], [class*="qs-"], [class*="hr-"]')).toBeNull();
+    expect(container.querySelectorAll('select')).toHaveLength(0);
+    expect(container.querySelectorAll('tr[aria-selected]')).toHaveLength(0);
+
+    const table = screen.getByRole('table', { name: 'Bảng chấm công nhân sự' });
+    await user.click(within(table).getByRole('button', { name: 'Nguyễn Minh Tuấn' }));
+
+    const drawer = screen.getByRole('region', { name: 'Nguyễn Minh Tuấn' });
+    const noteBox = within(drawer).getByLabelText('Ghi chú');
+    await user.clear(noteBox);
+    await user.type(noteBox, 'Hoàn thành sprint Q4');
+    await user.click(within(drawer).getByRole('button', { name: 'Lưu cập nhật' }));
+    expect(onUpdateRecord).toHaveBeenCalledWith(
+      expect.any(String),
+      expect.objectContaining({ note: 'Hoàn thành sprint Q4' }),
+    );
+    await user.click(within(drawer).getByRole('button', { name: 'Đóng chi tiết' }));
+    expect(screen.queryByRole('region', { name: 'Nguyễn Minh Tuấn' })).toBeNull();
+  });
+
+  it('renders QhrmLeave with Astryx TabList, Table, DetailDrawer, and CreateLeaveModal/Reject Dialog validation', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    vi.setSystemTime(new Date(2026, 10, 17, 9, 0, 0));
+    const user = userEvent.setup();
+    const seedLeaves = buildSeedLeaves(orgUsers, DEPARTMENTS, 'u-1', false);
+    const balances = computeLeaveBalances(orgUsers, DEPARTMENTS, seedLeaves);
+    const onCreateLeave = vi.fn();
+    const onApproveLeave = vi.fn();
+    const onRejectLeave = vi.fn();
+
+    const { container } = renderWithTheme(
+      <QhrmLeave
+        me={me('DIRECTOR', 'u-0')}
+        users={orgUsers}
+        leaves={seedLeaves}
+        balances={balances}
+        isSampleMode={false}
+        onCreateLeave={onCreateLeave}
+        onApproveLeave={onApproveLeave}
+        onRejectLeave={onRejectLeave}
+      />,
+    );
+
+    expect(screen.getByRole('heading', { name: 'Nghỉ phép' })).toBeInTheDocument();
+    expect(container.querySelector('[class*="qx-"], [class*="qs-"], [class*="hr-"]')).toBeNull();
+    expect(container.querySelectorAll('select')).toHaveLength(0);
+    expect(container.querySelectorAll('tr[aria-selected]')).toHaveLength(0);
+
+    // Tabs filter works
+    await user.click(screen.getByRole('tab', { name: /Chờ duyệt/ }));
+    const leaveTable = screen.getByRole('table', { name: 'Danh sách đơn xin nghỉ phép' });
+    expect(within(leaveTable).getByText('NP-1002')).toBeInTheDocument();
+
+    // Reject modal validation focuses reason
+    await user.click(screen.getByRole('button', { name: 'Từ chối đơn NP-1002' }));
+    const rejectDialog = await screen.findByRole('dialog');
+    await user.click(within(rejectDialog).getByRole('button', { name: 'Xác nhận từ chối' }));
+    const rejectReason = within(rejectDialog).getByLabelText(/Lý do từ chối/);
+    expect(rejectReason).toHaveFocus();
+    expect(await within(rejectDialog).findByText('Vui lòng nhập lý do từ chối đơn.')).toBeInTheDocument();
+    await user.type(rejectReason, 'Cần hoàn tất bàn giao');
+    await user.click(within(rejectDialog).getByRole('button', { name: 'Xác nhận từ chối' }));
+    expect(onRejectLeave).toHaveBeenCalledWith('leave-seed-np-1002', 'Phạm Bảo Châu', 'Cần hoàn tất bàn giao');
+
+    // CreateLeaveModal validation focuses reason when empty
+    await user.click(screen.getByRole('button', { name: /Gửi đơn nghỉ phép/ }));
+    const createDialog = await screen.findByRole('dialog');
+    await user.click(within(createDialog).getByRole('button', { name: 'Gửi đơn nghỉ phép' }));
+    const leaveReason = within(createDialog).getByLabelText(/Lý do nghỉ phép/);
+    expect(leaveReason).toHaveFocus();
+    await user.type(leaveReason, 'Nghỉ phép cá nhân');
+    await user.click(within(createDialog).getByRole('button', { name: 'Gửi đơn nghỉ phép' }));
+    expect(onCreateLeave).toHaveBeenCalledTimes(1);
+  });
+
+  it('renders QhrmOverview and standalone CreateUserModal/CreateLeaveModal cleanly without legacy classes', () => {
+    const seedLeaves = buildSeedLeaves(orgUsers, DEPARTMENTS, 'u-1', false);
+    const seedAttendance = buildSeedAttendance(orgUsers, DEPARTMENTS, seedLeaves, 'u-1');
+
+    const { container } = renderWithTheme(
+      <>
+        <QhrmOverview
+          totalStaffStat={4}
+          departments={DEPARTMENTS}
+          users={orgUsers}
+          attendance={seedAttendance}
+          leaves={seedLeaves}
+          canManage
+          isSampleMode={false}
+          extraDeptCounts={{}}
+          onCreateUser={vi.fn()}
+        />
+        <CreateUserModal
+          open={false}
+          onOpenChange={vi.fn()}
+          me={me('DIRECTOR', 'u-0')}
+          departments={DEPARTMENTS}
+          onCreated={vi.fn()}
+        />
+        <CreateLeaveModal
+          open={false}
+          onOpenChange={vi.fn()}
+          me={me('EMPLOYEE', 'u-1')}
+          users={orgUsers}
+          remainingAnnualDays={10}
+          onSubmit={vi.fn()}
+        />
+      </>,
+    );
+
+    expect(screen.getByRole('heading', { name: 'Tổng quan nhân sự' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Chấm công hôm nay' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Đơn nghỉ phép chờ duyệt' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Cơ cấu nhân sự theo phòng ban' })).toBeInTheDocument();
+    expect(container.querySelector('[class*="qx-"], [class*="qs-"], [class*="hr-"]')).toBeNull();
   });
 });

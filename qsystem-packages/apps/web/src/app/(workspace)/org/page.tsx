@@ -3,10 +3,12 @@
 import * as React from 'react';
 import { useRouter } from 'next/navigation';
 import type { MeResponse } from '@qsystem/contracts';
-import { StateRegion } from '@qsystem/ui';
+import * as stylex from '@stylexjs/stylex';
 import { apiFetch } from '../../../lib/api/client';
 import { useSession } from '../../../lib/auth/session-context';
+import { ErrorState, LoadingSkeleton } from '../../../components/ui';
 import { QhrmDirectory } from '../../../components/qhrm/QhrmDirectory';
+import { qhrmStyles } from '../../../components/qhrm/qhrm.styles';
 
 const FALLBACK_ME: MeResponse = {
   id: 'u-1',
@@ -91,20 +93,30 @@ function OrgPageContent() {
 
   if (authError) {
     return (
-      <section className="qx-page" aria-label="Danh bạ nhân sự">
-        <div role="alert" className="hr-alert">
-          <span>{authError}</span>
-        </div>
+      <section aria-label="Danh bạ nhân sự" {...stylex.props(qhrmStyles.page)}>
+        <ErrorState title="Phiên đăng nhập hết hạn" description={authError} />
       </section>
     );
   }
-  if (!me) return <StateRegion state="loading" rows={6} />;
+  if (!me) {
+    return (
+      <section aria-label="Danh bạ nhân sự" {...stylex.props(qhrmStyles.page)}>
+        <LoadingSkeleton rows={6} label="Đang tải danh bạ nhân sự" />
+      </section>
+    );
+  }
   return <QhrmDirectory me={me} />;
 }
 
 export default function OrgPage() {
   return (
-    <React.Suspense fallback={<StateRegion state="loading" rows={6} />}>
+    <React.Suspense
+      fallback={
+        <section aria-label="Danh bạ nhân sự" {...stylex.props(qhrmStyles.page)}>
+          <LoadingSkeleton rows={6} label="Đang tải danh bạ nhân sự" />
+        </section>
+      }
+    >
       <OrgPageContent />
     </React.Suspense>
   );

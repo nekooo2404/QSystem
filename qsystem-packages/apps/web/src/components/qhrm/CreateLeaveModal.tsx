@@ -2,23 +2,28 @@
 
 import * as React from 'react';
 import { Plus } from 'lucide-react';
-import {
-  Modal,
-  ModalContent,
-  ModalDescription,
-  ModalFooter,
-  ModalHeader,
-  ModalTitle,
-  Select,
-  type SelectOption,
-} from '@qsystem/ui';
+import { Banner } from '@astryxdesign/core/Banner';
+import { Button } from '@astryxdesign/core/Button';
+import type { ISODateString } from '@astryxdesign/core/Calendar';
+import { DateInput } from '@astryxdesign/core/DateInput';
+import { Dialog, DialogHeader } from '@astryxdesign/core/Dialog';
+import { Layout, LayoutContent, LayoutFooter } from '@astryxdesign/core/Layout';
+import { Selector, type SelectorProps } from '@astryxdesign/core/Selector';
+import { Text } from '@astryxdesign/core/Text';
+import { TextArea } from '@astryxdesign/core/TextArea';
+import * as stylex from '@stylexjs/stylex';
 import type { MeResponse } from '@qsystem/contracts';
 import { formatDdMmYyyy, getLocalDateIso } from '../../lib/date';
 import { formatRole } from '../../lib/adapters/notifications.adapter';
 import { countInclusiveDays } from './qhrm.storage';
+import { qhrmStyles } from './qhrm.styles';
 import type { LeaveType, OrgUser } from './qhrm.types';
 
-const LEAVE_TYPE_OPTIONS: readonly SelectOption<LeaveType>[] = [
+const DEFAULT_APPROVER_SENTINEL = '__direct_manager__';
+
+type SelectorOptionItem = SelectorProps['options'][number];
+
+const LEAVE_TYPE_OPTIONS: SelectorOptionItem[] = [
   { value: 'Phép năm', label: 'Phép năm', description: 'Trừ vào quỹ ngày phép năm' },
   { value: 'Nghỉ ốm', label: 'Nghỉ ốm', description: 'Nghỉ hưởng chế độ hoặc ốm đau' },
   { value: 'Việc riêng', label: 'Việc riêng', description: 'Giải quyết công việc cá nhân' },
@@ -70,9 +75,9 @@ function CreateLeaveDialogBody({
     return approverChoices[0]?.id ?? '';
   }, [approverChoices, currentOrgUser?.reportsToId]);
 
-  const approverOptions = React.useMemo<SelectOption<string>[]>(() => {
+  const approverOptions = React.useMemo<SelectorOptionItem[]>(() => {
     if (approverChoices.length === 0) {
-      return [{ value: '', label: 'Quản lý trực tiếp' }];
+      return [{ value: DEFAULT_APPROVER_SENTINEL, label: 'Quản lý trực tiếp' }];
     }
     return approverChoices.map((person) => ({
       value: person.id,
@@ -92,6 +97,10 @@ function CreateLeaveDialogBody({
     balance?: string;
   }>({});
 
+  const fromDateInputRef = React.useRef<HTMLInputElement>(null);
+  const toDateInputRef = React.useRef<HTMLInputElement>(null);
+  const reasonRef = React.useRef<HTMLTextAreaElement>(null);
+
   const computedDays = countInclusiveDays(fromDate, toDate);
 
   function handleSubmit(event: React.FormEvent) {
@@ -107,7 +116,16 @@ function CreateLeaveDialogBody({
       nextErrors.balance = `Số ngày phép năm (${computedDays} ngày) vượt quá số ngày phép còn lại (${remainingAnnualDays} ngày).`;
     }
     setErrors(nextErrors);
-    if (Object.keys(nextErrors).length > 0) return;
+    if (Object.keys(nextErrors).length > 0) {
+      if (nextErrors.dates) {
+        fromDateInputRef.current?.focus();
+      } else if (nextErrors.balance) {
+        toDateInputRef.current?.focus();
+      } else if (nextErrors.reason) {
+        reasonRef.current?.focus();
+      }
+      return;
+    }
 
     const chosen = approverChoices.find((c) => c.id === approverId);
     onSubmit({
@@ -123,146 +141,158 @@ function CreateLeaveDialogBody({
   }
 
   return (
-    <ModalContent>
-      <ModalHeader>
-        <ModalTitle>Gửi đơn nghỉ phép</ModalTitle>
-        <ModalDescription>
-          Đơn sẽ được gửi tới người duyệt và cập nhật ngay vào quỹ phép chờ duyệt
-        </ModalDescription>
-      </ModalHeader>
+    <form
+      onSubmit={handleSubmit}
+      onKeyDown={(event) => {
+        if (event.key === 'Enter' && (event.nativeEvent.isComposing || event.keyCode === 229)) {
+          event.preventDefault();
+        }
+      }}
+      noValidate
+      {...stylex.props(qhrmStyles.formColumn)}
+    >
+      <Layout
+        height="auto"
+        header={
+          <DialogHeader
+            title="Gửi đơn nghỉ phép"
+            subtitle="Đơn sẽ được gửi tới người duyệt và cập nhật ngay vào quỹ phép chờ duyệt"
+            onOpenChange={onOpenChange}
+            hasDivider
+          />
+        }
+        content={
+          <LayoutContent padding={5}>
+            <div {...stylex.props(qhrmStyles.modalGrid)}>
+              <div {...stylex.props(qhrmStyles.modalField)}>
+                <Selector
+                  id="leave-type"
+                  label="Loại phép"
+                  isRequired
+                  width="100%"
+                  value={type}
+                  onChange={(value) => {
+                    if (!value) return;
+                    setType(value as LeaveType);
+                    setErrors((prev) => ({ ...prev, balance: undefined }));
+                  }}
+                  options={LEAVE_TYPE_OPTIONS}
+                />
+              </div>
 
-      <form onSubmit={handleSubmit} noValidate>
-        <div className="hr-leave-form-grid">
-          <div className="hr-field">
-            <label id="leave-type-label" htmlFor="leave-type">
-              Loại phép *
-            </label>
-            <Select
-              id="leave-type"
-              aria-labelledby="leave-type-label"
-              value={type}
-              onValueChange={(value) => {
-                setType(value as LeaveType);
-                setErrors((prev) => ({ ...prev, balance: undefined }));
-              }}
-              options={LEAVE_TYPE_OPTIONS}
-              controlSize="md"
-            />
-          </div>
+              <div {...stylex.props(qhrmStyles.modalField)}>
+                <Selector
+                  id="leave-approver"
+                  label="Người duyệt"
+                  isRequired
+                  width="100%"
+                  value={approverId || DEFAULT_APPROVER_SENTINEL}
+                  onChange={(value) => {
+                    setApproverId(!value || value === DEFAULT_APPROVER_SENTINEL ? '' : value);
+                  }}
+                  options={approverOptions}
+                />
+              </div>
 
-          <div className="hr-field">
-            <label id="leave-approver-label" htmlFor="leave-approver">
-              Người duyệt *
-            </label>
-            <Select
-              id="leave-approver"
-              aria-labelledby="leave-approver-label"
-              value={approverId}
-              onValueChange={setApproverId}
-              options={approverOptions}
-              controlSize="md"
-            />
-          </div>
+              <div {...stylex.props(qhrmStyles.modalField)}>
+                <DateInput
+                  ref={fromDateInputRef}
+                  id="leave-from-date"
+                  label="Từ ngày"
+                  isRequired
+                  width="100%"
+                  format="system_date"
+                  value={(fromDate || undefined) as ISODateString | undefined}
+                  onChange={(nextFrom) => {
+                    const resolved = nextFrom ?? '';
+                    setFromDate(resolved);
+                    if (resolved && (!toDate || toDate < resolved)) setToDate(resolved);
+                    setErrors((prev) => ({ ...prev, dates: undefined, balance: undefined }));
+                  }}
+                  status={errors.dates ? { type: 'error', message: errors.dates } : undefined}
+                />
+              </div>
 
-          <div className="hr-field">
-            <label htmlFor="leave-from-date">Từ ngày *</label>
-            <input
-              id="leave-from-date"
-              type="date"
-              className="hr-input"
-              value={fromDate}
-              onChange={(event) => {
-                const nextFrom = event.target.value;
-                setFromDate(nextFrom);
-                if (toDate < nextFrom) setToDate(nextFrom);
-                setErrors((prev) => ({ ...prev, dates: undefined, balance: undefined }));
-              }}
-            />
-          </div>
+              <div {...stylex.props(qhrmStyles.modalField)}>
+                <DateInput
+                  ref={toDateInputRef}
+                  id="leave-to-date"
+                  label="Đến ngày"
+                  isRequired
+                  width="100%"
+                  format="system_date"
+                  min={(fromDate || undefined) as ISODateString | undefined}
+                  value={(toDate || undefined) as ISODateString | undefined}
+                  onChange={(nextTo) => {
+                    setToDate(nextTo ?? '');
+                    setErrors((prev) => ({ ...prev, dates: undefined, balance: undefined }));
+                  }}
+                  status={errors.dates ? { type: 'error' } : undefined}
+                />
+              </div>
 
-          <div className="hr-field">
-            <label htmlFor="leave-to-date">Đến ngày *</label>
-            <input
-              id="leave-to-date"
-              type="date"
-              className="hr-input"
-              value={toDate}
-              min={fromDate}
-              onChange={(event) => {
-                setToDate(event.target.value);
-                setErrors((prev) => ({ ...prev, dates: undefined, balance: undefined }));
-              }}
-            />
-          </div>
+              <div {...stylex.props(qhrmStyles.modalFullSpan, qhrmStyles.leaveSummaryBox)}>
+                <div>
+                  <Text size="sm" color="secondary">
+                    {'Số ngày nghỉ dự kiến: '}
+                  </Text>
+                  <Text size="sm" weight="semibold" hasTabularNumbers>
+                    {`${computedDays} ngày`}
+                  </Text>
+                  {computedDays > 0 ? (
+                    <Text type="supporting" color="secondary" hasTabularNumbers>
+                      {` (${formatDdMmYyyy(fromDate)}${fromDate !== toDate ? ` – ${formatDdMmYyyy(toDate)}` : ''})`}
+                    </Text>
+                  ) : null}
+                </div>
+                <Text type="supporting" color="secondary" hasTabularNumbers>
+                  {type === 'Phép năm'
+                    ? `Phép năm còn lại: ${remainingAnnualDays} ngày`
+                    : 'Loại phép này không trừ vào quỹ phép năm'}
+                </Text>
+              </div>
 
-          {errors.dates ? (
-            <p className="hr-error hr-field--full" role="alert">
-              {errors.dates}
-            </p>
-          ) : null}
-
-          <div className="hr-leave-summary hr-field--full">
-            <div>
-              <span>Số ngày nghỉ dự kiến: </span>
-              <strong className="qs-numeric">{computedDays} ngày</strong>
-              {computedDays > 0 ? (
-                <span className="hr-leave-summary__range qs-numeric">
-                  {' '}
-                  ({formatDdMmYyyy(fromDate)}
-                  {fromDate !== toDate ? ` – ${formatDdMmYyyy(toDate)}` : ''})
-                </span>
+              {errors.balance ? (
+                <div role="alert" {...stylex.props(qhrmStyles.modalFullSpan)}>
+                  <Banner status="error" title="Vượt quá số ngày phép" description={errors.balance} />
+                </div>
               ) : null}
+
+              <div {...stylex.props(qhrmStyles.modalFullSpan)}>
+                <TextArea
+                  ref={reasonRef}
+                  id="leave-reason"
+                  label="Lý do nghỉ phép"
+                  isRequired
+                  width="100%"
+                  rows={3}
+                  value={reason}
+                  onChange={(val) => {
+                    setReason(val);
+                    if (errors.reason) setErrors((prev) => ({ ...prev, reason: undefined }));
+                  }}
+                  placeholder="Ví dụ: Nghỉ phép năm giải quyết việc gia đình"
+                  status={errors.reason ? { type: 'error', message: errors.reason } : undefined}
+                />
+              </div>
             </div>
-            <div className="hr-leave-summary__balance qs-numeric">
-              {type === 'Phép năm'
-                ? `Phép năm còn lại: ${remainingAnnualDays} ngày`
-                : 'Loại phép này không trừ vào quỹ phép năm'}
+          </LayoutContent>
+        }
+        footer={
+          <LayoutFooter padding={4} hasDivider>
+            <div {...stylex.props(qhrmStyles.modalFooterBar)}>
+              <Button variant="secondary" label="Hủy" onClick={() => onOpenChange(false)} />
+              <Button
+                type="submit"
+                variant="primary"
+                label="Gửi đơn nghỉ phép"
+                icon={<Plus size={16} strokeWidth={1.5} aria-hidden="true" />}
+              />
             </div>
-          </div>
-
-          {errors.balance ? (
-            <p className="hr-error hr-field--full" role="alert">
-              {errors.balance}
-            </p>
-          ) : null}
-
-          <div className="hr-field hr-field--full">
-            <label htmlFor="leave-reason">Lý do nghỉ phép *</label>
-            <textarea
-              id="leave-reason"
-              className="hr-input hr-textarea"
-              rows={3}
-              value={reason}
-              onChange={(event) => {
-                setReason(event.target.value);
-                if (errors.reason) setErrors((prev) => ({ ...prev, reason: undefined }));
-              }}
-              placeholder="Ví dụ: Nghỉ phép năm giải quyết việc gia đình"
-              aria-invalid={Boolean(errors.reason)}
-            />
-            {errors.reason ? (
-              <p className="hr-error" role="alert">
-                {errors.reason}
-              </p>
-            ) : null}
-          </div>
-        </div>
-
-        <ModalFooter>
-          <button
-            type="button"
-            className="qx-btn"
-            onClick={() => onOpenChange(false)}
-          >
-            Hủy
-          </button>
-          <button type="submit" className="qx-btn qx-btn--primary">
-            <Plus size={16} strokeWidth={1.5} aria-hidden="true" />
-            Gửi đơn nghỉ phép
-          </button>
-        </ModalFooter>
-      </form>
-    </ModalContent>
+          </LayoutFooter>
+        }
+      />
+    </form>
   );
 }
 
@@ -275,7 +305,7 @@ export function CreateLeaveModal({
   onSubmit,
 }: CreateLeaveModalProps) {
   return (
-    <Modal open={open} onOpenChange={onOpenChange}>
+    <Dialog isOpen={open} onOpenChange={onOpenChange} width={560} padding={0} purpose="form">
       {open ? (
         <CreateLeaveDialogBody
           onOpenChange={onOpenChange}
@@ -285,6 +315,6 @@ export function CreateLeaveModal({
           onSubmit={onSubmit}
         />
       ) : null}
-    </Modal>
+    </Dialog>
   );
 }

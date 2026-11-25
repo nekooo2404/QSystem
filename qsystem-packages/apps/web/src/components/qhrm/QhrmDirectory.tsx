@@ -1,40 +1,50 @@
 'use client';
 
 import * as React from 'react';
-import { createPortal } from 'react-dom';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
+import { ChevronLeft, ChevronRight, Download, Plus, Search } from 'lucide-react';
+import { Avatar } from '@astryxdesign/core/Avatar';
+import { Badge, type BadgeVariant } from '@astryxdesign/core/Badge';
+import { Button } from '@astryxdesign/core/Button';
+import { Card } from '@astryxdesign/core/Card';
+import { Dialog, DialogHeader } from '@astryxdesign/core/Dialog';
+import type { DropdownMenuOption } from '@astryxdesign/core/DropdownMenu';
+import { Heading } from '@astryxdesign/core/Heading';
+import { HStack } from '@astryxdesign/core/HStack';
+import { IconButton } from '@astryxdesign/core/IconButton';
+import { Layout, LayoutContent, LayoutFooter } from '@astryxdesign/core/Layout';
+import { MetadataList, MetadataListItem } from '@astryxdesign/core/MetadataList';
+import { MoreMenu } from '@astryxdesign/core/MoreMenu';
 import {
-  ChevronLeft,
-  ChevronRight,
-  Download,
-  MoreHorizontal,
-  Plus,
-  Search,
-  X,
-} from 'lucide-react';
-import { StateRegion, toast, useFloatingLayer } from '@qsystem/ui';
+  Table,
+  TableBody,
+  TableCell,
+  TableHeader,
+  TableHeaderCell,
+  TableRow,
+} from '@astryxdesign/core/Table';
+import { Text } from '@astryxdesign/core/Text';
+import { TextInput } from '@astryxdesign/core/TextInput';
+import { VStack } from '@astryxdesign/core/VStack';
+import * as stylex from '@stylexjs/stylex';
 import type { MeResponse } from '@qsystem/contracts';
 import { apiFetch, cachedApiFetch, invalidateApiCache } from '../../lib/api/client';
 import { getCachedEntry } from '../../lib/api/cache';
 import { formatRole } from '../../lib/adapters/notifications.adapter';
 import { getLocalDateIso } from '../../lib/date';
+import { EmptyState, ErrorState, KpiGrid, LoadingSkeleton, PageHeader, toast } from '../ui';
 import { CreateUserModal } from './CreateUserModal';
 import { QhrmAttendance } from './QhrmAttendance';
 import { QhrmLeave } from './QhrmLeave';
 import { QhrmOverview } from './QhrmOverview';
 import {
   ATTENDANCE_STORAGE_KEY,
-  buildSeedAttendance,
-  buildSeedLeaves,
   computeLeaveBalances,
   computeWorkedHours,
   createLeaveRequestEntry,
-  ensureAttendanceSyncedWithUsers,
   enumerateIsoDates,
   formatDateTimeLabel,
   formatWorkedHours,
-  loadStoredAttendance,
-  loadStoredLeaves,
   LEAVES_STORAGE_KEY,
   recordCheckIn,
   recordCheckOut,
@@ -43,6 +53,7 @@ import {
   saveStoredLeaves,
   syncApprovedLeavesToAttendance,
 } from './qhrm.storage';
+import { qhrmStyles } from './qhrm.styles';
 import type {
   AttendanceRecord,
   AttendanceStatus,
@@ -54,7 +65,6 @@ import type {
   LeaveType,
   OrgUser,
 } from './qhrm.types';
-import './qhrm.css';
 
 const PAGE_SIZE = 6;
 const SAMPLE_TOTAL_USERS = 128;
@@ -210,7 +220,6 @@ const SAMPLE_USERS: OrgUser[] = [
     statusLabel: 'Đang làm',
     avatarTone: 'cyan',
   },
-  // Additional rows for page 2+ and per-department views
   {
     id: 'u-7',
     name: 'Thu Thảo',
@@ -334,17 +343,6 @@ const SAMPLE_USERS: OrgUser[] = [
   },
 ];
 
-const SYN_LAST = ['Nguyễn', 'Trần', 'Lê', 'Phạm', 'Hoàng', 'Vũ', 'Đặng', 'Bùi', 'Đỗ', 'Phan'];
-const SYN_MID = ['Quang', 'Minh', 'Ngọc', 'Thùy', 'Anh', 'Gia', 'Thanh', 'Khánh', 'Hữu', 'Phương'];
-const SYN_FIRST = ['Vinh', 'Hà', 'Dũng', 'Trang', 'Khoa', 'Nhi', 'Sơn', 'Châu', 'Bình', 'Tâm', 'Hưng'];
-const SYN_TITLES = [
-  'Chuyên viên nghiệp vụ',
-  'Kỹ sư phần mềm',
-  'Chuyên viên phân tích',
-  'Nhân viên điều phối',
-  'Chuyên viên khách hàng',
-];
-
 type OrgMuc = 'tong-quan' | 'phong-ban' | 'cham-cong' | 'nghi-phep';
 
 const MUC_META: Record<
@@ -390,6 +388,12 @@ function toneForIndex(user: OrgUser, index: number): AvatarTone {
   return user.avatarTone ?? TONE_CYCLE[index % TONE_CYCLE.length];
 }
 
+function employmentStatusBadgeVariant(status: EmploymentStatus): BadgeVariant {
+  if (status === 'Đang làm') return 'success';
+  if (status === 'Nghỉ phép') return 'warning';
+  return 'neutral';
+}
+
 function csvEscape(value: string): string {
   const safe = /^[=+\-@\t\r]/.test(value) ? `'${value}` : value;
   return `"${safe.replace(/"/g, '""')}"`;
@@ -402,115 +406,99 @@ function EmployeeDetailDialog({
   onToggleStatus,
   onCopyEmail,
 }: {
-  row: DirectoryRow;
+  row: DirectoryRow | null;
   canManage: boolean;
   onClose: () => void;
   onToggleStatus: (userId: string) => void;
   onCopyEmail: (email: string) => void;
 }) {
-  const modalRef = React.useRef<HTMLDivElement>(null);
-  const titleId = React.useId();
-  useFloatingLayer(true, onClose, true, { root: modalRef });
-
-  const dialog = (
-    <div
-      className="hr-overlay"
-      onMouseDown={(event) => {
-        if (event.target === event.currentTarget) onClose();
+  return (
+    <Dialog
+      isOpen={Boolean(row)}
+      onOpenChange={(open) => {
+        if (!open) onClose();
       }}
+      width={480}
+      padding={0}
+      purpose="info"
     >
-      <div
-        ref={modalRef}
-        className="hr-modal hr-modal--detail"
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby={titleId}
-        tabIndex={-1}
-      >
-        <div className="hr-modal__head">
-          <h2 id={titleId}>Hồ sơ nhân sự</h2>
-          <p>Thông tin chi tiết và trạng thái làm việc hiện tại</p>
-          <button
-            type="button"
-            className="hr-modal__close"
-            aria-label="Đóng hồ sơ nhân sự"
-            onClick={onClose}
-          >
-            <X size={16} strokeWidth={1.5} aria-hidden="true" />
-          </button>
-        </div>
+      {row ? (
+        <Layout
+          height="auto"
+          header={
+            <DialogHeader
+              title="Hồ sơ nhân sự"
+              subtitle="Thông tin chi tiết và trạng thái làm việc hiện tại"
+              onOpenChange={(open) => {
+                if (!open) onClose();
+              }}
+              hasDivider
+            />
+          }
+          content={
+            <LayoutContent padding={5}>
+              <VStack gap={4}>
+                <div {...stylex.props(qhrmStyles.detailHero)}>
+                  <Avatar name={row.user.name} size={40} tooltip={false} />
+                  <div {...stylex.props(qhrmStyles.detailHeroMeta)}>
+                    <Text size="base" weight="semibold">
+                      {row.user.name}
+                    </Text>
+                    <Text
+                      type="supporting"
+                      color="secondary"
+                      xstyle={qhrmStyles.detailHeroMail}
+                    >
+                      {row.user.email}
+                    </Text>
+                  </div>
+                </div>
 
-        <div className="hr-detail-body">
-          <div className="hr-detail-hero">
-            <span className="qx-avatar hr-avatar" aria-hidden="true">
-              {row.initials}
-            </span>
-            <div className="hr-detail-hero__meta">
-              <p className="hr-detail-hero__name">{row.user.name}</p>
-              <p className="hr-detail-hero__mail">{row.user.email}</p>
-            </div>
-          </div>
-
-          <dl className="hr-detail-grid">
-            <div className="hr-detail-item">
-              <dt>Chức danh</dt>
-              <dd>{row.jobTitle}</dd>
-            </div>
-            <div className="hr-detail-item">
-              <dt>Phòng ban</dt>
-              <dd>{row.departmentName}</dd>
-            </div>
-            <div className="hr-detail-item">
-              <dt>Quản lý trực tiếp</dt>
-              <dd>{row.managerName}</dd>
-            </div>
-            <div className="hr-detail-item">
-              <dt>Vai trò truy cập</dt>
-              <dd>{formatRole(row.user.role)}</dd>
-            </div>
-            <div className="hr-detail-item">
-              <dt>Trạng thái</dt>
-              <dd>
-                <span
-                  className={`qx-badge ${
-                    row.statusLabel === 'Đang làm'
-                      ? 'qx-badge--green'
-                      : row.statusLabel === 'Nghỉ phép'
-                        ? 'qx-badge--amber'
-                        : 'hr-badge--muted'
-                  }`}
-                >
-                  {row.statusLabel}
-                </span>
-              </dd>
-            </div>
-          </dl>
-        </div>
-
-        <div className="hr-modal__foot">
-          <button type="button" className="qx-btn" onClick={() => onCopyEmail(row.user.email)}>
-            Sao chép email
-          </button>
-          {canManage ? (
-            <button
-              type="button"
-              className="qx-btn qx-btn--primary"
-              onClick={() => onToggleStatus(row.user.id)}
-            >
-              {row.statusLabel === 'Đang làm' ? 'Chuyển sang Nghỉ phép' : 'Chuyển sang Đang làm'}
-            </button>
-          ) : (
-            <button type="button" className="qx-btn qx-btn--primary" onClick={onClose}>
-              Đóng
-            </button>
-          )}
-        </div>
-      </div>
-    </div>
+                <MetadataList columns={2}>
+                  <MetadataListItem label="Chức danh">{row.jobTitle}</MetadataListItem>
+                  <MetadataListItem label="Phòng ban">{row.departmentName}</MetadataListItem>
+                  <MetadataListItem label="Quản lý trực tiếp">{row.managerName}</MetadataListItem>
+                  <MetadataListItem label="Vai trò truy cập">
+                    {formatRole(row.user.role)}
+                  </MetadataListItem>
+                  <MetadataListItem label="Trạng thái">
+                    <Badge
+                      variant={employmentStatusBadgeVariant(row.statusLabel)}
+                      label={row.statusLabel}
+                    />
+                  </MetadataListItem>
+                </MetadataList>
+              </VStack>
+            </LayoutContent>
+          }
+          footer={
+            <LayoutFooter padding={4} hasDivider>
+              <div {...stylex.props(qhrmStyles.modalFooterBar)}>
+                <Button
+                  variant="secondary"
+                  label="Sao chép email"
+                  onClick={() => onCopyEmail(row.user.email)}
+                />
+                {canManage ? (
+                  <Button
+                    variant="primary"
+                    label={
+                      row.statusLabel === 'Đang làm'
+                        ? 'Chuyển sang Nghỉ phép'
+                        : 'Chuyển sang Đang làm'
+                    }
+                    onClick={() => onToggleStatus(row.user.id)}
+                  />
+                ) : (
+                  <Button variant="primary" label="Đóng" onClick={onClose} />
+                )}
+              </div>
+            </LayoutFooter>
+          }
+        />
+      ) : null}
+    </Dialog>
   );
-
-  if (typeof document === 'undefined') return null;
-  return createPortal(dialog, document.body);
 }
 
 export function QhrmDirectory({ me }: { me: MeResponse }) {
@@ -525,7 +513,10 @@ export function QhrmDirectory({ me }: { me: MeResponse }) {
     () => getCachedEntry<OrgUser[]>('/api/org/users') ?? null,
   );
   const [isSample, setIsSample] = React.useState(() => {
-    return !(getCachedEntry<Department[]>('/api/org/departments') && getCachedEntry<OrgUser[]>('/api/org/users'));
+    return !(
+      getCachedEntry<Department[]>('/api/org/departments') &&
+      getCachedEntry<OrgUser[]>('/api/org/users')
+    );
   });
   const [loadError, setLoadError] = React.useState<string | null>(null);
   const [extraCreatedCount, setExtraCreatedCount] = React.useState(0);
@@ -537,12 +528,6 @@ export function QhrmDirectory({ me }: { me: MeResponse }) {
   const [search, setSearch] = React.useState('');
   const [page, setPage] = React.useState(1);
   const [creating, setCreating] = React.useState(false);
-  const [openRowMenuId, setOpenRowMenuId] = React.useState<string | null>(null);
-  const [rowMenuPos, setRowMenuPos] = React.useState<{ top: number; left: number }>({
-    top: 0,
-    left: 0,
-  });
-  const [deptMenuOpen, setDeptMenuOpen] = React.useState(false);
   const [sortDeptDesc, setSortDeptDesc] = React.useState(false);
   const [addingDept, setAddingDept] = React.useState(false);
   const [newDeptName, setNewDeptName] = React.useState('');
@@ -552,8 +537,6 @@ export function QhrmDirectory({ me }: { me: MeResponse }) {
   const [attendanceState, setAttendanceState] = React.useState<AttendanceRecord[] | null>(null);
 
   const canManage = me.role === 'DIRECTOR' || me.role === 'MANAGER';
-  const menuContainerRef = React.useRef<HTMLDivElement>(null);
-  const rowMenuRef = React.useRef<HTMLDivElement>(null);
   const newDeptInputRef = React.useRef<HTMLInputElement>(null);
 
   const rawMuc = searchParams?.get('muc');
@@ -579,7 +562,8 @@ export function QhrmDirectory({ me }: { me: MeResponse }) {
     const storedDepts = readJsonStorage<Department[] | null>(ORG_DEPTS_KEY, null);
     const storedUsers = readJsonStorage<OrgUser[] | null>(ORG_USERS_KEY, null);
     const storedMeta = readJsonStorage<OrgMetaCache | null>(ORG_META_KEY, null);
-    const nextDepts = Array.isArray(storedDepts) && storedDepts.length > 0 ? storedDepts : SAMPLE_DEPARTMENTS;
+    const nextDepts =
+      Array.isArray(storedDepts) && storedDepts.length > 0 ? storedDepts : SAMPLE_DEPARTMENTS;
     const nextUsers = Array.isArray(storedUsers) && storedUsers.length > 0 ? storedUsers : SAMPLE_USERS;
     const nextMeta = storedMeta ?? DEFAULT_META_CACHE;
     setDepartments(nextDepts);
@@ -662,23 +646,25 @@ export function QhrmDirectory({ me }: { me: MeResponse }) {
   React.useEffect(() => {
     if (isSample || !departments) return;
     let active = true;
-    void cachedApiFetch<Array<{
-      id: string;
-      code: string;
-      userId: string;
-      fromDate: string;
-      toDate: string;
-      days: number;
-      reason: string;
-      type: string;
-      status: string;
-      reviewerId: string | null;
-      rejectionReason: string | null;
-      createdAt: string;
-      reviewedAt: string | null;
-      user?: { id: string; name: string; email: string; departmentId: string | null };
-      reviewer?: { id: string; name: string } | null;
-    }>>('/api/org/leaves')
+    void cachedApiFetch<
+      Array<{
+        id: string;
+        code: string;
+        userId: string;
+        fromDate: string;
+        toDate: string;
+        days: number;
+        reason: string;
+        type: string;
+        status: string;
+        reviewerId: string | null;
+        rejectionReason: string | null;
+        createdAt: string;
+        reviewedAt: string | null;
+        user?: { id: string; name: string; email: string; departmentId: string | null };
+        reviewer?: { id: string; name: string } | null;
+      }>
+    >('/api/org/leaves')
       .then((rows) => {
         if (!active) return;
         const byId = new Map(usersForStore.map((u) => [u.id, u]));
@@ -699,7 +685,12 @@ export function QhrmDirectory({ me }: { me: MeResponse }) {
             toDate: row.toDate,
             days: row.days,
             reason: row.reason,
-            status: row.status === 'APPROVED' ? 'Đã duyệt' : row.status === 'REJECTED' ? 'Từ chối' : 'Chờ duyệt',
+            status:
+              row.status === 'APPROVED'
+                ? 'Đã duyệt'
+                : row.status === 'REJECTED'
+                  ? 'Từ chối'
+                  : 'Chờ duyệt',
             approverId: row.reviewerId,
             approverName: row.reviewer?.name ?? 'Chưa phân công',
             createdAtLabel: formatDateTimeLabel(new Date(row.createdAt)),
@@ -726,40 +717,6 @@ export function QhrmDirectory({ me }: { me: MeResponse }) {
     }
   }, [openParam, canManage]);
 
-  // Close row/dept action menus on outside click, Escape, or scroll/resize
-  React.useEffect(() => {
-    if (!openRowMenuId && !deptMenuOpen) return;
-    function onDocClick(event: MouseEvent) {
-      const target = event.target as Node | null;
-      if (
-        !menuContainerRef.current?.contains(target) &&
-        !rowMenuRef.current?.contains(target)
-      ) {
-        setOpenRowMenuId(null);
-        setDeptMenuOpen(false);
-      }
-    }
-    function onKeyDown(event: KeyboardEvent) {
-      if (event.key === 'Escape') {
-        setOpenRowMenuId(null);
-        setDeptMenuOpen(false);
-      }
-    }
-    function onScrollOrResize() {
-      setOpenRowMenuId(null);
-    }
-    document.addEventListener('mousedown', onDocClick);
-    document.addEventListener('keydown', onKeyDown);
-    window.addEventListener('scroll', onScrollOrResize, true);
-    window.addEventListener('resize', onScrollOrResize);
-    return () => {
-      document.removeEventListener('mousedown', onDocClick);
-      document.removeEventListener('keydown', onKeyDown);
-      window.removeEventListener('scroll', onScrollOrResize, true);
-      window.removeEventListener('resize', onScrollOrResize);
-    };
-  }, [openRowMenuId, deptMenuOpen]);
-
   function handleModalOpenChange(nextOpen: boolean) {
     setCreating(nextOpen);
     if (!nextOpen && openParam && pathname && router) {
@@ -772,20 +729,20 @@ export function QhrmDirectory({ me }: { me: MeResponse }) {
 
   if (loadError) {
     return (
-      <section className="qx-page" aria-label="Danh bạ nhân sự">
-          <StateRegion
-            state="error"
-            errorDescription={loadError}
-            onRetry={() => loadDirectory()}
-          />
+      <section aria-label="Danh bạ nhân sự" {...stylex.props(qhrmStyles.page)}>
+        <ErrorState
+          title="Không tải được danh bạ nhân sự"
+          description={loadError}
+          onRetry={() => loadDirectory()}
+        />
       </section>
     );
   }
 
   if (departments === null || users === null) {
     return (
-      <section className="qx-page" aria-label="Danh bạ nhân sự">
-        <StateRegion state="loading" rows={6} />
+      <section aria-label="Danh bạ nhân sự" {...stylex.props(qhrmStyles.page)}>
+        <LoadingSkeleton rows={6} label="Đang tải danh bạ nhân sự" />
       </section>
     );
   }
@@ -800,8 +757,10 @@ export function QhrmDirectory({ me }: { me: MeResponse }) {
     const mgrName =
       user.reportsToName ??
       (user.reportsToId ? (userById.get(user.reportsToId)?.name ?? '—') : '—');
-    const resolvedTitle = user.jobTitle?.trim() || (isSample ? formatRole(user.role) : 'Chưa có dữ liệu');
-    const resolvedStatus: EmploymentStatus = user.statusLabel ?? (isSample ? 'Đang làm' : 'Chưa có dữ liệu');
+    const resolvedTitle =
+      user.jobTitle?.trim() || (isSample ? formatRole(user.role) : 'Chưa có dữ liệu');
+    const resolvedStatus: EmploymentStatus =
+      user.statusLabel ?? (isSample ? 'Đang làm' : 'Chưa có dữ liệu');
     return {
       user,
       employeeCode: resolveEmployeeCode(user, index),
@@ -830,7 +789,8 @@ export function QhrmDirectory({ me }: { me: MeResponse }) {
   });
 
   const selectedDept = selectedId ? deptById.get(selectedId) : undefined;
-  const selectedName = selectedId === null ? 'Toàn công ty' : (selectedDept?.name ?? 'Toàn công ty');
+  const selectedName =
+    selectedId === null ? 'Toàn công ty' : (selectedDept?.name ?? 'Toàn công ty');
 
   const departmentCountFor = (dept: Department): number => {
     if (isSample && typeof dept.sampleCount === 'number') {
@@ -858,18 +818,14 @@ export function QhrmDirectory({ me }: { me: MeResponse }) {
       : '0% tổng nhân sự';
 
   const footerTotalCount = filteredRows.length;
-
   const totalPages = Math.max(1, Math.ceil(footerTotalCount / PAGE_SIZE));
   const safePage = Math.min(page, totalPages);
-
   const startIdx = (safePage - 1) * PAGE_SIZE;
   const pageRows: DirectoryRow[] = filteredRows.slice(startIdx, startIdx + PAGE_SIZE);
 
   function selectDepartment(nextId: string | null) {
     setSelectedId(nextId);
     setPage(1);
-    setOpenRowMenuId(null);
-    setDeptMenuOpen(false);
   }
 
   function handleClearMuc() {
@@ -955,7 +911,6 @@ export function QhrmDirectory({ me }: { me: MeResponse }) {
       sampleLeaveDelta: nextLeaveDelta,
       extraDeptCounts,
     });
-    setOpenRowMenuId(null);
     toast.success(`${target.name} đã chuyển sang ${nextStatus}`);
   }
 
@@ -989,7 +944,6 @@ export function QhrmDirectory({ me }: { me: MeResponse }) {
       sampleLeaveDelta: nextLeaveDelta,
       extraDeptCounts: nextDeptCounts,
     });
-    setOpenRowMenuId(null);
     if (detailUserId === userId) setDetailUserId(null);
     toast.success(`Đã xóa ${target.name} khỏi danh sách`);
   }
@@ -1017,7 +971,6 @@ export function QhrmDirectory({ me }: { me: MeResponse }) {
   }
 
   function handleCopyEmail(email: string) {
-    setOpenRowMenuId(null);
     if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
       void navigator.clipboard.writeText(email).then(
         () => toast.success(`Đã sao chép ${email}`),
@@ -1343,428 +1296,384 @@ export function QhrmDirectory({ me }: { me: MeResponse }) {
     ? `${activeMeta.cardPrefix} · ${selectedName}`
     : `Nhân sự · ${selectedName}`;
   const detailRow = detailUserId ? (allRows.find((r) => r.user.id === detailUserId) ?? null) : null;
-  const activeMenuRow = openRowMenuId
-    ? (pageRows.find((r) => r.user.id === openRowMenuId) ?? null)
-    : null;
+
+  const deptMenuItems: DropdownMenuOption[] = [
+    {
+      id: 'all',
+      label: 'Xem toàn công ty',
+      onClick: () => selectDepartment(null),
+    },
+    ...(canManage
+      ? [
+          {
+            id: 'add-dept',
+            label: 'Thêm phòng ban mới',
+            onClick: () => setAddingDept(true),
+          },
+        ]
+      : []),
+    {
+      id: 'sort-dept',
+      label: sortDeptDesc ? 'Thứ tự mặc định' : 'Sắp xếp theo số lượng',
+      onClick: () => setSortDeptDesc((prev) => !prev),
+    },
+  ];
+
+  function buildRowMenuItems(row: DirectoryRow): DropdownMenuOption[] {
+    return [
+      {
+        id: 'detail',
+        label: 'Xem hồ sơ chi tiết',
+        onClick: () => setDetailUserId(row.user.id),
+      },
+      {
+        id: 'copy-email',
+        label: 'Sao chép email',
+        onClick: () => handleCopyEmail(row.user.email),
+      },
+      ...(canManage
+        ? [
+            { type: 'divider' as const },
+            {
+              id: 'toggle-status',
+              label:
+                row.statusLabel === 'Đang làm'
+                  ? 'Chuyển sang Nghỉ phép'
+                  : 'Chuyển sang Đang làm',
+              onClick: () => handleToggleStatus(row.user.id),
+            },
+            {
+              id: 'delete',
+              label: 'Xóa khỏi danh sách',
+              variant: 'destructive' as const,
+              onClick: () => handleDeleteUser(row.user.id),
+            },
+          ]
+        : []),
+    ];
+  }
 
   return (
-    <section className="qx-page" aria-label={pageTitle} ref={menuContainerRef}>
-      {isSample ? <div className="qx-badge qx-badge--amber" style={{ marginBottom: 12 }}>Dữ liệu mẫu</div> : null}
-      <header className="qx-page-head">
-        <div>
-          <h1>{pageTitle}</h1>
-          <p>{pageSub}</p>
-        </div>
-        <div className="qx-actions">
-          <button type="button" className="qx-btn" onClick={handleExportCsv}>
-            <Download size={16} strokeWidth={1.5} aria-hidden="true" />
-            Xuất danh sách
-          </button>
-          {canManage ? (
-            <button
-              type="button"
-              className="qx-btn qx-btn--primary"
-              onClick={() => setCreating(true)}
-            >
-              <Plus size={16} strokeWidth={1.5} aria-hidden="true" />
-              Thêm nhân sự
-            </button>
-          ) : null}
-        </div>
-      </header>
-
-      <div className="qx-stats" aria-label="Thống kê nhân sự">
-        <article className="qx-stat">
-          <div className="qx-stat__label">Tổng nhân sự</div>
-          <div className="qx-stat__value">
-            <span className="qs-numeric">{totalStaffStat}</span>
-          </div>
-          <div className="qx-stat__note qs-numeric">
-            Trên {totalDeptStat} phòng ban hoạt động
-          </div>
-        </article>
-
-        <article className="qx-stat">
-          <div className="qx-stat__label">Phòng ban</div>
-          <div className="qx-stat__value">
-            <span className="qs-numeric">{totalDeptStat}</span>
-          </div>
-          <div className="qx-stat__note">Cơ cấu đang hoạt động</div>
-        </article>
-
-        <article className="qx-stat">
-          <div className="qx-stat__label">Đang làm việc</div>
-          <div className="qx-stat__value">
-            <span className="qs-numeric">{activeStaffStat}</span>
-          </div>
-          <div className="qx-stat__note qs-numeric">{activePctLabel}</div>
-        </article>
-
-        <article className="qx-stat">
-          <div className="qx-stat__label">Đang nghỉ phép</div>
-          <div className="qx-stat__value">
-            <span className="qs-numeric">{leaveStaffStat}</span>
-          </div>
-          <div className="qx-stat__note">Trong ngày hôm nay</div>
-        </article>
-      </div>
-
-      <div className="hr-body">
-        <aside className="qx-card hr-depts" aria-label="Phòng ban">
-          <div className="hr-depts__head">
-            <h2>Phòng ban</h2>
-            <button
-              type="button"
-              className="hr-more"
-              aria-label="Tùy chọn phòng ban"
-              aria-expanded={deptMenuOpen}
-              aria-haspopup="menu"
-              onClick={() => {
-                setDeptMenuOpen((prev) => !prev);
-                setOpenRowMenuId(null);
-              }}
-            >
-              <MoreHorizontal size={16} strokeWidth={1.5} aria-hidden="true" />
-            </button>
-            {deptMenuOpen ? (
-              <div
-                className="hr-row-menu hr-row-menu--dept"
-                role="menu"
-                aria-label="Tùy chọn phòng ban"
-              >
-                <button
-                  type="button"
-                  role="menuitem"
-                  className="hr-row-menu__item"
-                  onClick={() => selectDepartment(null)}
-                >
-                  Xem toàn công ty
-                </button>
-                {canManage ? (
-                  <button
-                    type="button"
-                    role="menuitem"
-                    className="hr-row-menu__item"
-                    onClick={() => {
-                      setDeptMenuOpen(false);
-                      setAddingDept(true);
-                    }}
-                  >
-                    Thêm phòng ban mới
-                  </button>
-                ) : null}
-                <button
-                  type="button"
-                  role="menuitem"
-                  className="hr-row-menu__item"
-                  onClick={() => {
-                    setSortDeptDesc((prev) => !prev);
-                    setDeptMenuOpen(false);
-                  }}
-                >
-                  {sortDeptDesc ? 'Thứ tự mặc định' : 'Sắp xếp theo số lượng'}
-                </button>
-              </div>
-            ) : null}
-          </div>
-
-          {addingDept ? (
-            <form className="hr-dept-add" onSubmit={handleAddDepartment}>
-              <input
-                ref={newDeptInputRef}
-                type="text"
-                className="hr-dept-add__input"
-                value={newDeptName}
-                onChange={(e) => setNewDeptName(e.target.value)}
-                placeholder="Tên phòng ban mới"
-                aria-label="Tên phòng ban mới"
+    <section aria-label={pageTitle} {...stylex.props(qhrmStyles.page)}>
+      <PageHeader
+        title={pageTitle}
+        subtitle={pageSub}
+        badge={isSample ? { label: 'Dữ liệu mẫu', variant: 'warning' } : undefined}
+        actions={
+          <>
+            <Button
+              variant="secondary"
+              label="Xuất danh sách"
+              icon={<Download size={16} strokeWidth={1.5} aria-hidden="true" />}
+              onClick={handleExportCsv}
+            />
+            {canManage ? (
+              <Button
+                variant="primary"
+                label="Thêm nhân sự"
+                icon={<Plus size={16} strokeWidth={1.5} aria-hidden="true" />}
+                onClick={() => setCreating(true)}
               />
-              <div className="hr-dept-add__actions">
-                <button
-                  type="button"
-                  className="qx-btn qx-btn--sm"
-                  onClick={() => {
-                    setAddingDept(false);
-                    setNewDeptName('');
-                  }}
-                >
-                  Hủy
-                </button>
-                <button type="submit" className="qx-btn qx-btn--sm qx-btn--primary">
-                  Thêm
-                </button>
-              </div>
-            </form>
-          ) : null}
+            ) : null}
+          </>
+        }
+      />
 
-          <ul className="hr-dept-list">
-            <li>
-              <button
-                type="button"
-                className="hr-dept"
-                aria-pressed={selectedId === null}
-                onClick={() => selectDepartment(null)}
+      <KpiGrid
+        ariaLabel="Thống kê nhân sự"
+        items={[
+          {
+            id: 'total-staff',
+            label: 'Tổng nhân sự',
+            value: totalStaffStat,
+            note: (
+              <Text type="supporting" color="secondary" hasTabularNumbers>
+                {`Trên ${totalDeptStat} phòng ban hoạt động`}
+              </Text>
+            ),
+          },
+          {
+            id: 'total-depts',
+            label: 'Phòng ban',
+            value: totalDeptStat,
+            note: 'Cơ cấu đang hoạt động',
+          },
+          {
+            id: 'active-staff',
+            label: 'Đang làm việc',
+            value: activeStaffStat,
+            note: (
+              <Text type="supporting" color="secondary" hasTabularNumbers>
+                {activePctLabel}
+              </Text>
+            ),
+            tone: 'success',
+          },
+          {
+            id: 'leave-staff',
+            label: 'Đang nghỉ phép',
+            value: leaveStaffStat,
+            note: 'Trong ngày hôm nay',
+            tone: leaveStaffStat > 0 ? 'warning' : 'neutral',
+          },
+        ]}
+      />
+
+      <div {...stylex.props(qhrmStyles.directoryGrid)}>
+        <aside aria-label="Phòng ban">
+          <Card padding={4} xstyle={qhrmStyles.deptSidebar}>
+            <div {...stylex.props(qhrmStyles.deptSidebarHead)}>
+              <Heading level={2}>Phòng ban</Heading>
+              <MoreMenu
+                label="Tùy chọn phòng ban"
+                size="sm"
+                variant="ghost"
+                placement="below"
+                alignment="end"
+                items={deptMenuItems}
+              />
+            </div>
+
+            {addingDept ? (
+              <form
+                onSubmit={handleAddDepartment}
+                onKeyDown={(event) => {
+                  if (
+                    event.key === 'Enter' &&
+                    (event.nativeEvent.isComposing || event.keyCode === 229)
+                  ) {
+                    event.preventDefault();
+                  }
+                }}
+                {...stylex.props(qhrmStyles.deptAddForm)}
               >
-                <span className="hr-dept__name">Toàn công ty</span>
-                <span className="hr-dept__count">{totalStaffStat}</span>
-              </button>
-            </li>
-            {orderedDepartments.map((department) => (
-              <li key={department.id}>
+                <TextInput
+                  ref={newDeptInputRef}
+                  label="Tên phòng ban mới"
+                  isLabelHidden
+                  size="sm"
+                  width="100%"
+                  value={newDeptName}
+                  onChange={setNewDeptName}
+                  placeholder="Tên phòng ban mới"
+                />
+                <div {...stylex.props(qhrmStyles.deptAddActions)}>
+                  <Button
+                    variant="secondary"
+                    size="sm"
+                    label="Hủy"
+                    onClick={() => {
+                      setAddingDept(false);
+                      setNewDeptName('');
+                    }}
+                  />
+                  <Button type="submit" variant="primary" size="sm" label="Thêm" />
+                </div>
+              </form>
+            ) : null}
+
+            <ul {...stylex.props(qhrmStyles.deptList)}>
+              <li>
                 <button
                   type="button"
-                  className="hr-dept"
-                  aria-pressed={selectedId === department.id}
-                  onClick={() => selectDepartment(department.id)}
+                  aria-pressed={selectedId === null}
+                  onClick={() => selectDepartment(null)}
+                  {...stylex.props(
+                    qhrmStyles.deptButton,
+                    selectedId === null && qhrmStyles.deptButtonActive,
+                  )}
                 >
-                  <span className="hr-dept__name">{department.name}</span>
-                  <span className="hr-dept__count">{departmentCountFor(department)}</span>
+                  <span {...stylex.props(qhrmStyles.deptName)}>Toàn công ty</span>
+                  <Text
+                    type="supporting"
+                    color="secondary"
+                    hasTabularNumbers
+                    xstyle={qhrmStyles.deptCount}
+                  >
+                    {totalStaffStat}
+                  </Text>
                 </button>
               </li>
-            ))}
-          </ul>
+              {orderedDepartments.map((department) => {
+                const isSelected = selectedId === department.id;
+                return (
+                  <li key={department.id}>
+                    <button
+                      type="button"
+                      aria-pressed={isSelected}
+                      onClick={() => selectDepartment(department.id)}
+                      {...stylex.props(
+                        qhrmStyles.deptButton,
+                        isSelected && qhrmStyles.deptButtonActive,
+                      )}
+                    >
+                      <span {...stylex.props(qhrmStyles.deptName)}>{department.name}</span>
+                      <Text
+                        type="supporting"
+                        color="secondary"
+                        hasTabularNumbers
+                        xstyle={qhrmStyles.deptCount}
+                      >
+                        {departmentCountFor(department)}
+                      </Text>
+                    </button>
+                  </li>
+                );
+              })}
+            </ul>
+          </Card>
         </aside>
 
-        <div className="qx-card hr-list">
-          <div className="qx-card__head">
-            <div className="hr-head-meta">
-              <h2 className="qx-card__title">{cardTitle}</h2>
+        <Card padding={0} xstyle={qhrmStyles.sectionCard}>
+          <div {...stylex.props(qhrmStyles.cardHeadBar)}>
+            <div {...stylex.props(qhrmStyles.cardHeadMeta)}>
+              <Heading level={2}>{cardTitle}</Heading>
               {activeMeta ? (
-                <span className="hr-context-pill">
-                  <span>{activeMeta.badge}</span>
+                <span {...stylex.props(qhrmStyles.contextPill)}>
+                  <Text type="supporting" color="secondary" weight="medium">
+                    {activeMeta.badge}
+                  </Text>
                   <button
                     type="button"
-                    className="hr-context-reset"
                     onClick={handleClearMuc}
+                    {...stylex.props(qhrmStyles.contextResetBtn)}
                   >
                     Xem tất cả
                   </button>
                 </span>
               ) : null}
             </div>
-            <label className="qx-field-search">
-              <Search size={16} strokeWidth={1.5} aria-hidden="true" />
-              <input
+
+            <div {...stylex.props(qhrmStyles.searchWrap)}>
+              <TextInput
                 type="search"
+                label="Tìm nhân sự"
+                isLabelHidden
+                size="sm"
+                width="100%"
+                hasClear
+                startIcon={<Search size={15} strokeWidth={1.5} aria-hidden="true" />}
                 value={search}
-                onChange={(event) => {
-                  setSearch(event.target.value);
+                onChange={(nextValue) => {
+                  setSearch(nextValue);
                   setPage(1);
                 }}
                 placeholder="Tìm nhân sự"
-                aria-label="Tìm nhân sự"
               />
-            </label>
-          </div>
-
-          <div className="hr-table-wrap">
-            {pageRows.length === 0 ? (
-              <div className="hr-empty">Không tìm thấy nhân sự phù hợp</div>
-            ) : (
-              <table className="qx-table" aria-label={`Danh sách nhân sự — ${selectedName}`}>
-                <thead>
-                  <tr>
-                    <th scope="col">Nhân sự</th>
-                    <th scope="col">Chức danh</th>
-                    <th scope="col">Phòng ban</th>
-                    <th scope="col">Quản lý</th>
-                    <th scope="col">Trạng thái</th>
-                    <th scope="col" aria-label="Thao tác" />
-                  </tr>
-                </thead>
-                <tbody>
-                  {pageRows.map((row) => (
-                    <tr key={row.user.id}>
-                      <td>
-                        <div className="hr-person">
-                          <span className="qx-avatar hr-avatar" aria-hidden="true">
-                            {row.initials}
-                          </span>
-                          <span className="hr-person__text">
-                            <span className="hr-person__name">{row.user.name}</span>
-                            <span className="hr-person__mail">{row.user.email}</span>
-                          </span>
-                        </div>
-                      </td>
-                      <td>{row.jobTitle}</td>
-                      <td>{row.departmentName}</td>
-                      <td>{row.managerName}</td>
-                      <td>
-                        <span
-                          className={`qx-badge ${
-                            row.statusLabel === 'Đang làm'
-                              ? 'qx-badge--green'
-                              : row.statusLabel === 'Nghỉ phép'
-                                ? 'qx-badge--amber'
-                                : 'hr-badge--muted'
-                          }`}
-                        >
-                          {row.statusLabel}
-                        </span>
-                      </td>
-                      <td className="hr-row-actions">
-                        <button
-                          type="button"
-                          className="hr-row-more"
-                          aria-label={`Thao tác với ${row.user.name}`}
-                          aria-expanded={openRowMenuId === row.user.id}
-                          aria-haspopup="menu"
-                          onClick={(event) => {
-                            const rect = event.currentTarget.getBoundingClientRect();
-                            const vh = typeof window !== 'undefined' ? window.innerHeight || 768 : 768;
-                            const vw = typeof window !== 'undefined' ? window.innerWidth || 1024 : 1024;
-                            const menuW = 200;
-                            const menuH = canManage ? 156 : 84;
-                            const flipUp = vh - rect.bottom < menuH + 8 && rect.top > menuH + 8;
-                            const top = flipUp
-                              ? Math.max(8, Math.round(rect.top - menuH - 4))
-                              : Math.round(rect.bottom + 4);
-                            const left = Math.max(
-                              8,
-                              Math.min(Math.round(rect.right - menuW), vw - menuW - 8),
-                            );
-                            setRowMenuPos({ top, left });
-                            setDeptMenuOpen(false);
-                            setOpenRowMenuId((prev) => (prev === row.user.id ? null : row.user.id));
-                          }}
-                        >
-                          <MoreHorizontal size={16} strokeWidth={1.5} aria-hidden="true" />
-                        </button>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            )}
-          </div>
-
-          <div className="qx-card__foot hr-foot">
-            <span>
-              Hiển thị <span className="qs-numeric">{pageRows.length}</span> trên{' '}
-              <span className="qs-numeric">{footerTotalCount}</span> nhân sự
-            </span>
-            <div className="hr-pager" aria-label="Phân trang danh bạ">
-              {safePage > 1 ? (
-                <button
-                  type="button"
-                  className="hr-pager__btn"
-                  aria-label="Trang trước"
-                  onClick={() => setPage((p) => Math.max(1, p - 1))}
-                >
-                  <ChevronLeft size={16} strokeWidth={1.5} aria-hidden="true" />
-                </button>
-              ) : null}
-              <span className="qs-numeric">
-                {safePage} / {totalPages}
-              </span>
-              {safePage < totalPages ? (
-                <button
-                  type="button"
-                  className="hr-pager__btn"
-                  aria-label="Trang sau"
-                  onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
-                >
-                  <ChevronRight size={16} strokeWidth={1.5} aria-hidden="true" />
-                </button>
-              ) : null}
             </div>
           </div>
-        </div>
+
+          {pageRows.length === 0 ? (
+            <div {...stylex.props(qhrmStyles.emptyPad)}>
+              <EmptyState
+                title="Không tìm thấy nhân sự phù hợp"
+                description="Thử chọn phòng ban khác hoặc xóa từ khóa tìm kiếm."
+              />
+            </div>
+          ) : (
+            <div {...stylex.props(qhrmStyles.tableScroll)}>
+              <Table
+                density="balanced"
+                dividers="rows"
+                hasHover
+                aria-label={`Danh sách nhân sự — ${selectedName}`}
+              >
+                <TableHeader>
+                  <TableRow isHeaderRow>
+                    <TableHeaderCell>Nhân sự</TableHeaderCell>
+                    <TableHeaderCell>Chức danh</TableHeaderCell>
+                    <TableHeaderCell>Phòng ban</TableHeaderCell>
+                    <TableHeaderCell>Quản lý</TableHeaderCell>
+                    <TableHeaderCell>Trạng thái</TableHeaderCell>
+                    <TableHeaderCell aria-label="Thao tác" />
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {pageRows.map((row) => (
+                    <TableRow key={row.user.id}>
+                      <TableCell>
+                        <HStack gap={2} vAlign="center">
+                          <Avatar name={row.user.name} size="sm" tooltip={false} />
+                          <VStack gap={0.5}>
+                            <Text size="sm" weight="medium">
+                              {row.user.name}
+                            </Text>
+                            <Text type="supporting" color="secondary">
+                              {row.user.email}
+                            </Text>
+                          </VStack>
+                        </HStack>
+                      </TableCell>
+                      <TableCell>
+                        <Text size="sm">{row.jobTitle}</Text>
+                      </TableCell>
+                      <TableCell>
+                        <Text size="sm">{row.departmentName}</Text>
+                      </TableCell>
+                      <TableCell>
+                        <Text size="sm">{row.managerName}</Text>
+                      </TableCell>
+                      <TableCell>
+                        <Badge
+                          variant={employmentStatusBadgeVariant(row.statusLabel)}
+                          label={row.statusLabel}
+                        />
+                      </TableCell>
+                      <TableCell>
+                        <MoreMenu
+                          label={`Thao tác với ${row.user.name}`}
+                          size="sm"
+                          variant="ghost"
+                          placement="below"
+                          alignment="end"
+                          items={buildRowMenuItems(row)}
+                        />
+                      </TableCell>
+                    </TableRow>
+                  ))}
+                </TableBody>
+              </Table>
+            </div>
+          )}
+
+          <div {...stylex.props(qhrmStyles.cardFootBar)}>
+            <Text type="supporting" color="secondary" hasTabularNumbers>
+              {`Hiển thị ${pageRows.length} trên ${footerTotalCount} nhân sự`}
+            </Text>
+            <HStack gap={2} vAlign="center" role="group" aria-label="Phân trang danh bạ">
+              {safePage > 1 ? (
+                <IconButton
+                  variant="secondary"
+                  size="sm"
+                  label="Trang trước"
+                  icon={<ChevronLeft size={16} strokeWidth={1.5} aria-hidden="true" />}
+                  onClick={() => setPage((p) => Math.max(1, p - 1))}
+                />
+              ) : null}
+              <Text type="supporting" color="secondary" hasTabularNumbers>
+                {`${safePage} / ${totalPages}`}
+              </Text>
+              {safePage < totalPages ? (
+                <IconButton
+                  variant="secondary"
+                  size="sm"
+                  label="Trang sau"
+                  icon={<ChevronRight size={16} strokeWidth={1.5} aria-hidden="true" />}
+                  onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
+                />
+              ) : null}
+            </HStack>
+          </div>
+        </Card>
       </div>
 
-      {activeMenuRow && typeof document !== 'undefined'
-        ? createPortal(
-            <div
-              ref={rowMenuRef}
-              className="hr-row-menu hr-row-menu--portal"
-              role="menu"
-              aria-label={`Thao tác ${activeMenuRow.user.name}`}
-              style={{
-                position: 'fixed',
-                top: rowMenuPos.top,
-                left: rowMenuPos.left,
-                zIndex: 140,
-              }}
-              onKeyDown={(event) => {
-                const items = Array.from(
-                  event.currentTarget.querySelectorAll<HTMLElement>('[role="menuitem"]:not(:disabled)'),
-                );
-                if (items.length === 0) return;
-                const active = document.activeElement as HTMLElement | null;
-                const idx = active ? items.indexOf(active) : -1;
-                if (event.key === 'ArrowDown') {
-                  event.preventDefault();
-                  items[(idx + 1) % items.length]?.focus();
-                } else if (event.key === 'ArrowUp') {
-                  event.preventDefault();
-                  items[(idx - 1 + items.length) % items.length]?.focus();
-                } else if (event.key === 'Home') {
-                  event.preventDefault();
-                  items[0]?.focus();
-                } else if (event.key === 'End') {
-                  event.preventDefault();
-                  items[items.length - 1]?.focus();
-                } else if (event.key === 'Escape') {
-                  event.preventDefault();
-                  setOpenRowMenuId(null);
-                }
-              }}
-            >
-              <button
-                type="button"
-                role="menuitem"
-                className="hr-row-menu__item"
-                onClick={() => {
-                  setOpenRowMenuId(null);
-                  setDetailUserId(activeMenuRow.user.id);
-                }}
-              >
-                Xem hồ sơ chi tiết
-              </button>
-              <button
-                type="button"
-                role="menuitem"
-                className="hr-row-menu__item"
-                onClick={() => handleCopyEmail(activeMenuRow.user.email)}
-              >
-                Sao chép email
-              </button>
-              {canManage ? (
-                <>
-                  <button
-                    type="button"
-                    role="menuitem"
-                    className="hr-row-menu__item"
-                    onClick={() => handleToggleStatus(activeMenuRow.user.id)}
-                  >
-                    {activeMenuRow.statusLabel === 'Đang làm'
-                      ? 'Chuyển sang Nghỉ phép'
-                      : 'Chuyển sang Đang làm'}
-                  </button>
-                  <button
-                    type="button"
-                    role="menuitem"
-                    className="hr-row-menu__item hr-row-menu__item--danger"
-                    onClick={() => handleDeleteUser(activeMenuRow.user.id)}
-                  >
-                    Xóa khỏi danh sách
-                  </button>
-                </>
-              ) : null}
-            </div>,
-            document.body,
-          )
-        : null}
-
-      {detailRow ? (
-        <EmployeeDetailDialog
-          row={detailRow}
-          canManage={canManage}
-          onClose={() => setDetailUserId(null)}
-          onToggleStatus={handleToggleStatus}
-          onCopyEmail={handleCopyEmail}
-        />
-      ) : null}
+      <EmployeeDetailDialog
+        row={detailRow}
+        canManage={canManage}
+        onClose={() => setDetailUserId(null)}
+        onToggleStatus={handleToggleStatus}
+        onCopyEmail={handleCopyEmail}
+      />
 
       {createUserModalNode}
     </section>

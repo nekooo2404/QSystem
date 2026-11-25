@@ -1,11 +1,23 @@
 'use client';
 
 import * as React from 'react';
-import { createPortal } from 'react-dom';
-import { Eye, EyeOff, Plus, ShieldCheck, X } from 'lucide-react';
-import { Select, useFloatingLayer, type SelectOption } from '@qsystem/ui';
+import { Eye, EyeOff, Plus, ShieldCheck } from 'lucide-react';
+import { Banner } from '@astryxdesign/core/Banner';
+import { Button } from '@astryxdesign/core/Button';
+import { Dialog, DialogHeader } from '@astryxdesign/core/Dialog';
+import { InputGroup } from '@astryxdesign/core/InputGroup';
+import { Layout, LayoutContent, LayoutFooter } from '@astryxdesign/core/Layout';
+import { Selector, type SelectorProps } from '@astryxdesign/core/Selector';
+import { Text } from '@astryxdesign/core/Text';
+import { TextInput } from '@astryxdesign/core/TextInput';
+import * as stylex from '@stylexjs/stylex';
 import type { MeResponse, Role } from '@qsystem/contracts';
 import { ApiError, apiFetch } from '../../lib/api/client';
+import { qhrmStyles } from './qhrm.styles';
+
+type SelectorOptionItem = SelectorProps['options'][number];
+
+const NONE_SENTINEL = '__none__';
 
 export interface OrgDepartmentOption {
   id: string;
@@ -68,9 +80,9 @@ function CreateUserDialog({
     return quocHuy?.id ?? '';
   }, [managers]);
 
-  const deptSelectOptions = React.useMemo<SelectOption<string>[]>(() => {
-    const base: SelectOption<string>[] = !isManagerOnly
-      ? [{ value: '', label: 'Chưa xếp phòng ban' }]
+  const deptSelectOptions = React.useMemo<SelectorOptionItem[]>(() => {
+    const base: SelectorOptionItem[] = !isManagerOnly
+      ? [{ value: NONE_SENTINEL, label: 'Chưa xếp phòng ban' }]
       : [];
     return [
       ...base,
@@ -81,8 +93,8 @@ function CreateUserDialog({
     ];
   }, [availableDepts, isManagerOnly]);
 
-  const roleSelectOptions = React.useMemo<SelectOption<Role>[]>(() => {
-    const items: SelectOption<Role>[] = [{ value: 'EMPLOYEE', label: 'Nhân viên' }];
+  const roleSelectOptions = React.useMemo<SelectorOptionItem[]>(() => {
+    const items: SelectorOptionItem[] = [{ value: 'EMPLOYEE', label: 'Nhân viên' }];
     if (!isManagerOnly) {
       items.push(
         { value: 'MANAGER', label: 'Quản lý' },
@@ -92,9 +104,9 @@ function CreateUserDialog({
     return items;
   }, [isManagerOnly]);
 
-  const managerSelectOptions = React.useMemo<SelectOption<string>[]>(() => {
+  const managerSelectOptions = React.useMemo<SelectorOptionItem[]>(() => {
     return [
-      { value: '', label: 'Chưa chỉ định' },
+      { value: NONE_SENTINEL, label: 'Chưa chỉ định' },
       ...managers.map((manager) => ({
         value: manager.id,
         label: manager.name,
@@ -117,19 +129,17 @@ function CreateUserDialog({
     departmentId?: string;
     form?: string;
   }>({});
-  const [errorAttempt, setErrorAttempt] = React.useState(0);
   const [saving, setSaving] = React.useState(false);
 
-  const modalRef = React.useRef<HTMLDivElement>(null);
-  const titleId = React.useId();
-  const descId = React.useId();
+  const nameInputRef = React.useRef<HTMLInputElement>(null);
+  const emailInputRef = React.useRef<HTMLInputElement>(null);
+  const deptRef = React.useRef<HTMLButtonElement>(null);
+  const passwordInputRef = React.useRef<HTMLInputElement>(null);
 
   const close = React.useCallback(() => {
     if (saving) return;
     onOpenChange(false);
   }, [onOpenChange, saving]);
-
-  useFloatingLayer(true, close, true, { root: modalRef });
 
   async function submit(event: React.FormEvent) {
     event.preventDefault();
@@ -146,15 +156,15 @@ function CreateUserDialog({
     }
     setErrors(nextErrors);
     if (Object.keys(nextErrors).length > 0) {
-      setErrorAttempt((count) => count + 1);
-      const firstId = nextErrors.name
-        ? 'hr-user-name'
-        : nextErrors.email
-          ? 'hr-user-email'
-          : nextErrors.departmentId
-            ? 'hr-user-dept'
-            : 'hr-user-password';
-      modalRef.current?.querySelector<HTMLElement>(`#${firstId}`)?.focus();
+      if (nextErrors.name) {
+        nameInputRef.current?.focus();
+      } else if (nextErrors.email) {
+        emailInputRef.current?.focus();
+      } else if (nextErrors.departmentId) {
+        deptRef.current?.focus();
+      } else {
+        passwordInputRef.current?.focus();
+      }
       return;
     }
 
@@ -189,12 +199,10 @@ function CreateUserDialog({
     } catch (err) {
       if (err instanceof ApiError && (err.code === 'CONFLICT' || err.status === 409)) {
         setErrors({ form: 'Email này đã có trong hệ thống.' });
-        setErrorAttempt((count) => count + 1);
         return;
       }
       if (err instanceof ApiError && err.status === 400) {
         setErrors({ form: err.message || 'Thông tin chưa hợp lệ.' });
-        setErrorAttempt((count) => count + 1);
         return;
       }
       const isOfflineOrSample =
@@ -219,220 +227,217 @@ function CreateUserDialog({
         return;
       }
       setErrors({ form: 'Không thêm được nhân sự, vui lòng thử lại.' });
-      setErrorAttempt((count) => count + 1);
     } finally {
       setSaving(false);
     }
   }
 
-  const content = (
-    <div
-      className="hr-overlay"
-      onMouseDown={(event) => {
-        if (event.target === event.currentTarget) close();
+  return (
+    <form
+      onSubmit={(event) => void submit(event)}
+      onKeyDown={(event) => {
+        if (event.key === 'Enter' && (event.nativeEvent.isComposing || event.keyCode === 229)) {
+          event.preventDefault();
+        }
       }}
+      noValidate
+      {...stylex.props(qhrmStyles.formColumn)}
     >
-      <div
-        ref={modalRef}
-        className="hr-modal"
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby={titleId}
-        aria-describedby={descId}
-        tabIndex={-1}
-      >
-        <div className="hr-modal__head">
-          <h2 id={titleId}>Thêm nhân sự mới</h2>
-          <p id={descId}>Tạo hồ sơ và tài khoản làm việc cho thành viên mới</p>
-          <button
-            type="button"
-            className="hr-modal__close"
-            aria-label="Đóng hộp thoại"
-            onClick={close}
-            disabled={saving}
-          >
-            <X size={16} strokeWidth={1.5} aria-hidden="true" />
-          </button>
-        </div>
-
-        <form onSubmit={(event) => void submit(event)} noValidate>
-          <div className="hr-modal__body">
-            <div className="hr-field">
-              <label htmlFor="hr-user-name">Họ và tên *</label>
-              <input
-                id="hr-user-name"
-                name="name"
-                autoComplete="name"
-                type="text"
-                className="hr-input"
-                value={name}
-                onChange={(event) => setName(event.target.value)}
-                placeholder="Nguyễn Minh An"
-                aria-invalid={Boolean(errors.name)}
-                disabled={saving}
-              />
-              {errors.name ? (
-                <p key={`name-err-${errorAttempt}`} className="hr-error" role="alert">
-                  {errors.name}
-                </p>
+      <Layout
+        height="auto"
+        header={
+          <DialogHeader
+            title="Thêm nhân sự mới"
+            subtitle="Tạo hồ sơ và tài khoản làm việc cho thành viên mới"
+            onOpenChange={(nextOpen) => {
+              if (!nextOpen) close();
+            }}
+            hasDivider
+          />
+        }
+        content={
+          <LayoutContent padding={5}>
+            <div {...stylex.props(qhrmStyles.modalGrid)}>
+              {errors.form ? (
+                <div role="alert" {...stylex.props(qhrmStyles.modalFullSpan)}>
+                  <Banner status="error" title="Không thể thêm nhân sự" description={errors.form} />
+                </div>
               ) : null}
-            </div>
 
-            <div className="hr-field">
-              <label htmlFor="hr-user-email">Email công việc *</label>
-              <input
-                id="hr-user-email"
-                name="email"
-                autoComplete="email"
-                spellCheck={false}
-                type="email"
-                className="hr-input"
-                value={email}
-                onChange={(event) => setEmail(event.target.value)}
-                placeholder="minhan@qsystem.vn"
-                aria-invalid={Boolean(errors.email)}
-                disabled={saving}
-              />
-              {errors.email ? (
-                <p key={`email-err-${errorAttempt}`} className="hr-error" role="alert">
-                  {errors.email}
-                </p>
-              ) : null}
-            </div>
-
-            <div className="hr-field">
-              <label id="hr-user-dept-label" htmlFor="hr-user-dept">
-                Phòng ban
-              </label>
-              <Select
-                id="hr-user-dept"
-                aria-labelledby="hr-user-dept-label"
-                value={departmentId}
-                onValueChange={setDepartmentId}
-                options={deptSelectOptions}
-                error={Boolean(errors.departmentId)}
-                disabled={saving}
-                controlSize="md"
-              />
-              {errors.departmentId ? (
-                <p key={`dept-err-${errorAttempt}`} className="hr-error" role="alert">
-                  {errors.departmentId}
-                </p>
-              ) : null}
-            </div>
-
-            <div className="hr-field">
-              <label htmlFor="hr-user-title">Chức danh</label>
-              <input
-                id="hr-user-title"
-                type="text"
-                className="hr-input"
-                value={jobTitle}
-                onChange={(event) => setJobTitle(event.target.value)}
-                placeholder="Chuyên viên kỹ thuật"
-                disabled={saving}
-              />
-            </div>
-
-            <div className="hr-field hr-field--gap">
-              <label id="hr-user-role-label" htmlFor="hr-user-role">
-                Vai trò truy cập
-              </label>
-              <Select
-                id="hr-user-role"
-                aria-labelledby="hr-user-role-label"
-                value={isManagerOnly ? 'EMPLOYEE' : role}
-                onValueChange={(nextRole) => setRole(nextRole as Role)}
-                options={roleSelectOptions}
-                disabled={saving || isManagerOnly}
-                controlSize="md"
-              />
-            </div>
-
-            <div className="hr-field hr-field--gap">
-              <label id="hr-user-manager-label" htmlFor="hr-user-manager">
-                Quản lý trực tiếp
-              </label>
-              <Select
-                id="hr-user-manager"
-                aria-labelledby="hr-user-manager-label"
-                value={reportsToId}
-                onValueChange={setReportsToId}
-                options={managerSelectOptions}
-                disabled={saving}
-                controlSize="md"
-              />
-            </div>
-
-            <div className="hr-field hr-field--full hr-field--gap">
-              <label htmlFor="hr-user-password">Mật khẩu tạm *</label>
-              <p id="hr-user-password-hint" className="hr-hint">
-                Người dùng sẽ được yêu cầu đổi mật khẩu ở lần đăng nhập đầu tiên.
-              </p>
-              <div className="hr-input-wrap">
-                <input
-                  id="hr-user-password"
-                  name="newPassword"
-                  autoComplete="new-password"
-                  aria-describedby="hr-user-password-hint"
-                  type={showPassword ? 'text' : 'password'}
-                  className="hr-input hr-input--pwd"
-                  value={password}
-                  onChange={(event) => setPassword(event.target.value)}
-                  placeholder="••••••••••••"
-                  aria-invalid={Boolean(errors.password)}
-                  disabled={saving}
+              <div {...stylex.props(qhrmStyles.modalField)}>
+                <TextInput
+                  ref={nameInputRef}
+                  id="hr-user-name"
+                  htmlName="name"
+                  label="Họ và tên"
+                  isRequired
+                  autoComplete="name"
+                  width="100%"
+                  value={name}
+                  onChange={(val) => {
+                    setName(val);
+                    if (errors.name) setErrors((prev) => ({ ...prev, name: undefined }));
+                  }}
+                  placeholder="Nguyễn Minh An"
+                  status={errors.name ? { type: 'error', message: errors.name } : undefined}
+                  isDisabled={saving}
                 />
-                <button
-                  type="button"
-                  className="hr-eye"
-                  aria-label={showPassword ? 'Ẩn mật khẩu' : 'Hiện mật khẩu'}
-                  aria-pressed={showPassword}
-                  onClick={() => setShowPassword((prev) => !prev)}
-                  disabled={saving}
-                >
-                  {showPassword ? (
-                    <EyeOff size={16} strokeWidth={1.5} aria-hidden="true" />
-                  ) : (
-                    <Eye size={16} strokeWidth={1.5} aria-hidden="true" />
-                  )}
-                </button>
               </div>
-              {errors.password ? (
-                <p key={`pwd-err-${errorAttempt}`} className="hr-error" role="alert">
-                  {errors.password}
-                </p>
-              ) : null}
+
+              <div {...stylex.props(qhrmStyles.modalField)}>
+                <TextInput
+                  ref={emailInputRef}
+                  id="hr-user-email"
+                  htmlName="email"
+                  type="email"
+                  label="Email công việc"
+                  isRequired
+                  autoComplete="email"
+                  hasSpellCheck={false}
+                  width="100%"
+                  value={email}
+                  onChange={(val) => {
+                    setEmail(val);
+                    if (errors.email) setErrors((prev) => ({ ...prev, email: undefined }));
+                  }}
+                  placeholder="minhan@qsystem.vn"
+                  status={errors.email ? { type: 'error', message: errors.email } : undefined}
+                  isDisabled={saving}
+                />
+              </div>
+
+              <div {...stylex.props(qhrmStyles.modalField)}>
+                <Selector
+                  ref={deptRef}
+                  id="hr-user-dept"
+                  label="Phòng ban"
+                  width="100%"
+                  value={departmentId || (isManagerOnly ? undefined : NONE_SENTINEL)}
+                  onChange={(next) => {
+                    setDepartmentId(!next || next === NONE_SENTINEL ? '' : next);
+                    if (errors.departmentId) {
+                      setErrors((prev) => ({ ...prev, departmentId: undefined }));
+                    }
+                  }}
+                  options={deptSelectOptions}
+                  status={
+                    errors.departmentId ? { type: 'error', message: errors.departmentId } : undefined
+                  }
+                  isDisabled={saving}
+                />
+              </div>
+
+              <div {...stylex.props(qhrmStyles.modalField)}>
+                <TextInput
+                  id="hr-user-title"
+                  label="Chức danh"
+                  width="100%"
+                  value={jobTitle}
+                  onChange={setJobTitle}
+                  placeholder="Chuyên viên kỹ thuật"
+                  isDisabled={saving}
+                />
+              </div>
+
+              <div {...stylex.props(qhrmStyles.modalField)}>
+                <Selector
+                  id="hr-user-role"
+                  label="Vai trò truy cập"
+                  width="100%"
+                  value={isManagerOnly ? 'EMPLOYEE' : role}
+                  onChange={(nextRole) => {
+                    if (nextRole) setRole(nextRole as Role);
+                  }}
+                  options={roleSelectOptions}
+                  isDisabled={saving || isManagerOnly}
+                />
+              </div>
+
+              <div {...stylex.props(qhrmStyles.modalField)}>
+                <Selector
+                  id="hr-user-manager"
+                  label="Quản lý trực tiếp"
+                  width="100%"
+                  value={reportsToId || NONE_SENTINEL}
+                  onChange={(next) => setReportsToId(!next || next === NONE_SENTINEL ? '' : next)}
+                  options={managerSelectOptions}
+                  isDisabled={saving}
+                />
+              </div>
+
+              <div {...stylex.props(qhrmStyles.modalFullSpan)}>
+                <InputGroup
+                  label="Mật khẩu tạm"
+                  isRequired
+                  description="Người dùng sẽ được yêu cầu đổi mật khẩu ở lần đăng nhập đầu tiên."
+                  isDisabled={saving}
+                  status={errors.password ? { type: 'error', message: errors.password } : undefined}
+                >
+                  <TextInput
+                    ref={passwordInputRef}
+                    id="hr-user-password"
+                    htmlName="newPassword"
+                    label=""
+                    isLabelHidden
+                    isRequired
+                    autoComplete="new-password"
+                    type={showPassword ? 'text' : 'password'}
+                    width="100%"
+                    value={password}
+                    onChange={(val) => {
+                      setPassword(val);
+                      if (errors.password) setErrors((prev) => ({ ...prev, password: undefined }));
+                    }}
+                    placeholder="••••••••••••"
+                    status={errors.password ? { type: 'error' } : undefined}
+                    isDisabled={saving}
+                  />
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    isIconOnly
+                    aria-pressed={showPassword}
+                    label={showPassword ? 'Ẩn mật khẩu' : 'Hiện mật khẩu'}
+                    icon={
+                      showPassword ? (
+                        <EyeOff size={16} strokeWidth={1.5} aria-hidden="true" />
+                      ) : (
+                        <Eye size={16} strokeWidth={1.5} aria-hidden="true" />
+                      )
+                    }
+                    onClick={() => setShowPassword((prev) => !prev)}
+                    isDisabled={saving}
+                  />
+                </InputGroup>
+              </div>
+
+              <div {...stylex.props(qhrmStyles.modalFullSpan, qhrmStyles.infoCallout)}>
+                <ShieldCheck size={16} strokeWidth={1.5} aria-hidden="true" />
+                <Text type="supporting" color="secondary">
+                  Tài khoản sẽ chỉ được cấp quyền theo vai trò và phòng ban được lựa chọn.
+                </Text>
+              </div>
             </div>
-
-            <div className="hr-note">
-              <ShieldCheck size={16} strokeWidth={1.5} aria-hidden="true" />
-              <span>Tài khoản sẽ chỉ được cấp quyền theo vai trò và phòng ban được lựa chọn.</span>
+          </LayoutContent>
+        }
+        footer={
+          <LayoutFooter padding={4} hasDivider>
+            <div {...stylex.props(qhrmStyles.modalFooterBar)}>
+              <Button variant="secondary" label="Hủy" onClick={close} isDisabled={saving} />
+              <Button
+                type="submit"
+                variant="primary"
+                label={saving ? 'Đang lưu…' : 'Tạo nhân sự'}
+                icon={<Plus size={16} strokeWidth={1.5} aria-hidden="true" />}
+                isDisabled={saving}
+                isLoading={saving}
+              />
             </div>
-
-            {errors.form ? (
-              <p key={`form-err-${errorAttempt}`} className="hr-error hr-field--full" role="alert">
-                {errors.form}
-              </p>
-            ) : null}
-          </div>
-
-          <div className="hr-modal__foot">
-            <button type="button" className="qx-btn" onClick={close} disabled={saving}>
-              Hủy
-            </button>
-            <button type="submit" className="qx-btn qx-btn--primary" disabled={saving}>
-              <Plus size={16} strokeWidth={1.5} aria-hidden="true" />
-              {saving ? 'Đang lưu…' : 'Tạo nhân sự'}
-            </button>
-          </div>
-        </form>
-      </div>
-    </div>
+          </LayoutFooter>
+        }
+      />
+    </form>
   );
-
-  if (typeof document === 'undefined') return null;
-  return createPortal(content, document.body);
 }
 
 export function CreateUserModal({
@@ -444,15 +449,24 @@ export function CreateUserModal({
   isSampleMode = false,
   onCreated,
 }: CreateUserModalProps) {
-  if (!open) return null;
   return (
-    <CreateUserDialog
+    <Dialog
+      isOpen={open}
       onOpenChange={onOpenChange}
-      me={me}
-      departments={departments}
-      managers={managers}
-      isSampleMode={isSampleMode}
-      onCreated={onCreated}
-    />
+      width={560}
+      padding={0}
+      purpose="form"
+    >
+      {open ? (
+        <CreateUserDialog
+          onOpenChange={onOpenChange}
+          me={me}
+          departments={departments}
+          managers={managers}
+          isSampleMode={isSampleMode}
+          onCreated={onCreated}
+        />
+      ) : null}
+    </Dialog>
   );
 }
