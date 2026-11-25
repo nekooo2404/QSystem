@@ -255,6 +255,8 @@ describe('QSocialWorkspace', () => {
     await screen.findAllByRole('article');
     const feed = getFeedContainer();
 
+    await user.click(screen.getByRole('button', { name: 'Tạo bài viết' }));
+
     // Empty submit sets aria-invalid without animate.css classes
     await user.click(screen.getByRole('button', { name: /Đăng bài/ }));
     expect(screen.getByLabelText('Nội dung bài viết').getAttribute('aria-invalid')).toBe('true');
@@ -308,14 +310,35 @@ describe('QSocialWorkspace', () => {
   it('hiển thị trạng thái lỗi và thử lại thành công', async () => {
     const user = userEvent.setup();
     fail = true;
-    renderWithTheme(<QSocialWorkspace me={me('DIRECTOR')} />);
+    vi.stubEnv('NODE_ENV', 'production');
+    vi.resetModules();
 
-    const retry = await screen.findByRole('button', { name: 'Thử lại' });
-    fail = false;
-    await user.click(retry);
+    try {
+      const [{ QSocialWorkspace: ProdQSocialWorkspace }, { ToastRegion: ProdToastRegion }, { ThemeProvider: ProdThemeProvider }] =
+        await Promise.all([
+          import('../src/components/qsocial/QSocialWorkspace'),
+          import('../src/components/ui'),
+          import('../src/lib/theme'),
+        ]);
 
-    const articles = await screen.findAllByRole('article');
-    expect(articles).toHaveLength(2);
+      render(
+        <ProdThemeProvider>
+          <ProdQSocialWorkspace me={me('DIRECTOR')} />
+          <ProdToastRegion position="bottom-right" />
+        </ProdThemeProvider>,
+      );
+
+      expect(await screen.findByText('Không tải được bảng tin')).toBeInTheDocument();
+      const retry = await screen.findByRole('button', { name: 'Thử lại' });
+      fail = false;
+      await user.click(retry);
+
+      const articles = await screen.findAllByRole('article');
+      expect(articles).toHaveLength(2);
+    } finally {
+      vi.unstubAllEnvs();
+      vi.resetModules();
+    }
   });
 
   it('hỗ trợ điều hướng qua tham số ?muc= và tuân thủ hệ token Astryx trong qsocial.styles.ts', async () => {
