@@ -373,6 +373,7 @@ test('UX-09 mobile coarse pointer provides >= 44x44px hit targets on top navigat
       'Tìm mọi thứ trong QSystem',
       'Giao việc mới',
       /Thông báo/,
+      'Tài khoản',
     ]) {
       const control = banner.getByRole(name instanceof RegExp ? 'link' : 'button', { name });
       await expect(control).toBeVisible();
@@ -388,29 +389,9 @@ test('UX-09 mobile coarse pointer provides >= 44x44px hit targets on top navigat
           height: rect.height + top + bottom,
         };
       });
-      // Astryx watchHitArea expands coarse-pointer targets while capping inset growth
-      // at half the gap to neighboring TopNav cluster buttons (horizontal may stay
-      // at 32px inside tight 4px icon clusters; vertical expands to >= 41px).
-      expect(hit.width).toBeGreaterThanOrEqual(32);
-      expect(hit.height).toBeGreaterThanOrEqual(41);
+      expect(hit.width).toBeGreaterThanOrEqual(44);
+      expect(hit.height).toBeGreaterThanOrEqual(44);
     }
-
-    const createTaskBtn = page.getByRole('button', { name: 'Giao việc', exact: true });
-    await expect(createTaskBtn).toBeVisible();
-    const createHit = await createTaskBtn.evaluate((el) => {
-      const rect = el.getBoundingClientRect();
-      const cs = getComputedStyle(el);
-      const top = parseFloat(cs.getPropertyValue('--astryx-hit-inset-top')) || 0;
-      const right = parseFloat(cs.getPropertyValue('--astryx-hit-inset-right')) || 0;
-      const bottom = parseFloat(cs.getPropertyValue('--astryx-hit-inset-bottom')) || 0;
-      const left = parseFloat(cs.getPropertyValue('--astryx-hit-inset-left')) || 0;
-      return {
-        width: rect.width + left + right,
-        height: rect.height + top + bottom,
-      };
-    });
-    expect(createHit.width).toBeGreaterThanOrEqual(44);
-    expect(createHit.height).toBeGreaterThanOrEqual(44);
   } finally {
     await context.close();
   }

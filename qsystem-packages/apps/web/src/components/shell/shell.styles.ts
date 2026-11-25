@@ -214,6 +214,16 @@ export const shellStyles = stylex.create({
       gap: spacingVars['--spacing-2'],
     },
   },
+  coarseTouchTarget: {
+    minWidth: {
+      default: null,
+      '@media (pointer: coarse)': '44px',
+    },
+    minHeight: {
+      default: null,
+      '@media (pointer: coarse)': '44px',
+    },
+  },
   breadcrumbWrap: {
     display: 'none',
     '@media (min-width: 640px)': {
@@ -258,6 +268,14 @@ export const shellStyles = stylex.create({
     display: 'inline-flex',
     alignItems: 'center',
     justifyContent: 'center',
+    minWidth: {
+      default: null,
+      '@media (pointer: coarse)': '44px',
+    },
+    minHeight: {
+      default: null,
+      '@media (pointer: coarse)': '44px',
+    },
     paddingBlock: spacingVars['--spacing-0'],
     paddingInline: spacingVars['--spacing-0'],
     borderWidth: '0px',
@@ -282,6 +300,14 @@ export const shellStyles = stylex.create({
     alignItems: 'center',
     gap: spacingVars['--spacing-2'],
     height: sizeVars['--size-element-md'],
+    minWidth: {
+      default: null,
+      '@media (pointer: coarse)': '44px',
+    },
+    minHeight: {
+      default: null,
+      '@media (pointer: coarse)': '44px',
+    },
     paddingBlock: spacingVars['--spacing-0'],
     paddingInline: spacingVars['--spacing-2'],
     borderRadius: radiusVars['--radius-element'],

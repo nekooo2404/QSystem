@@ -50,6 +50,7 @@ import { useMediaQuery } from '@astryxdesign/core/hooks';
 import { IconButton } from '@astryxdesign/core/IconButton';
 import { Kbd } from '@astryxdesign/core/Kbd';
 import { LinkProvider } from '@astryxdesign/core/Link';
+import { MobileNavToggle } from '@astryxdesign/core/MobileNav';
 import { SideNav, SideNavItem, SideNavSection } from '@astryxdesign/core/SideNav';
 import { TopNav } from '@astryxdesign/core/TopNav';
 import * as stylex from '@stylexjs/stylex';
@@ -579,6 +580,7 @@ export function AppWorkspaceShell({ children, me, allowedModuleIds }: AppWorkspa
             isIconOnly={isCompactTopBar}
             label="Tìm mọi thứ trong QSystem"
             icon={<Search size={16} strokeWidth={1.5} aria-hidden="true" />}
+            xstyle={shellStyles.coarseTouchTarget}
             endContent={
               isCompactTopBar ? undefined : (
                 <span {...stylex.props(shellStyles.searchTriggerKbd)}>
@@ -596,6 +598,7 @@ export function AppWorkspaceShell({ children, me, allowedModuleIds }: AppWorkspa
             isIconOnly={isCompactTopBar}
             label="Giao việc mới"
             icon={<Plus size={16} strokeWidth={1.5} aria-hidden="true" />}
+            xstyle={shellStyles.coarseTouchTarget}
             onClick={() => setQuickTaskOpen(true)}
           >
             <span {...stylex.props(shellStyles.createTaskLabel)}>Giao việc mới</span>
@@ -607,6 +610,7 @@ export function AppWorkspaceShell({ children, me, allowedModuleIds }: AppWorkspa
               size="sm"
               label={unread > 0 ? `Thông báo, ${unread} chưa đọc` : 'Thông báo'}
               icon={<Bell size={18} strokeWidth={1.5} aria-hidden="true" />}
+              xstyle={shellStyles.coarseTouchTarget}
             />
             {unread > 0 ? <span {...stylex.props(shellStyles.notifDot)} aria-hidden="true" /> : null}
           </div>
@@ -639,6 +643,7 @@ export function AppWorkspaceShell({ children, me, allowedModuleIds }: AppWorkspa
               />
             </DropdownMenuGroup>
           </DropdownMenu>
+          <MobileNavToggle xstyle={shellStyles.coarseTouchTarget} />
         </div>
       }
     />
@@ -670,6 +675,7 @@ export function AppWorkspaceShell({ children, me, allowedModuleIds }: AppWorkspa
           breakpoint: 'lg',
           isOpen: navOpen,
           onOpenChange: setNavOpen,
+          hasToggle: false,
         }}
         topNav={topNavNode}
         sideNav={sideNavNode}
