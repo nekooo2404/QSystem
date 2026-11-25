@@ -92,12 +92,12 @@ export async function assertViewportGeometry(
 
     function isInsideClosedMobileSidebar(el: Element): boolean {
       if (vw >= 1024) return false;
-      const aside = el.closest('aside[aria-label="Điều hướng chính"]');
-      if (!aside) return false;
-      const closedShell = aside.closest('[data-nav="closed"]');
+      const nav = el.closest('nav[aria-label="Điều hướng chính"], aside[aria-label="Điều hướng chính"]');
+      if (!nav) return false;
+      const closedShell = nav.closest('[data-nav="closed"]');
       if (closedShell) return true;
-      const asideRect = aside.getBoundingClientRect();
-      return asideRect.right <= 1;
+      const navRect = nav.getBoundingClientRect();
+      return navRect.right <= 1;
     }
 
     function getHorizontalScrollAncestor(el: Element): Element | null {

@@ -1,58 +1,70 @@
-import { test, expect } from '@playwright/test';
+import { expect, test } from '@playwright/test';
+import { installApiMocks } from './fixtures/mock-api';
+import { attachErrorCollectors, waitForShellReady } from './helpers/ui-actions';
 
-test('diagnose overflow elements', async ({ page }) => {
-  await page.goto('/projects', { waitUntil: 'load' });
-  await page.setViewportSize({ width: 375, height: 812 });
+test('diagnose horizontal overflow across responsive viewports', async ({ page }) => {
+  const errors = attachErrorCollectors(page);
+  await installApiMocks(page, { role: 'DIRECTOR' });
 
-  const overflowElements = await page.evaluate(() => {
-    const html = document.documentElement;
-    const body = document.body;
-    html.style.overflowX = 'visible';
-    body.style.overflowX = 'visible';
+  for (const vp of [
+    { width: 375, height: 812 },
+    { width: 1024, height: 768 },
+    { width: 1440, height: 900 },
+  ]) {
+    await page.setViewportSize(vp);
+    await page.goto('/projects', { waitUntil: 'load' });
+    await waitForShellReady(page);
 
-    const vw = window.innerWidth;
-    const elements: Array<{
-      tag: string;
-      className: string;
-      role: string | null;
-      ariaLabel: string | null;
-      rect: { left: number; right: number; width: number };
-      overflowX: string;
-      width: string;
-      minWidth: string;
-      maxWidth: string;
-      text: string;
-    }> = [];
-    const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_ELEMENT);
-    let node: Node | null = null;
-    while ((node = walker.nextNode()) !== null) {
-      if (!(node instanceof HTMLElement)) continue;
-      if (node === html || node === body) continue;
-      const rect = node.getBoundingClientRect();
-      if (rect.width > vw + 1 || rect.left < -1 || rect.right > vw + 1) {
+    const overflowElements = await page.evaluate(() => {
+      const html = document.documentElement;
+      const body = document.body;
+      const prevHtml = html.style.overflowX;
+      const prevBody = body.style.overflowX;
+      html.style.overflowX = 'visible';
+      body.style.overflowX = 'visible';
+
+      const vw = window.innerWidth;
+      const elements: Array<{
+        tag: string;
+        role: string | null;
+        ariaLabel: string | null;
+        rect: { left: number; right: number; width: number };
+        overflowX: string;
+        text: string;
+      }> = [];
+
+      const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_ELEMENT);
+      let node: Node | null = null;
+      while ((node = walker.nextNode()) !== null) {
+        if (!(node instanceof HTMLElement)) continue;
+        if (node === html || node === body) continue;
+        if (node.closest('[aria-hidden="true"], [hidden], [inert]')) continue;
         const style = window.getComputedStyle(node);
-        elements.push({
-          tag: node.tagName,
-          className: node.className,
-          role: node.getAttribute('role'),
-          ariaLabel: node.getAttribute('aria-label'),
-          rect: { left: Math.round(rect.left), right: Math.round(rect.right), width: Math.round(rect.width) },
-          overflowX: style.overflowX,
-          width: style.width,
-          minWidth: style.minWidth,
-          maxWidth: style.maxWidth,
-          text: (node.textContent || '').trim().slice(0, 60),
-        });
+        if (style.display === 'none' || style.visibility === 'hidden') continue;
+        const rect = node.getBoundingClientRect();
+        if (rect.width === 0 || rect.height === 0) continue;
+        if (rect.width > vw + 1 || rect.left < -1 || rect.right > vw + 1) {
+          elements.push({
+            tag: node.tagName,
+            role: node.getAttribute('role'),
+            ariaLabel: node.getAttribute('aria-label'),
+            rect: { left: Math.round(rect.left), right: Math.round(rect.right), width: Math.round(rect.width) },
+            overflowX: style.overflowX,
+            text: (node.textContent || '').trim().slice(0, 60),
+          });
+        }
       }
-    }
-    return elements.sort((a, b) => b.rect.width - a.rect.width);
-  });
 
-  console.log('OVERFLOW_COUNT:', overflowElements.length);
-  console.log(JSON.stringify(overflowElements.slice(0, 15), null, 2));
+      html.style.overflowX = prevHtml;
+      body.style.overflowX = prevBody;
+      return elements.sort((a, b) => b.rect.width - a.rect.width);
+    });
 
-  await page.evaluate(() => {
-    document.documentElement.style.overflowX = '';
-    document.body.style.overflowX = '';
-  });
+    expect(
+      overflowElements,
+      `Overflow elements at ${vp.width}x${vp.height}: ${JSON.stringify(overflowElements.slice(0, 10))}`,
+    ).toEqual([]);
+  }
+
+  errors.assertNoRuntimeErrors();
 });
