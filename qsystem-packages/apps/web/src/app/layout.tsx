@@ -1,27 +1,28 @@
+import './layers.css';
+import './globals.css';
 import type { Metadata } from 'next';
 import { headers } from 'next/headers';
 import { Be_Vietnam_Pro, IBM_Plex_Mono, IBM_Plex_Sans } from 'next/font/google';
 import { ToastRegion } from '../components/ToastHost';
 import { ThemeProvider } from '../lib/theme';
-import './globals.css';
 
 const ibmPlexSans = IBM_Plex_Sans({
   subsets: ['latin', 'vietnamese'],
-  weight: ['400', '500', '600'],
+  weight: ['400', '500', '600', '700'],
   display: 'swap',
   variable: '--qs-font-sans',
 });
 
 const beVietnamPro = Be_Vietnam_Pro({
   subsets: ['latin', 'vietnamese'],
-  weight: ['400', '500', '600'],
+  weight: ['400', '500', '600', '700'],
   display: 'swap',
   variable: '--qs-font-display',
 });
 
 const ibmPlexMono = IBM_Plex_Mono({
   subsets: ['latin', 'vietnamese'],
-  weight: ['400', '500'],
+  weight: ['400', '500', '600', '700'],
   display: 'swap',
   variable: '--qs-font-mono',
 });

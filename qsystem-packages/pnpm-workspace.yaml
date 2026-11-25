@@ -1,6 +1,8 @@
 packages:
   - apps/*
   - packages/*
+minimumReleaseAgeExclude:
+  - '@astryxdesign/*'
 allowBuilds:
   '@prisma/client': true
   '@prisma/engines': true

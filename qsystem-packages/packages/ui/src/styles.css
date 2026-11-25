@@ -1,5 +1,6 @@
 /* QSystem UI · Graphite Dark & Cool-Slate Light · QTS Steel-Cobalt · v3.0.0 */
 /* Dark is the Console default; an unthemed page still gets the dark palette. */
+@layer legacy {
 :root,
 [data-theme='dark'],
 :root:has(> head > meta[name='color-scheme'][content='dark']) {
@@ -1254,4 +1255,5 @@ dialog::backdrop {
   .qs-btn:not(:disabled):active { transform: none; }
   .qs-skeleton { animation: none; }
   .qs-btn__spinner { animation-duration: 6s; }
+}
 }

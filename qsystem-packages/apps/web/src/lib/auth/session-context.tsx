@@ -19,7 +19,7 @@ export function SessionProvider({
 }: {
   me: MeResponse | null;
   children: React.ReactNode;
-}): JSX.Element {
+}): React.JSX.Element {
   const [currentMe, setCurrentMe] = React.useState<MeResponse | null>(me);
 
   React.useEffect(() => {

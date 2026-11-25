@@ -1,10 +1,12 @@
+import stylexPlugin from '@stylexswc/nextjs-plugin';
+
 /** @type {import('next').NextConfig} */
 const nextConfig = {
   poweredByHeader: false,
   reactStrictMode: true,
   transpilePackages: ['@qsystem/ui', '@qsystem/contracts'],
   experimental: {
-    optimizePackageImports: ['@qsystem/ui', 'lucide-react'],
+    optimizePackageImports: ['@astryxdesign/core', '@qsystem/ui', 'lucide-react'],
   },
   async headers() {
     return [
@@ -37,4 +39,10 @@ const nextConfig = {
   },
 };
 
-export default nextConfig;
+export default stylexPlugin({
+  rsOptions: {
+    aliases: { '@/*': ['./src/*'] },
+    unstable_moduleResolution: { type: 'commonJS' },
+    exclude: [/node_modules[\\/]@astryxdesign/],
+  },
+})(nextConfig);
