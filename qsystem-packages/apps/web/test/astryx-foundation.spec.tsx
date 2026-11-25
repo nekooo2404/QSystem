@@ -113,9 +113,10 @@ describe('Astryx + StyleX foundation', () => {
     expect(screen.getByText('QTask')).toBeInTheDocument();
   });
 
-  it('declares exact 6-layer order in layers.css and imports layers.css first in layout.tsx', () => {
+  it('declares exact 5-layer order in layers.css and imports layers.css first in layout.tsx', () => {
     const layersCss = readFileSync(resolve(__dirname, '../src/app/layers.css'), 'utf8').trim();
-    expect(layersCss).toBe('@layer reset, legacy, astryx-base, astryx-theme, app, utilities;');
+    expect(layersCss).toBe('@layer reset, astryx-base, astryx-theme, app, utilities;');
+    expect(layersCss).not.toContain('legacy');
 
     const layoutTsx = readFileSync(resolve(__dirname, '../src/app/layout.tsx'), 'utf8');
     const layersIdx = layoutTsx.indexOf("import './layers.css'");
@@ -131,19 +132,15 @@ describe('Astryx + StyleX foundation', () => {
     expect(layoutTsx).toMatch(/IBM_Plex_Mono[\s\S]*weight:\s*\[[^\]]*'700'[^\]]*\]/);
   });
 
-  it('loads Astryx stylesheets in globals.css without unlayered resets', () => {
+  it('loads Astryx stylesheets in globals.css without legacy layer or unlayered resets', () => {
     const globalsCss = readFileSync(resolve(__dirname, '../src/app/globals.css'), 'utf8');
     const globalsWithoutComments = globalsCss.replace(/\/\*[\s\S]*?\*\//g, '');
     expect(globalsWithoutComments).toContain("@import '@astryxdesign/core/reset.css';");
     expect(globalsWithoutComments).toContain("@import '@astryxdesign/core/astryx.css';");
-    expect(globalsWithoutComments).toContain("@import '@qsystem/ui/styles.css';");
+    expect(globalsWithoutComments).toContain('@layer app {');
+    expect(globalsWithoutComments).not.toContain('@qsystem/ui/styles.css');
+    expect(globalsWithoutComments).not.toContain('@layer legacy');
     expect(globalsWithoutComments).not.toMatch(/@import\s+[^;]*layer\(/);
-
-    const legacyUiCss = readFileSync(
-      resolve(__dirname, '../../../packages/ui/src/styles.css'),
-      'utf8',
-    );
-    expect(legacyUiCss).toContain('@layer legacy {');
 
     const unlayered = stripLayeredBlocksAndImports(globalsCss);
     expect(unlayered).toBe('');

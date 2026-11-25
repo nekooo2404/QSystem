@@ -6,13 +6,11 @@ RUN corepack enable
 
 COPY pnpm-lock.yaml pnpm-workspace.yaml package.json ./
 COPY packages/contracts/package.json ./packages/contracts/
-COPY packages/ui/package.json ./packages/ui/
 COPY apps/web/package.json ./apps/web/
 
-RUN pnpm install --frozen-lockfile --filter @qsystem/contracts... --filter @qsystem/ui... --filter web...
+RUN pnpm install --frozen-lockfile --filter @qsystem/contracts... --filter web...
 
 COPY packages/contracts ./packages/contracts
-COPY packages/ui ./packages/ui
 COPY apps/web ./apps/web
 
 RUN pnpm --filter @qsystem/contracts build && pnpm --filter web build
@@ -25,7 +23,6 @@ RUN corepack enable
 
 COPY --from=builder /app/node_modules ./node_modules
 COPY --from=builder /app/packages/contracts ./packages/contracts
-COPY --from=builder /app/packages/ui ./packages/ui
 COPY --from=builder /app/apps/web/package.json ./apps/web/package.json
 COPY --from=builder /app/apps/web/next.config.mjs ./apps/web/next.config.mjs
 COPY --from=builder /app/apps/web/.next ./apps/web/.next

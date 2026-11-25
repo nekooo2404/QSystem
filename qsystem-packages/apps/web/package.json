@@ -17,7 +17,6 @@
     "@astryxdesign/theme-neutral": "0.7.17",
     "@astryxdesign/theme-stone": "0.7.17",
     "@qsystem/contracts": "file:../../packages/contracts",
-    "@qsystem/ui": "file:../../packages/ui",
     "@stylexjs/stylex": "^0.19.2",
     "lucide-react": "^1.72.0",
     "next": "^15.5.29",

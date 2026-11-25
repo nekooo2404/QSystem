@@ -106,13 +106,6 @@ export const CUSTOMER_STAGE_LIST: readonly CustomerStage[] = [
   'Đang chăm sóc',
 ];
 
-export const CUSTOMER_STAGE_BADGE: Record<CustomerStage, string> = {
-  'Đang chăm sóc': 'qx-badge--green',
-  'Tiềm năng': 'qx-badge--amber',
-  'Đàm phán': 'qx-badge--blue',
-  Mới: '',
-};
-
 export const CUSTOMER_INDUSTRIES: readonly string[] = [
   'Công nghệ',
   'Y tế',
@@ -149,15 +142,6 @@ export const OPPORTUNITY_STAGE_PROBABILITY: Record<OpportunityStage, number> = {
   'Thất bại': 0,
 };
 
-export const OPPORTUNITY_STAGE_BADGE: Record<OpportunityStage, string> = {
-  'Tiếp cận': '',
-  'Khảo sát': 'qx-badge--blue',
-  'Báo giá': 'qx-badge--amber',
-  'Đàm phán': 'qx-badge--blue',
-  'Chốt thành công': 'qx-badge--green',
-  'Thất bại': 'qx-badge--red',
-};
-
 export const OPPORTUNITY_STAGE_BAR_TONE: Record<OpportunityStage, string> = {
   'Tiếp cận': 'stage-1',
   'Khảo sát': 'stage-2',
@@ -173,13 +157,6 @@ export const CONTACT_ROLES: readonly ContactRoleType[] = [
   'Đầu mối thanh toán',
   'Liên hệ phụ',
 ];
-
-export const CONTACT_ROLE_BADGE: Record<ContactRoleType, string> = {
-  'Đầu mối chính': 'qx-badge--green',
-  'Đầu mối kỹ thuật': 'qx-badge--blue',
-  'Đầu mối thanh toán': 'qx-badge--amber',
-  'Liên hệ phụ': '',
-};
 
 export const CONTACT_CHANNELS: readonly ContactChannel[] = [
   'Điện thoại',

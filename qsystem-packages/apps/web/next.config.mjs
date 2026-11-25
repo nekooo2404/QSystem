@@ -4,9 +4,9 @@ import stylexPlugin from '@stylexswc/nextjs-plugin';
 const nextConfig = {
   poweredByHeader: false,
   reactStrictMode: true,
-  transpilePackages: ['@qsystem/ui', '@qsystem/contracts'],
+  transpilePackages: ['@qsystem/contracts'],
   experimental: {
-    optimizePackageImports: ['@astryxdesign/core', '@qsystem/ui', 'lucide-react'],
+    optimizePackageImports: ['@astryxdesign/core', 'lucide-react'],
   },
   async headers() {
     return [
