@@ -1,0 +1,336 @@
+import 'dotenv/config';
+import { randomUUID } from 'node:crypto';
+import { ValidationPipe } from '@nestjs/common';
+import type { NestExpressApplication } from '@nestjs/platform-express';
+import { Test } from '@nestjs/testing';
+import { PrismaClient } from '@prisma/client';
+import * as argon2 from 'argon2';
+import cookieParser from 'cookie-parser';
+import request from 'supertest';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { AppModule } from '../src/app.module';
+import { applyHttpHardening } from '../src/common/http-hardening';
+
+describe('QTask Phase 1 Expansion API (Workflow, Checklists, Subtasks, Dependencies, Tags, Recurrence)', () => {
+  const runId = randomUUID().slice(0, 8);
+  const ownerUrl = process.env.RLS_OWNER_URL || process.env.DATABASE_URL;
+  const ownerPrisma = new PrismaClient({ datasources: { db: { url: ownerUrl } } });
+
+  let app: NestExpressApplication;
+  let deptAId = '';
+  let deptBId = '';
+  let directorId = '';
+  let managerAId = '';
+  let employeeAId = '';
+  let employeeBId = '';
+
+  const password = 'QtPhase1!2026';
+  let directorToken = '';
+  let managerToken = '';
+  let empAToken = '';
+  let empBToken = '';
+
+  async function loginAs(email: string, key: string): Promise<string> {
+    const res = await request(app.getHttpServer())
+      .post('/auth/login')
+      .set('x-test-suite-id', `${runId}-${key}`)
+      .send({ email, password })
+      .expect(201);
+    return res.body.accessToken as string;
+  }
+
+  beforeAll(async () => {
+    process.env.TEST_JWT_SECRET ??= 'qtask-phase1-test-jwt-secret-000000';
+    const mod = await Test.createTestingModule({ imports: [AppModule] }).compile();
+    app = mod.createNestApplication<NestExpressApplication>({ bodyParser: false });
+    applyHttpHardening(app, { bodyLimit: '64kb' });
+    app.use(cookieParser());
+    app.useGlobalPipes(
+      new ValidationPipe({ whitelist: true, forbidNonWhitelisted: true, transform: true }),
+    );
+    await app.init();
+
+    const passwordHash = await argon2.hash(password);
+    const deptA = await ownerPrisma.department.create({ data: { name: `QT1 Dept A ${runId}` } });
+    const deptB = await ownerPrisma.department.create({ data: { name: `QT1 Dept B ${runId}` } });
+    deptAId = deptA.id;
+    deptBId = deptB.id;
+
+    const dir = await ownerPrisma.user.create({
+      data: { email: `qt1-dir-${runId}@qsystem.local`, name: 'Giám đốc QT1', passwordHash, role: 'DIRECTOR' },
+    });
+    const mgr = await ownerPrisma.user.create({
+      data: {
+        email: `qt1-mgr-${runId}@qsystem.local`,
+        name: 'Quản lý QT1',
+        passwordHash,
+        role: 'MANAGER',
+        departmentId: deptAId,
+        reportsToId: dir.id,
+      },
+    });
+    await ownerPrisma.department.update({ where: { id: deptAId }, data: { managerId: mgr.id } });
+
+    const empA = await ownerPrisma.user.create({
+      data: {
+        email: `qt1-empa-${runId}@qsystem.local`,
+        name: 'Nhân viên A',
+        passwordHash,
+        role: 'EMPLOYEE',
+        departmentId: deptAId,
+        reportsToId: mgr.id,
+      },
+    });
+    const empB = await ownerPrisma.user.create({
+      data: {
+        email: `qt1-empb-${runId}@qsystem.local`,
+        name: 'Nhân viên B',
+        passwordHash,
+        role: 'EMPLOYEE',
+        departmentId: deptBId,
+      },
+    });
+
+    directorId = dir.id;
+    managerAId = mgr.id;
+    employeeAId = empA.id;
+    employeeBId = empB.id;
+
+    directorToken = await loginAs(dir.email, 'dir');
+    managerToken = await loginAs(mgr.email, 'mgr');
+    empAToken = await loginAs(empA.email, 'empa');
+    empBToken = await loginAs(empB.email, 'empb');
+  });
+
+  afterAll(async () => {
+    await ownerPrisma.task.deleteMany({ where: { title: { contains: runId } } }).catch(() => {});
+    await ownerPrisma.tag.deleteMany({ where: { name: { contains: runId } } }).catch(() => {});
+    await ownerPrisma.department.updateMany({
+      where: { id: { in: [deptAId, deptBId].filter(Boolean) } },
+      data: { managerId: null },
+    }).catch(() => {});
+    await ownerPrisma.user.deleteMany({
+      where: { id: { in: [employeeAId, employeeBId, managerAId, directorId].filter(Boolean) } },
+    }).catch(() => {});
+    await ownerPrisma.department.deleteMany({
+      where: { id: { in: [deptAId, deptBId].filter(Boolean) } },
+    }).catch(() => {});
+    await app?.close();
+    await ownerPrisma.$disconnect();
+  });
+
+  it('supports 4-state bidirectional workflow transitions and dynamic overdue filtering (including legacy status=Quá hạn)', async () => {
+    const createOverdue = await request(app.getHttpServer())
+      .post('/org/tasks')
+      .set('Authorization', `Bearer ${managerToken}`)
+      .send({
+        title: `Overdue Workflow ${runId}`,
+        what: `Overdue Workflow ${runId}`,
+        who: employeeAId,
+        when: '2025-01-10',
+        where: 'QTask',
+        dueDate: '2025-01-10',
+        assigneeId: employeeAId,
+        departmentId: deptAId,
+        status: 'Cần làm',
+      })
+      .expect(201);
+
+    const taskId = createOverdue.body.task.id as string;
+    expect(createOverdue.body.task.status).toBe('Cần làm');
+    expect(createOverdue.body.task.isOverdue).toBe(true);
+
+    await request(app.getHttpServer())
+      .post('/org/tasks')
+      .set('Authorization', `Bearer ${managerToken}`)
+      .send({
+        title: `Future Workflow ${runId}`,
+        what: `Future Workflow ${runId}`,
+        who: employeeAId,
+        when: '2099-12-31',
+        where: 'QTask',
+        dueDate: '2099-12-31',
+        assigneeId: employeeAId,
+        departmentId: deptAId,
+        status: 'Cần làm',
+      })
+      .expect(201);
+
+    // Bidirectional transitions across all 4 states
+    for (const nextStatus of ['Đang làm', 'Chờ duyệt', 'Đang làm', 'Hoàn thành', 'Cần làm'] as const) {
+      const patchRes = await request(app.getHttpServer())
+        .patch(`/org/tasks/${taskId}`)
+        .set('Authorization', `Bearer ${empAToken}`)
+        .send({ status: nextStatus })
+        .expect(200);
+      expect(patchRes.body.task.status).toBe(nextStatus);
+      expect(patchRes.body.task.isOverdue).toBe(nextStatus !== 'Hoàn thành');
+    }
+
+    const overdueRes = await request(app.getHttpServer())
+      .get(`/org/tasks?q=${encodeURIComponent(runId)}&overdue=true`)
+      .set('Authorization', `Bearer ${managerToken}`)
+      .expect(200);
+    expect(overdueRes.body.items.map((t: { id: string }) => t.id)).toEqual([taskId]);
+
+    const legacyOverdueRes = await request(app.getHttpServer())
+      .get(`/org/tasks?q=${encodeURIComponent(runId)}&status=${encodeURIComponent('Quá hạn')}`)
+      .set('Authorization', `Bearer ${managerToken}`)
+      .expect(200);
+    expect(legacyOverdueRes.body.items.map((t: { id: string }) => t.id)).toEqual([taskId]);
+
+    const analyticsRes = await request(app.getHttpServer())
+      .get('/org/analytics/overview')
+      .set('Authorization', `Bearer ${managerToken}`)
+      .expect(200);
+    expect(analyticsRes.body.byStatus).toHaveProperty('Cần làm');
+    expect(analyticsRes.body.overdue).toBeGreaterThanOrEqual(1);
+  });
+
+  it('manages task checklists with auto-recalculated progress and enforces RBAC scope', async () => {
+    const created = await request(app.getHttpServer())
+      .post('/org/tasks')
+      .set('Authorization', `Bearer ${managerToken}`)
+      .send({
+        title: `Checklist Task ${runId}`,
+        what: `Checklist Task ${runId}`,
+        who: employeeAId,
+        when: '2026-12-20',
+        where: 'QTask',
+        dueDate: '2026-12-20',
+        assigneeId: employeeAId,
+        departmentId: deptAId,
+      })
+      .expect(201);
+    const taskId = created.body.task.id as string;
+
+    const c1 = await request(app.getHttpServer())
+      .post(`/org/tasks/${taskId}/checklist`)
+      .set('Authorization', `Bearer ${managerToken}`)
+      .send({ title: `Bước 1 ${runId}` })
+      .expect(201);
+    const c2 = await request(app.getHttpServer())
+      .post(`/org/tasks/${taskId}/checklist`)
+      .set('Authorization', `Bearer ${empAToken}`)
+      .send({ title: `Bước 2 ${runId}` })
+      .expect(201);
+    const c3 = await request(app.getHttpServer())
+      .post(`/org/tasks/${taskId}/checklist`)
+      .set('Authorization', `Bearer ${empAToken}`)
+      .send({ title: `Bước 3 ${runId}` })
+      .expect(201);
+
+    // Unrelated employee in dept B cannot read or mutate checklist
+    await request(app.getHttpServer())
+      .get(`/org/tasks/${taskId}/checklist`)
+      .set('Authorization', `Bearer ${empBToken}`)
+      .expect(404);
+
+    // Assigned employee toggles item 1 & 2 -> progress becomes 33% then 67%
+    const t1 = await request(app.getHttpServer())
+      .patch(`/org/tasks/${taskId}/checklist/${c1.body.item.id}`)
+      .set('Authorization', `Bearer ${empAToken}`)
+      .send({ isDone: true })
+      .expect(200);
+    expect(t1.body.progress).toBe(33);
+
+    const t2 = await request(app.getHttpServer())
+      .patch(`/org/tasks/${taskId}/checklist/${c2.body.item.id}`)
+      .set('Authorization', `Bearer ${empAToken}`)
+      .send({ isDone: true })
+      .expect(200);
+    expect(t2.body.progress).toBe(67);
+
+    // Deleting the remaining unchecked item recalculates progress to 100% (2/2 done)
+    const del = await request(app.getHttpServer())
+      .delete(`/org/tasks/${taskId}/checklist/${c3.body.item.id}`)
+      .set('Authorization', `Bearer ${empAToken}`)
+      .expect(200);
+    expect(del.body.progress).toBe(100);
+
+    const listRes = await request(app.getHttpServer())
+      .get(`/org/tasks?q=${encodeURIComponent(`Checklist Task ${runId}`)}`)
+      .set('Authorization', `Bearer ${empAToken}`)
+      .expect(200);
+    expect(listRes.body.items[0]).toMatchObject({
+      id: taskId,
+      progress: 100,
+      checklistDone: 2,
+      checklistTotal: 2,
+    });
+  });
+
+  it('promotes checklist items to subtasks and rejects self/multi-hop parent hierarchy cycles', async () => {
+    const p1Res = await request(app.getHttpServer())
+      .post('/org/tasks')
+      .set('Authorization', `Bearer ${directorToken}`)
+      .send({
+        title: `Parent P1 ${runId}`,
+        what: `Parent P1 ${runId}`,
+        who: managerAId,
+        when: '2026-12-25',
+        where: 'QTask',
+        dueDate: '2026-12-25',
+        assigneeId: managerAId,
+        departmentId: deptAId,
+      })
+      .expect(201);
+    const p1Id = p1Res.body.task.id as string;
+
+    const itemRes = await request(app.getHttpServer())
+      .post(`/org/tasks/${p1Id}/checklist`)
+      .set('Authorization', `Bearer ${managerToken}`)
+      .send({ title: `Subtask từ checklist ${runId}` })
+      .expect(201);
+
+    const convRes = await request(app.getHttpServer())
+      .post(`/org/tasks/${p1Id}/checklist/${itemRes.body.item.id}/convert`)
+      .set('Authorization', `Bearer ${managerToken}`)
+      .send({ assigneeId: employeeAId, dueDate: '2026-12-22', priority: 'HIGH' })
+      .expect(201);
+
+    const p2Id = convRes.body.subtask.id as string;
+    expect(convRes.body.subtask.parentTaskId).toBe(p1Id);
+    expect(convRes.body.subtask.status).toBe('Cần làm');
+    expect(convRes.body.item.isDone).toBe(true);
+    expect(convRes.body.item.convertedTaskId).toBe(p2Id);
+
+    const p3Res = await request(app.getHttpServer())
+      .post('/org/tasks')
+      .set('Authorization', `Bearer ${directorToken}`)
+      .send({
+        title: `Child P3 ${runId}`,
+        what: `Child P3 ${runId}`,
+        who: employeeAId,
+        when: '2026-12-23',
+        where: 'QTask',
+        dueDate: '2026-12-23',
+        assigneeId: employeeAId,
+        departmentId: deptAId,
+        parentTaskId: p2Id,
+      })
+      .expect(201);
+    const p3Id = p3Res.body.task.id as string;
+
+    // Self-parenting rejected
+    await request(app.getHttpServer())
+      .patch(`/org/tasks/${p1Id}`)
+      .set('Authorization', `Bearer ${directorToken}`)
+      .send({ parentTaskId: p1Id })
+      .expect(409);
+
+    // Transitive cycle P1 -> P2 -> P3 -> P1 rejected with HIERARCHY_CYCLE
+    const cycleRes = await request(app.getHttpServer())
+      .patch(`/org/tasks/${p1Id}`)
+      .set('Authorization', `Bearer ${directorToken}`)
+      .send({ parentTaskId: p3Id })
+      .expect(409);
+    expect(cycleRes.body.code).toBe('HIERARCHY_CYCLE');
+
+    const subtasksRes = await request(app.getHttpServer())
+      .get(`/org/tasks/${p1Id}/subtasks`)
+      .set('Authorization', `Bearer ${managerToken}`)
+      .expect(200);
+    expect(subtasksRes.body.map((s: { id: string }) => s.id)).toContain(p2Id);
+  });
+});

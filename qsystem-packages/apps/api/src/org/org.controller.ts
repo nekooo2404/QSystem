@@ -186,6 +186,54 @@ export class OrgController {
     return this.org.deleteTaskAttachment(await this.viewer(user), taskId, attachmentId);
   }
 
+  @Get('tasks/:id/checklist')
+  async listTaskChecklist(@CurrentUser() user: RequestViewer | undefined, @Param('id') id: string) {
+    return this.org.listTaskChecklist(await this.viewer(user), id);
+  }
+
+  @Post('tasks/:id/checklist')
+  async addTaskChecklistItem(
+    @CurrentUser() user: RequestViewer | undefined,
+    @Param('id') id: string,
+    @Body() body: unknown,
+  ) {
+    return this.org.addTaskChecklistItem(await this.viewer(user), id, body);
+  }
+
+  @Patch('tasks/:id/checklist/:itemId')
+  async updateTaskChecklistItem(
+    @CurrentUser() user: RequestViewer | undefined,
+    @Param('id') id: string,
+    @Param('itemId') itemId: string,
+    @Body() body: unknown,
+  ) {
+    return this.org.updateTaskChecklistItem(await this.viewer(user), id, itemId, body);
+  }
+
+  @Delete('tasks/:id/checklist/:itemId')
+  async deleteTaskChecklistItem(
+    @CurrentUser() user: RequestViewer | undefined,
+    @Param('id') id: string,
+    @Param('itemId') itemId: string,
+  ) {
+    return this.org.deleteTaskChecklistItem(await this.viewer(user), id, itemId);
+  }
+
+  @Post('tasks/:id/checklist/:itemId/convert')
+  async convertChecklistItemToSubtask(
+    @CurrentUser() user: RequestViewer | undefined,
+    @Param('id') id: string,
+    @Param('itemId') itemId: string,
+    @Body() body: unknown,
+  ) {
+    return this.org.convertChecklistItemToSubtask(await this.viewer(user), id, itemId, body);
+  }
+
+  @Get('tasks/:id/subtasks')
+  async listTaskSubtasks(@CurrentUser() user: RequestViewer | undefined, @Param('id') id: string) {
+    return this.org.listTaskSubtasks(await this.viewer(user), id);
+  }
+
   @Get('leaves')
   async listLeaves(@CurrentUser() user: RequestViewer | undefined) {
     return this.org.listLeaves(await this.viewer(user));

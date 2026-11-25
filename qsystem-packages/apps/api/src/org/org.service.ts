@@ -2,12 +2,15 @@ import { HttpException, HttpStatus, Inject, Injectable } from '@nestjs/common';
 import { Prisma, type CrmCustomer as PrismaCrmCustomer } from '@prisma/client';
 import * as argon2 from 'argon2';
 import {
+  ConvertChecklistItemSchema,
+  CreateChecklistItemSchema,
   CreateTaskSchema,
   CreateProjectSchema,
   CreateWorkPackageSchema,
   CreateUserSchema,
   TaskQuerySchema,
   TaskStatusSchema,
+  UpdateChecklistItemSchema,
   UpdateTaskSchema,
   UpdateProjectSchema,
   UpdateWorkPackageSchema,
@@ -60,19 +63,88 @@ function formatTodayVi(): string {
   return `${String(now.getDate()).padStart(2, '0')}/${String(now.getMonth() + 1).padStart(2, '0')}/${now.getFullYear()}`;
 }
 
-function assertIsoDate(value: string | undefined): void {
-  if (value !== undefined && Number.isNaN(Date.parse(value))) {
+function assertIsoDate(value: string | undefined | null): void {
+  if (value !== undefined && value !== null && Number.isNaN(Date.parse(value))) {
     throw error('INVALID_INPUT', 'Invalid due date', HttpStatus.BAD_REQUEST);
   }
 }
 
-function canAdvanceTaskStatus(current: string, next: string): boolean {
-  if (current === next) return true;
-  const allowed: Record<string, readonly string[]> = {
-    'Đang làm': ['Chờ duyệt', 'Hoàn thành'],
-    'Chờ duyệt': ['Hoàn thành'],
+function todayIsoDate(): string {
+  const now = new Date();
+  return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+}
+
+function isTaskOverdue(dueDate: string | null | undefined, status: string): boolean {
+  if (!dueDate || status === 'Hoàn thành') return false;
+  const trimmed = dueDate.trim();
+  if (/^\d{4}-\d{2}-\d{2}$/.test(trimmed)) {
+    return trimmed < todayIsoDate();
+  }
+  const parsed = new Date(trimmed);
+  if (Number.isNaN(parsed.getTime())) return false;
+  const today = new Date();
+  today.setHours(0, 0, 0, 0);
+  return parsed < today;
+}
+
+const VALID_WORKFLOW_STATUSES = new Set<string>(['Cần làm', 'Đang làm', 'Chờ duyệt', 'Hoàn thành']);
+
+function canAdvanceTaskStatus(_current: string, next: string): boolean {
+  return VALID_WORKFLOW_STATUSES.has(next);
+}
+
+const TASK_ENRICH_INCLUDE = {
+  checklistItems: {
+    select: { id: true, isDone: true },
+    orderBy: [{ position: 'asc' as const }, { createdAt: 'asc' as const }],
+  },
+  subtasks: {
+    select: { id: true, status: true },
+  },
+  blockedBy: {
+    include: {
+      dependsOnTask: {
+        select: { id: true, code: true, title: true, status: true },
+      },
+    },
+  },
+  taskTags: {
+    include: {
+      tag: {
+        select: { id: true, name: true, color: true },
+      },
+    },
+  },
+} satisfies Prisma.TaskInclude;
+
+type EnrichedPrismaTask = Prisma.TaskGetPayload<{ include: typeof TASK_ENRICH_INCLUDE }>;
+
+function serializeEnrichedTask(row: EnrichedPrismaTask) {
+  const checklistTotal = row.checklistItems.length;
+  const checklistDone = row.checklistItems.filter((item) => item.isDone).length;
+  const subtaskCount = row.subtasks.length;
+  const subtaskDoneCount = row.subtasks.filter((sub) => sub.status === 'Hoàn thành').length;
+  const activeBlockers = row.blockedBy.filter(
+    (dep) => dep.dependsOnTask && dep.dependsOnTask.status !== 'Hoàn thành',
+  );
+  const tags = row.taskTags.map((tt) => tt.tag);
+  const {
+    checklistItems: _ci,
+    subtasks: _st,
+    blockedBy: _bb,
+    taskTags: _tt,
+    ...base
+  } = row;
+  return {
+    ...base,
+    isOverdue: isTaskOverdue(base.dueDate, base.status),
+    checklistDone,
+    checklistTotal,
+    subtaskCount,
+    subtaskDoneCount,
+    blockedByCount: activeBlockers.length,
+    tags,
   };
-  return allowed[current]?.includes(next) ?? false;
 }
 
 @Injectable()
@@ -693,6 +765,195 @@ export class OrgService {
     return task;
   }
 
+  private async assertValidParentTask(
+    viewer: ScopeViewer,
+    taskId: string | null,
+    parentTaskId: string | null | undefined,
+  ): Promise<void> {
+    if (!parentTaskId) return;
+    if (taskId && parentTaskId === taskId) {
+      throw error('HIERARCHY_CYCLE', 'Task cannot be its own parent', HttpStatus.CONFLICT);
+    }
+    const parent = await this.client(viewer).task.findUnique({
+      where: { id: parentTaskId },
+      select: {
+        id: true,
+        parentTaskId: true,
+        ownerId: true,
+        assigneeId: true,
+        departmentId: true,
+      },
+    });
+    if (!parent) {
+      throw error('NOT_FOUND', 'Parent task not found', HttpStatus.NOT_FOUND);
+    }
+    if (!taskId) return;
+
+    const visited = new Set<string>([taskId]);
+    let cursorId: string | null = parent.id;
+    let hops = 0;
+    while (cursorId && hops < 64) {
+      if (visited.has(cursorId)) {
+        throw error('HIERARCHY_CYCLE', 'Task hierarchy cycle detected', HttpStatus.CONFLICT);
+      }
+      visited.add(cursorId);
+      const node = await this.prisma.withIdentity(viewer.id, (tx) =>
+        tx.task.findUnique({ where: { id: cursorId! }, select: { parentTaskId: true } }),
+      );
+      cursorId = node?.parentTaskId ?? null;
+      hops += 1;
+    }
+  }
+
+  private async recalculateChecklistProgress(viewer: ScopeViewer, taskId: string) {
+    const items = await this.client(viewer).taskChecklistItem.findMany({
+      where: { taskId },
+      select: { isDone: true },
+    });
+    const checklistTotal = items.length;
+    const checklistDone = items.filter((i) => i.isDone).length;
+    const progress = checklistTotal > 0 ? Math.round((checklistDone / checklistTotal) * 100) : 0;
+    await this.client(viewer).task.update({
+      where: { id: taskId },
+      data: { progress, version: { increment: 1 } },
+    });
+    return { checklistDone, checklistTotal, progress };
+  }
+
+  async listTaskChecklist(viewer: ScopeViewer, taskId: string) {
+    await this.assertTaskVisible(viewer, taskId);
+    return this.client(viewer).taskChecklistItem.findMany({
+      where: { taskId },
+      orderBy: [{ position: 'asc' }, { createdAt: 'asc' }],
+    });
+  }
+
+  async addTaskChecklistItem(viewer: ScopeViewer, taskId: string, raw: unknown) {
+    await this.assertTaskVisible(viewer, taskId);
+    const parsed = CreateChecklistItemSchema.safeParse(raw ?? {});
+    if (!parsed.success) {
+      throw new HttpException(
+        { code: 'INVALID_INPUT', message: 'Invalid checklist item', details: parsed.error.issues },
+        HttpStatus.BAD_REQUEST,
+      );
+    }
+    const existingCount = await this.client(viewer).taskChecklistItem.count({ where: { taskId } });
+    const item = await this.client(viewer).taskChecklistItem.create({
+      data: {
+        taskId,
+        title: parsed.data.title,
+        position: parsed.data.position ?? existingCount,
+        isDone: false,
+      },
+    });
+    const stats = await this.recalculateChecklistProgress(viewer, taskId);
+    return { ok: true as const, item, ...stats };
+  }
+
+  async updateTaskChecklistItem(
+    viewer: ScopeViewer,
+    taskId: string,
+    itemId: string,
+    raw: unknown,
+  ) {
+    await this.assertTaskVisible(viewer, taskId);
+    const parsed = UpdateChecklistItemSchema.safeParse(raw ?? {});
+    if (!parsed.success) {
+      throw new HttpException(
+        { code: 'INVALID_INPUT', message: 'Invalid checklist update', details: parsed.error.issues },
+        HttpStatus.BAD_REQUEST,
+      );
+    }
+    const existing = await this.client(viewer).taskChecklistItem.findUnique({
+      where: { id: itemId },
+      include: { task: true },
+    });
+    if (!existing || existing.taskId !== taskId) {
+      throw error('NOT_FOUND', 'Checklist item not found', HttpStatus.NOT_FOUND);
+    }
+    const item = await this.client(viewer).taskChecklistItem.update({
+      where: { id: itemId },
+      data: {
+        ...(parsed.data.title !== undefined ? { title: parsed.data.title } : {}),
+        ...(parsed.data.isDone !== undefined ? { isDone: parsed.data.isDone } : {}),
+        ...(parsed.data.position !== undefined ? { position: parsed.data.position } : {}),
+      },
+    });
+    const stats = await this.recalculateChecklistProgress(viewer, taskId);
+    return { ok: true as const, item, ...stats };
+  }
+
+  async deleteTaskChecklistItem(viewer: ScopeViewer, taskId: string, itemId: string) {
+    await this.assertTaskVisible(viewer, taskId);
+    const existing = await this.client(viewer).taskChecklistItem.findUnique({
+      where: { id: itemId },
+      include: { task: true },
+    });
+    if (!existing || existing.taskId !== taskId) {
+      throw error('NOT_FOUND', 'Checklist item not found', HttpStatus.NOT_FOUND);
+    }
+    await this.client(viewer).taskChecklistItem.delete({ where: { id: itemId } });
+    const stats = await this.recalculateChecklistProgress(viewer, taskId);
+    return { ok: true as const, id: itemId, ...stats };
+  }
+
+  async convertChecklistItemToSubtask(
+    viewer: ScopeViewer,
+    taskId: string,
+    itemId: string,
+    raw: unknown,
+  ) {
+    const parentTask = await this.assertTaskVisible(viewer, taskId);
+    const parsed = ConvertChecklistItemSchema.safeParse(raw ?? {});
+    if (!parsed.success) {
+      throw new HttpException(
+        { code: 'INVALID_INPUT', message: 'Invalid subtask conversion payload', details: parsed.error.issues },
+        HttpStatus.BAD_REQUEST,
+      );
+    }
+    const existingItem = await this.client(viewer).taskChecklistItem.findUnique({
+      where: { id: itemId },
+      include: { task: true },
+    });
+    if (!existingItem || existingItem.taskId !== taskId) {
+      throw error('NOT_FOUND', 'Checklist item not found', HttpStatus.NOT_FOUND);
+    }
+    const dueDate = parsed.data.dueDate?.trim() || parentTask.dueDate;
+    const assigneeId = parsed.data.assigneeId ?? parentTask.assigneeId ?? undefined;
+    const createdSubtask = await this.createTask(viewer, {
+      title: existingItem.title,
+      what: existingItem.title,
+      who: assigneeId ?? parentTask.who,
+      when: dueDate,
+      where: parentTask.where,
+      dueDate,
+      status: 'Cần làm',
+      priority: parsed.data.priority ?? (parentTask.priority as 'LOW' | 'NORMAL' | 'HIGH' | 'URGENT'),
+      ...(assigneeId ? { assigneeId } : {}),
+      ...(parsed.data.assigneeName ? { assigneeName: parsed.data.assigneeName } : {}),
+      departmentId: parentTask.departmentId,
+      ...(parentTask.projectId ? { projectId: parentTask.projectId } : {}),
+      ...(parentTask.workPackageId ? { workPackageId: parentTask.workPackageId } : {}),
+      parentTaskId: taskId,
+    });
+    const item = await this.client(viewer).taskChecklistItem.update({
+      where: { id: itemId },
+      data: { isDone: true, convertedTaskId: createdSubtask.task.id },
+    });
+    const stats = await this.recalculateChecklistProgress(viewer, taskId);
+    return { ok: true as const, item, subtask: createdSubtask.task, ...stats };
+  }
+
+  async listTaskSubtasks(viewer: ScopeViewer, taskId: string) {
+    await this.assertTaskVisible(viewer, taskId);
+    const rows = await this.client(viewer).task.findMany({
+      where: { parentTaskId: taskId },
+      include: TASK_ENRICH_INCLUDE,
+      orderBy: [{ createdAt: 'asc' }],
+    });
+    return rows.map((r) => serializeEnrichedTask(r));
+  }
+
   async listLeaves(viewer: ScopeViewer) {
     return this.client(viewer).leaveRequest.findMany({
       orderBy: { createdAt: 'desc' },
@@ -845,13 +1106,52 @@ export class OrgService {
         HttpStatus.BAD_REQUEST,
       );
     }
-    const { status, departmentId, ownerId, assigneeId, q, page, pageSize } = parsed.data;
+    const {
+      status,
+      overdue,
+      blocked,
+      departmentId,
+      ownerId,
+      assigneeId,
+      projectId,
+      workPackageId,
+      parentTaskId,
+      tagId,
+      q,
+      page,
+      pageSize,
+    } = parsed.data;
     const trimmedQ = q?.trim();
+    const filterOverdue = overdue === true || status === 'Quá hạn';
+    const workflowStatus = status && status !== 'Quá hạn' ? status : undefined;
+
     const where: Prisma.TaskWhereInput = {
-      ...(status ? { status } : {}),
+      ...(filterOverdue
+        ? {
+            status: workflowStatus ?? { not: 'Hoàn thành' },
+            dueDate: { lt: todayIsoDate() },
+          }
+        : workflowStatus
+          ? { status: workflowStatus }
+          : {}),
+      ...(blocked === true
+        ? {
+            blockedBy: {
+              some: {
+                dependsOnTask: { status: { not: 'Hoàn thành' } },
+              },
+            },
+          }
+        : {}),
       ...(departmentId ? { departmentId } : {}),
       ...(ownerId ? { ownerId } : {}),
       ...(assigneeId ? { assigneeId } : {}),
+      ...(projectId ? { projectId } : {}),
+      ...(workPackageId ? { workPackageId } : {}),
+      ...(parentTaskId !== undefined
+        ? { parentTaskId: parentTaskId === 'root' ? null : parentTaskId }
+        : {}),
+      ...(tagId ? { taskTags: { some: { tagId } } } : {}),
       ...(trimmedQ
         ? {
             OR: [
@@ -865,9 +1165,10 @@ export class OrgService {
     };
 
     const client = this.client(viewer);
-    const [items, total] = await Promise.all([
+    const [rows, total] = await Promise.all([
       client.task.findMany({
         where,
+        include: TASK_ENRICH_INCLUDE,
         orderBy: { createdAt: 'desc' },
         skip: (page - 1) * pageSize,
         take: pageSize,
@@ -875,7 +1176,12 @@ export class OrgService {
       client.task.count({ where }),
     ]);
 
-    return { items, total, page, pageSize };
+    return {
+      items: rows.map((row) => serializeEnrichedTask(row)),
+      total,
+      page,
+      pageSize,
+    };
   }
 
   async createTask(viewer: ScopeViewer, raw: unknown) {
@@ -900,6 +1206,8 @@ export class OrgService {
       : null;
 
     assertIsoDate(body.dueDate);
+    assertIsoDate(body.recurrenceEndDate);
+    await this.assertValidParentTask(viewer, null, body.parentTaskId);
     const ownerId = viewer.id;
     const departmentId =
       body.departmentId !== undefined
@@ -938,8 +1246,9 @@ export class OrgService {
     }
 
     const code = await this.prisma.nextTaskCode();
+    const uniqueTagIds = body.tagIds ? Array.from(new Set(body.tagIds)) : [];
     try {
-      const task = await this.client(viewer).task.create({
+      const createdRow = await this.client(viewer).task.create({
         data: {
           code,
           title: body.title?.trim() || body.what,
@@ -947,7 +1256,7 @@ export class OrgService {
           who: body.who,
           when: body.when,
           where: body.where,
-          status: body.status ?? 'Đang làm',
+          status: body.status ?? 'Cần làm',
           priority: body.priority ?? 'NORMAL',
           flow: body.flow ?? null,
           dueDate: body.dueDate?.trim() || body.when,
@@ -960,8 +1269,20 @@ export class OrgService {
           workPackageId: body.workPackageId ?? null,
           assignmentMode: body.assignmentMode ?? 'TASK_TO_EMPLOYEE',
           progress: body.progress ?? 0,
+          parentTaskId: body.parentTaskId ?? null,
+          recurrenceRule: body.recurrenceRule ?? null,
+          recurrenceEndDate: body.recurrenceEndDate ?? null,
+          ...(uniqueTagIds.length > 0
+            ? {
+                taskTags: {
+                  create: uniqueTagIds.map((tagId) => ({ tagId })),
+                },
+              }
+            : {}),
         },
+        include: TASK_ENRICH_INCLUDE,
       });
+      const task = serializeEnrichedTask(createdRow);
       if (matchedAssignee && matchedAssignee.id !== viewer.id) {
         await this.prisma.notification.create({
           data: {
@@ -1025,12 +1346,16 @@ export class OrgService {
     }
     const body = parsed.data;
     assertIsoDate(body.dueDate);
+    assertIsoDate(body.recurrenceEndDate);
     const existing = await this.client(viewer).task.findUnique({ where: { id } });
     if (!existing) {
       if (viewer.role === 'DIRECTOR') {
         throw error('NOT_FOUND', 'Task not found', HttpStatus.NOT_FOUND);
       }
       throw error('FORBIDDEN', 'Insufficient permission', HttpStatus.FORBIDDEN);
+    }
+    if (body.parentTaskId !== undefined) {
+      await this.assertValidParentTask(viewer, id, body.parentTaskId);
     }
 
     const nextDepartmentId = body.departmentId !== undefined ? body.departmentId : existing.departmentId;
@@ -1097,13 +1422,30 @@ export class OrgService {
           ...(body.workPackageId !== undefined ? { workPackageId: body.workPackageId } : {}),
           ...(body.assignmentMode !== undefined ? { assignmentMode: body.assignmentMode } : {}),
           ...(body.progress !== undefined ? { progress: body.progress } : {}),
+          ...(body.parentTaskId !== undefined ? { parentTaskId: body.parentTaskId } : {}),
+          ...(body.recurrenceRule !== undefined ? { recurrenceRule: body.recurrenceRule } : {}),
+          ...(body.recurrenceEndDate !== undefined ? { recurrenceEndDate: body.recurrenceEndDate } : {}),
           version: { increment: 1 },
         },
       });
       if (claimed.count === 0) {
         throw error('CONFLICT', 'Task was changed by another user', HttpStatus.CONFLICT);
       }
-      const task = await this.client(viewer).task.findUniqueOrThrow({ where: { id } });
+      if (body.tagIds !== undefined) {
+        const uniqueTagIds = Array.from(new Set(body.tagIds));
+        await this.client(viewer).taskTag.deleteMany({ where: { taskId: id } });
+        if (uniqueTagIds.length > 0) {
+          await this.client(viewer).taskTag.createMany({
+            data: uniqueTagIds.map((tagId) => ({ taskId: id, tagId })),
+            skipDuplicates: true,
+          });
+        }
+      }
+      const updatedRow = await this.client(viewer).task.findUniqueOrThrow({
+        where: { id },
+        include: TASK_ENRICH_INCLUDE,
+      });
+      const task = serializeEnrichedTask(updatedRow);
       await this.recordAudit({
         actorId: viewer.id,
         action: 'UPDATE',
@@ -1375,7 +1717,12 @@ export class OrgService {
     const lastMonth = new Date(now.getFullYear(), now.getMonth() - 1, 1);
     const lastMonthKey = `${lastMonth.getFullYear()}-${String(lastMonth.getMonth() + 1).padStart(2, '0')}`;
 
-    const byStatus: Record<string, number> = { 'Đang làm': 0, 'Chờ duyệt': 0, 'Hoàn thành': 0, 'Quá hạn': 0 };
+    const byStatus: Record<string, number> = {
+      'Cần làm': 0,
+      'Đang làm': 0,
+      'Chờ duyệt': 0,
+      'Hoàn thành': 0,
+    };
     const byPriority: Record<string, number> = { LOW: 0, NORMAL: 0, HIGH: 0, URGENT: 0 };
     const workload = new Map<string, { name: string; active: number; total: number }>();
     let completedThisMonth = 0;
@@ -1388,8 +1735,7 @@ export class OrgService {
       byStatus[task.status] = (byStatus[task.status] ?? 0) + 1;
       byPriority[task.priority] = (byPriority[task.priority] ?? 0) + 1;
 
-      const due = task.dueDate ? new Date(task.dueDate) : null;
-      if (due !== null && !Number.isNaN(due.getTime()) && due < today && task.status !== 'Hoàn thành') {
+      if (isTaskOverdue(task.dueDate, task.status)) {
         overdueCount += 1;
       }
 
