@@ -1,10 +1,18 @@
 import './layers.css';
 import './globals.css';
+import * as stylex from '@stylexjs/stylex';
 import type { Metadata } from 'next';
 import { headers } from 'next/headers';
 import { Be_Vietnam_Pro, IBM_Plex_Mono, IBM_Plex_Sans } from 'next/font/google';
 import { ToastRegion } from '../components/ToastHost';
 import { ThemeProvider } from '../lib/theme';
+
+const layoutStyles = stylex.create({
+  body: {
+    minHeight: '100dvh',
+    margin: 0,
+  },
+});
 
 const ibmPlexSans = IBM_Plex_Sans({
   subsets: ['latin', 'vietnamese'],
@@ -59,7 +67,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
         <meta name="text-scale" content="scale" />
         <script nonce={nonce} dangerouslySetInnerHTML={{ __html: THEME_SCRIPT }} />
       </head>
-      <body>
+      <body {...stylex.props(layoutStyles.body)}>
         <ThemeProvider>{children}</ThemeProvider>
         <ToastRegion position="bottom-right" />
       </body>

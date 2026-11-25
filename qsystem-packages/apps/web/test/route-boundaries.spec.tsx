@@ -42,8 +42,10 @@ describe('App Route Boundaries', () => {
     expect(screen.getByRole('alert')).toBeInTheDocument();
     expect(screen.getByRole('heading', { level: 1, name: 'Hệ thống đang khôi phục' })).toBeInTheDocument();
     expect(screen.getByText('ROOT-99')).toBeInTheDocument();
-    expect(container.innerHTML).toContain('#111317');
-    expect(container.innerHTML).toContain('#f6f8fb');
+    // React 19 hoists <style> elements rendered in <GlobalError> into document.head.
+    const renderedHtml = `${document.head.innerHTML}${container.innerHTML}`;
+    expect(renderedHtml).toContain('#111317');
+    expect(renderedHtml).toContain('#f6f8fb');
     expect(screen.getByRole('link', { name: 'Về trang đăng nhập' })).toHaveAttribute('href', '/login');
 
     await user.click(screen.getByRole('button', { name: 'Tải lại ứng dụng' }));

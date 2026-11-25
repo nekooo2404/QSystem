@@ -40,6 +40,7 @@ const nextConfig = {
 };
 
 export default stylexPlugin({
+  useCSSLayers: true,
   rsOptions: {
     aliases: { '@/*': ['./src/*'] },
     unstable_moduleResolution: { type: 'commonJS' },
