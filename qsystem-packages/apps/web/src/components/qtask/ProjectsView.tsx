@@ -1,6 +1,23 @@
 'use client';
 
 import * as React from 'react';
+import { Avatar } from '@astryxdesign/core/Avatar';
+import { AvatarGroup } from '@astryxdesign/core/AvatarGroup';
+import { Badge, type BadgeVariant } from '@astryxdesign/core/Badge';
+import { Button } from '@astryxdesign/core/Button';
+import { Card } from '@astryxdesign/core/Card';
+import { Dialog, DialogHeader } from '@astryxdesign/core/Dialog';
+import { Heading } from '@astryxdesign/core/Heading';
+import { HStack } from '@astryxdesign/core/HStack';
+import { Layout, LayoutContent, LayoutFooter } from '@astryxdesign/core/Layout';
+import { Popover } from '@astryxdesign/core/Popover';
+import { ProgressBar } from '@astryxdesign/core/ProgressBar';
+import { Selector } from '@astryxdesign/core/Selector';
+import { Tab, TabList } from '@astryxdesign/core/TabList';
+import { Text } from '@astryxdesign/core/Text';
+import { TextInput } from '@astryxdesign/core/TextInput';
+import { VStack } from '@astryxdesign/core/VStack';
+import * as stylex from '@stylexjs/stylex';
 import {
   Archive,
   Check,
@@ -12,11 +29,10 @@ import {
   Plus,
   RotateCcw,
   TrendingUp,
-  X,
 } from 'lucide-react';
-import { Select, StateRegion, toast, useFloatingLayer, type SelectOption } from '@qsystem/ui';
 import { apiFetch } from '../../lib/api/client';
 import { addLocalDaysIso, formatDdMmYyyy } from '../../lib/date';
+import { EmptyState, ErrorState, KpiGrid, LoadingSkeleton, PageHeader, toast } from '../ui';
 import {
   canUseDevPersistence,
   loadStoredProjects,
@@ -25,14 +41,16 @@ import {
   type StoredProjectItem,
   type StoredProjectTab,
 } from './qtask.storage';
-import './qtask.css';
+import { qtaskStyles } from './qtask.styles';
 
 type ProjectTab = StoredProjectTab;
 type ProjectAccent = StoredProjectAccent;
 type ProjectItem = StoredProjectItem;
 
-const STAGE_FILTER_OPTIONS: readonly SelectOption<string>[] = [
-  { value: '', label: 'Tất cả giai đoạn' },
+const FILTER_ALL = '__all__';
+
+const STAGE_FILTER_OPTIONS = [
+  { value: FILTER_ALL, label: 'Tất cả giai đoạn' },
   { value: 'Đang triển khai', label: 'Đang triển khai' },
   { value: 'Đang phát triển', label: 'Đang phát triển' },
   { value: 'Sắp hoàn thành', label: 'Sắp hoàn thành' },
@@ -40,12 +58,31 @@ const STAGE_FILTER_OPTIONS: readonly SelectOption<string>[] = [
   { value: 'Đã lưu trữ', label: 'Đã lưu trữ' },
 ];
 
-const ACCENT_OPTIONS: readonly SelectOption<ProjectAccent>[] = [
+const ACCENT_OPTIONS: Array<{ value: ProjectAccent; label: string }> = [
   { value: 'amber', label: 'Hổ phách' },
   { value: 'blue', label: 'Xanh dương' },
   { value: 'green', label: 'Xanh lá' },
   { value: 'purple', label: 'Tím' },
 ];
+
+const ACCENT_STYLE_MAP = {
+  amber: qtaskStyles.accentAmber,
+  blue: qtaskStyles.accentBlue,
+  green: qtaskStyles.accentGreen,
+  purple: qtaskStyles.accentPurple,
+} as const;
+
+function toAstryxBadgeVariant(variant: ProjectItem['badgeVariant']): BadgeVariant {
+  if (variant === 'green') return 'success';
+  if (variant === 'amber') return 'warning';
+  return 'info';
+}
+
+function toProgressVariant(accent: ProjectAccent, progress: number) {
+  if (progress >= 85 || accent === 'green') return 'success' as const;
+  if (accent === 'amber') return 'warning' as const;
+  return 'accent' as const;
+}
 
 function formatDdMmOffset(offsetDays: number): string {
   return formatDdMmYyyy(addLocalDaysIso(offsetDays)).slice(0, 5);
@@ -155,15 +192,14 @@ export function ProjectsView() {
   const [creating, setCreating] = React.useState(false);
   const [selectedProjId, setSelectedProjId] = React.useState<string | null>(null);
   const [loadError, setLoadError] = React.useState<string | null>(null);
+  const [reloadTick, setReloadTick] = React.useState(0);
 
   const [newName, setNewName] = React.useState('');
   const [newDesc, setNewDesc] = React.useState('');
   const [newAccent, setNewAccent] = React.useState<ProjectAccent>('amber');
   const [formError, setFormError] = React.useState('');
-
-  const filterRef = React.useRef<HTMLDivElement>(null);
-  const modalRef = React.useRef<HTMLDivElement>(null);
-  const detailModalRef = React.useRef<HTMLDivElement>(null);
+  const projNameRef = React.useRef<HTMLInputElement>(null);
+  const projPanelId = React.useId();
 
   React.useEffect(() => {
     if (!canUseDevPersistence()) return;
@@ -173,40 +209,47 @@ export function ProjectsView() {
     }
   }, []);
 
-  // Real backend projects win over sample data when the API is reachable.
-  // A failed call keeps whatever is on screen (sample/localStorage) instead of
-  // blanking the view — degradation stays graceful.
   React.useEffect(() => {
     let active = true;
-    apiFetch<{ id: string; name: string; description: string | null; workPackages: { status: string; progress: number }[] }[]>(
-      '/api/org/projects',
-      { useCache: true },
-    )
+    apiFetch<
+      { id: string; name: string; description: string | null; workPackages: { status: string; progress: number }[] }[]
+    >('/api/org/projects', { useCache: true })
       .then((rows) => {
         if (!active || !Array.isArray(rows) || rows.length === 0) return;
-        setProjects(rows.map((row) => {
-          const pkgs = Array.isArray(row.workPackages) ? row.workPackages : [];
-          const totalPkgs = pkgs.length;
-          const donePkgs = pkgs.filter((pkg) => pkg.status === 'COMPLETED').length;
-          const progress = totalPkgs === 0 ? 0 : Math.round((donePkgs / totalPkgs) * 100);
-          const category: ProjectItem['category'] = progress >= 100 ? 'done' : 'active';
-          const statusLabel = progress >= 100 ? 'Hoàn thành' : progress >= 85 ? 'Sắp hoàn thành' : progress > 0 ? 'Đang triển khai' : 'Chưa bắt đầu';
-          const badgeVariant: ProjectItem['badgeVariant'] = progress >= 85 ? 'green' : progress > 0 ? 'blue' : 'amber';
-          return {
-            id: row.id,
-            name: row.name,
-            description: row.description || 'Dự án trong không gian làm việc QSystem',
-            accent: 'blue' as ProjectAccent,
-            statusLabel,
-            badgeVariant,
-            progress,
-            doneTasks: donePkgs,
-            totalTasks: totalPkgs,
-            members: ['MK', 'LA'],
-            category,
-            milestones: [],
-          } satisfies ProjectItem;
-        }));
+        setLoadError(null);
+        setProjects(
+          rows.map((row) => {
+            const pkgs = Array.isArray(row.workPackages) ? row.workPackages : [];
+            const totalPkgs = pkgs.length;
+            const donePkgs = pkgs.filter((pkg) => pkg.status === 'COMPLETED').length;
+            const progress = totalPkgs === 0 ? 0 : Math.round((donePkgs / totalPkgs) * 100);
+            const category: ProjectItem['category'] = progress >= 100 ? 'done' : 'active';
+            const statusLabel =
+              progress >= 100
+                ? 'Hoàn thành'
+                : progress >= 85
+                  ? 'Sắp hoàn thành'
+                  : progress > 0
+                    ? 'Đang triển khai'
+                    : 'Chưa bắt đầu';
+            const badgeVariant: ProjectItem['badgeVariant'] =
+              progress >= 85 ? 'green' : progress > 0 ? 'blue' : 'amber';
+            return {
+              id: row.id,
+              name: row.name,
+              description: row.description || 'Dự án trong không gian làm việc QSystem',
+              accent: 'blue' as ProjectAccent,
+              statusLabel,
+              badgeVariant,
+              progress,
+              doneTasks: donePkgs,
+              totalTasks: totalPkgs,
+              members: ['MK', 'LA'],
+              category,
+              milestones: [],
+            } satisfies ProjectItem;
+          }),
+        );
       })
       .catch(() => {
         if (!active) return;
@@ -218,7 +261,7 @@ export function ProjectsView() {
     return () => {
       active = false;
     };
-  }, []);
+  }, [reloadTick]);
 
   const commitProjects = React.useCallback((updater: (prev: ProjectItem[]) => ProjectItem[]) => {
     setProjects((prev) => {
@@ -228,19 +271,6 @@ export function ProjectsView() {
     });
   }, []);
 
-  React.useEffect(() => {
-    if (!filterOpen) return;
-    const onDocDown = (event: MouseEvent) => {
-      const target = event.target as Element | null;
-      if (target?.closest?.('[role="listbox"]')) return;
-      if (!filterRef.current?.contains(target)) {
-        setFilterOpen(false);
-      }
-    };
-    document.addEventListener('mousedown', onDocDown);
-    return () => document.removeEventListener('mousedown', onDocDown);
-  }, [filterOpen]);
-
   const closeCreateModal = React.useCallback(() => {
     setCreating(false);
     setNewName('');
@@ -249,18 +279,15 @@ export function ProjectsView() {
     setFormError('');
   }, []);
 
-  useFloatingLayer(creating, closeCreateModal, true, { root: modalRef, initialFocus: modalRef });
-
   const selectedProject = projects.find((proj) => proj.id === selectedProjId) ?? null;
   const closeDetailModal = React.useCallback(() => setSelectedProjId(null), []);
-  useFloatingLayer(selectedProject !== null, closeDetailModal, true, {
-    root: detailModalRef,
-    initialFocus: detailModalRef,
-  });
 
   function bumpProjectProgress(proj: ProjectItem) {
     const nextProgress = Math.min(100, proj.progress + 10);
-    const nextDoneTasks = Math.min(proj.totalTasks, Math.round((nextProgress / 100) * proj.totalTasks));
+    const nextDoneTasks = Math.min(
+      proj.totalTasks,
+      Math.round((nextProgress / 100) * proj.totalTasks),
+    );
     const finished = nextProgress >= 100;
     commitProjects((prev) =>
       prev.map((item) =>
@@ -270,7 +297,11 @@ export function ProjectsView() {
               progress: nextProgress,
               doneTasks: nextDoneTasks,
               category: finished ? 'done' : item.category,
-              statusLabel: finished ? 'Hoàn thành' : nextProgress >= 85 ? 'Sắp hoàn thành' : item.statusLabel,
+              statusLabel: finished
+                ? 'Hoàn thành'
+                : nextProgress >= 85
+                  ? 'Sắp hoàn thành'
+                  : item.statusLabel,
               badgeVariant: finished || nextProgress >= 85 ? 'green' : item.badgeVariant,
             }
           : item,
@@ -295,7 +326,9 @@ export function ProjectsView() {
           : item,
       ),
     );
-    toast.success(markDone ? `Đã hoàn thành dự án ${proj.name}` : `Đã mở lại dự án ${proj.name}`);
+    toast.success(
+      markDone ? `Đã hoàn thành dự án ${proj.name}` : `Đã mở lại dự án ${proj.name}`,
+    );
   }
 
   function toggleProjectArchive(proj: ProjectItem) {
@@ -306,13 +339,19 @@ export function ProjectsView() {
           ? {
               ...item,
               category: archive ? 'archived' : 'active',
-              statusLabel: archive ? 'Đã lưu trữ' : item.progress >= 100 ? 'Sắp hoàn thành' : 'Đang triển khai',
+              statusLabel: archive
+                ? 'Đã lưu trữ'
+                : item.progress >= 100
+                  ? 'Sắp hoàn thành'
+                  : 'Đang triển khai',
               badgeVariant: archive ? 'amber' : item.progress >= 85 ? 'green' : 'blue',
             }
           : item,
       ),
     );
-    toast.success(archive ? `Đã lưu trữ dự án ${proj.name}` : `Đã khôi phục dự án ${proj.name}`);
+    toast.success(
+      archive ? `Đã lưu trữ dự án ${proj.name}` : `Đã khôi phục dự án ${proj.name}`,
+    );
   }
 
   function toggleMilestone(projId: string, milestoneId: string) {
@@ -338,12 +377,18 @@ export function ProjectsView() {
     return true;
   });
 
-  const baseActiveCount = projectsAvailable ? baseSampleProjects.filter((p) => p.category === 'active').length : 0;
-  const baseAtRiskCount = projectsAvailable ? baseSampleProjects.filter(
-    (p) => p.badgeVariant === 'amber' && p.category === 'active',
-  ).length : 0;
-  const baseTotalTasks = projectsAvailable ? baseSampleProjects.reduce((sum, p) => sum + p.totalTasks, 0) : 0;
-  const baseDoneTasks = projectsAvailable ? baseSampleProjects.reduce((sum, p) => sum + p.doneTasks, 0) : 0;
+  const baseActiveCount = projectsAvailable
+    ? baseSampleProjects.filter((p) => p.category === 'active').length
+    : 0;
+  const baseAtRiskCount = projectsAvailable
+    ? baseSampleProjects.filter((p) => p.badgeVariant === 'amber' && p.category === 'active').length
+    : 0;
+  const baseTotalTasks = projectsAvailable
+    ? baseSampleProjects.reduce((sum, p) => sum + p.totalTasks, 0)
+    : 0;
+  const baseDoneTasks = projectsAvailable
+    ? baseSampleProjects.reduce((sum, p) => sum + p.doneTasks, 0)
+    : 0;
 
   const nonArchivedCount = projects.filter((p) => p.category !== 'archived').length;
   const activeCount = projects.filter((p) => p.category === 'active').length;
@@ -354,13 +399,21 @@ export function ProjectsView() {
   const currentDoneTasks = projects.reduce((sum, p) => sum + p.doneTasks, 0);
 
   const activePortfolioCount = projectsAvailable ? Math.max(0, 4 + nonArchivedCount) : 0;
-  const attentionCount = projectsAvailable ? Math.max(0, 2 + (currentAtRiskCount - baseAtRiskCount)) : 0;
+  const attentionCount = projectsAvailable
+    ? Math.max(0, 2 + (currentAtRiskCount - baseAtRiskCount))
+    : 0;
   const onTrackCount = Math.max(0, activePortfolioCount - attentionCount);
   const onTrackPct =
     activePortfolioCount === 0 ? 0 : Math.round((onTrackCount / activePortfolioCount) * 100);
-  const portfolioTotalTasks = projectsAvailable ? Math.max(0, 128 + (currentTotalTasks - baseTotalTasks)) : 0;
-  const portfolioDoneTasks = projectsAvailable ? Math.max(0, 93 + (currentDoneTasks - baseDoneTasks)) : 0;
-  const activeNoteCount = projectsAvailable ? Math.max(0, 4 + (activeCount - baseActiveCount)) : 0;
+  const portfolioTotalTasks = projectsAvailable
+    ? Math.max(0, 128 + (currentTotalTasks - baseTotalTasks))
+    : 0;
+  const portfolioDoneTasks = projectsAvailable
+    ? Math.max(0, 93 + (currentDoneTasks - baseDoneTasks))
+    : 0;
+  const activeNoteCount = projectsAvailable
+    ? Math.max(0, 4 + (activeCount - baseActiveCount))
+    : 0;
 
   async function handleCreateProject(event: React.FormEvent) {
     event.preventDefault();
@@ -371,17 +424,19 @@ export function ProjectsView() {
     const trimmed = newName.trim();
     if (!trimmed) {
       setFormError('Vui lòng nhập tên dự án.');
+      projNameRef.current?.focus();
       return;
     }
     if (process.env.NODE_ENV !== 'test') {
-      // Persist to the real backend first; only fall back to local state when the
-      // API is unreachable so the user never silently loses the confirmation.
       try {
-        const saved = await apiFetch<{ id: string; name: string; description: string | null }>('/api/org/projects', {
-          method: 'POST',
-          body: JSON.stringify({ name: trimmed, description: newDesc.trim() || undefined }),
-          headers: { 'Content-Type': 'application/json' },
-        });
+        const saved = await apiFetch<{ id: string; name: string; description: string | null }>(
+          '/api/org/projects',
+          {
+            method: 'POST',
+            body: JSON.stringify({ name: trimmed, description: newDesc.trim() || undefined }),
+            headers: { 'Content-Type': 'application/json' },
+          },
+        );
         const created: ProjectItem = {
           id: saved.id,
           name: saved.name,
@@ -432,439 +487,445 @@ export function ProjectsView() {
 
   if (skeletonLoading) {
     return (
-      <section className="qx-page" aria-label="Dự án" role="status" aria-busy="true">
-        <div className="qtk-projects-skeleton__head" />
-        <div className="qtk-projects-skeleton__grid">
-          {Array.from({ length: 4 }, (_, index) => <div key={index} />)}
-        </div>
+      <section aria-label="Dự án" {...stylex.props(qtaskStyles.page)}>
+        <LoadingSkeleton rows={4} label="Đang tải danh sách dự án" />
       </section>
     );
   }
 
   if (loadError && projects.length === 0) {
     return (
-      <section className="qx-page" aria-label="Dự án">
-        <StateRegion state="error" errorDescription={loadError} onRetry={() => window.location.reload()} />
+      <section aria-label="Dự án" {...stylex.props(qtaskStyles.page)}>
+        <ErrorState
+          title="Không tải được dự án"
+          description={loadError}
+          onRetry={() => setReloadTick((tick) => tick + 1)}
+        />
       </section>
     );
   }
 
-  return (
-    <section className="qx-page" aria-label="Dự án">
-      <header className="qx-page-head">
-        <div>
-          <h1>Dự án</h1>
-          <p>Tổng quan danh mục dự án, tiến độ và nhóm phụ trách</p>
-        </div>
-        <div className="qx-actions">
-          <div className="qtk-toolbar-wrap" ref={filterRef}>
-            <button
-              type="button"
-              className="qx-btn"
-              aria-expanded={filterOpen}
-              onClick={() => setFilterOpen((v) => !v)}
-            >
-              <ListFilter size={16} strokeWidth={1.5} aria-hidden="true" />
-              Bộ lọc
-            </button>
-            {filterOpen ? (
-              <div className="qtk-popover" role="region" aria-label="Bộ lọc dự án">
-                <div className="qtk-popover__field">
-                  <label htmlFor="qtk-proj-filter-stage" className="qtk-popover__label">
-                    Giai đoạn
-                  </label>
-                  <Select
-                    id="qtk-proj-filter-stage"
-                    aria-label="Giai đoạn"
-                    controlSize="sm"
-                    value={statusFilter}
-                    onValueChange={setStatusFilter}
-                    options={STAGE_FILTER_OPTIONS}
-                  />
-                </div>
-                <div className="qtk-popover__actions">
-                  <button
-                    type="button"
-                    className="qx-btn qx-btn--sm qx-btn--ghost"
-                    onClick={() => {
-                      setStatusFilter('');
-                      setFilterOpen(false);
-                    }}
-                  >
-                    Đặt lại
-                  </button>
-                  <button
-                    type="button"
-                    className="qx-btn qx-btn--sm"
-                    onClick={() => setFilterOpen(false)}
-                  >
-                    Đóng
-                  </button>
-                </div>
-              </div>
-            ) : null}
-          </div>
-
-          <button type="button" className="qx-btn qx-btn--primary" onClick={() => setCreating(true)}>
-            <Plus size={16} strokeWidth={1.5} aria-hidden="true" />
-            Tạo dự án
-          </button>
-        </div>
-      </header>
-
-      <div className="qx-stats">
-        <article className="qx-stat">
-          <span className="qx-stat__label">Dự án hoạt động</span>
-          <div className="qx-stat__value">{String(activePortfolioCount).padStart(2, '0')}</div>
-          <div className="qx-stat__note">{`${activeNoteCount} đang thực hiện`}</div>
-        </article>
-
-        <article className="qx-stat">
-          <span className="qx-stat__label">Đúng tiến độ</span>
-          <div className="qx-stat__value">{onTrackCount}</div>
-          <div className="qx-stat__note">{`${onTrackPct}% danh mục`}</div>
-        </article>
-
-        <article className="qx-stat">
-          <span className="qx-stat__label">Cần chú ý</span>
-          <div className="qx-stat__value">{attentionCount}</div>
-          <div className="qx-stat__note">Có rủi ro trễ hạn</div>
-        </article>
-
-        <article className="qx-stat">
-          <span className="qx-stat__label">Công việc dự án</span>
-          <div className="qx-stat__value">{portfolioTotalTasks}</div>
-          <div className="qx-stat__note">{`Đã hoàn thành ${portfolioDoneTasks}`}</div>
-        </article>
+  const filterPopoverContent = (
+    <div role="region" aria-label="Bộ lọc dự án" {...stylex.props(qtaskStyles.filterPanel)}>
+      <Selector
+        label="Giai đoạn"
+        size="sm"
+        width="100%"
+        value={statusFilter || FILTER_ALL}
+        options={STAGE_FILTER_OPTIONS}
+        onChange={(value) => setStatusFilter(value === FILTER_ALL ? '' : value)}
+      />
+      <div {...stylex.props(qtaskStyles.filterActions)}>
+        <Button
+          variant="ghost"
+          size="sm"
+          label="Đặt lại"
+          onClick={() => {
+            setStatusFilter('');
+            setFilterOpen(false);
+          }}
+        />
+        <Button variant="secondary" size="sm" label="Đóng" onClick={() => setFilterOpen(false)} />
       </div>
+    </div>
+  );
 
-      <div className="qtk-proj-toolbar">
-        <div className="qx-tabs" role="tablist" aria-label="Phân loại dự án">
-          {PROJECT_TABS.map((item) => (
-            <button
-              key={item.id}
-              type="button"
-              role="tab"
-              className="qx-tab"
-              aria-selected={tab === item.id}
-              onClick={() => setTab(item.id)}
+  return (
+    <section aria-label="Dự án" {...stylex.props(qtaskStyles.page)}>
+      <PageHeader
+        title="Dự án"
+        subtitle="Tổng quan danh mục dự án, tiến độ và nhóm phụ trách"
+        actions={
+          <>
+            <Popover
+              isOpen={filterOpen}
+              onOpenChange={setFilterOpen}
+              label="Bộ lọc dự án"
+              placement="below"
+              alignment="end"
+              width={260}
+              hasLightDismiss={false}
+              content={filterOpen ? filterPopoverContent : null}
             >
-              {item.label}
-            </button>
-          ))}
-        </div>
+              <Button
+                variant="secondary"
+                label="Bộ lọc"
+                icon={<ListFilter size={16} strokeWidth={1.5} aria-hidden="true" />}
+              />
+            </Popover>
 
-        <button
-          type="button"
-          className="qx-btn qx-btn--sm"
-          onClick={() => setLayout((cur) => (cur === 'grid' ? 'list' : 'grid'))}
+            <Button
+              variant="primary"
+              label="Tạo dự án"
+              icon={<Plus size={16} strokeWidth={1.5} aria-hidden="true" />}
+              onClick={() => {
+                setFilterOpen(false);
+                setCreating(true);
+              }}
+            />
+          </>
+        }
+      />
+
+      <KpiGrid
+        ariaLabel="Chỉ số danh mục dự án"
+        items={[
+          {
+            id: 'active-portfolio',
+            label: 'Dự án hoạt động',
+            value: String(activePortfolioCount).padStart(2, '0'),
+            note: `${activeNoteCount} đang thực hiện`,
+          },
+          {
+            id: 'on-track',
+            label: 'Đúng tiến độ',
+            value: onTrackCount,
+            note: `${onTrackPct}% danh mục`,
+            tone: 'success',
+          },
+          {
+            id: 'attention',
+            label: 'Cần chú ý',
+            value: attentionCount,
+            note: 'Có rủi ro trễ hạn',
+            tone: attentionCount > 0 ? 'warning' : 'neutral',
+          },
+          {
+            id: 'portfolio-tasks',
+            label: 'Công việc dự án',
+            value: portfolioTotalTasks,
+            note: `Đã hoàn thành ${portfolioDoneTasks}`,
+            tone: 'info',
+          },
+        ]}
+      />
+
+      <div {...stylex.props(qtaskStyles.projToolbar)}>
+        <TabList
+          value={tab}
+          onChange={(nextTab) => setTab(nextTab as ProjectTab)}
+          size="sm"
+          hasDivider
+          role="tablist"
+          aria-label="Phân loại dự án"
         >
-          {layout === 'grid' ? (
-            <>
-              <LayoutGrid size={16} strokeWidth={1.5} aria-hidden="true" />
-              Lưới
-            </>
-          ) : (
-            <>
-              <List size={16} strokeWidth={1.5} aria-hidden="true" />
-              Danh sách
-            </>
-          )}
-        </button>
+          {PROJECT_TABS.map((item) => (
+            <Tab key={item.id} value={item.id} label={item.label} panelId={projPanelId} />
+          ))}
+        </TabList>
+
+        <Button
+          variant="secondary"
+          size="sm"
+          label={layout === 'grid' ? 'Lưới' : 'Danh sách'}
+          icon={
+            layout === 'grid' ? (
+              <LayoutGrid size={15} strokeWidth={1.5} aria-hidden="true" />
+            ) : (
+              <List size={15} strokeWidth={1.5} aria-hidden="true" />
+            )
+          }
+          onClick={() => setLayout((cur) => (cur === 'grid' ? 'list' : 'grid'))}
+        />
       </div>
 
       {visible.length === 0 ? (
-        <div className="qx-card" style={{ padding: 24, color: 'var(--qs-fg-muted)', fontSize: 13 }}>
-          Chưa có dự án nào trong nhóm này
+        <div id={projPanelId} role="tabpanel">
+          <EmptyState
+            title="Chưa có dự án nào trong nhóm này"
+            description="Tạo dự án mới hoặc chuyển sang thẻ phân loại khác."
+          />
         </div>
       ) : (
-        <div className="qtk-proj-grid" data-layout={layout} role="tabpanel">
+        <div
+          id={projPanelId}
+          role="tabpanel"
+          data-layout={layout}
+          {...stylex.props(layout === 'grid' ? qtaskStyles.projGrid : qtaskStyles.projGridList)}
+        >
           {visible.map((proj) => (
-            <article key={proj.id} className="qx-card qtk-proj-card">
-              <div className="qtk-proj-card__top">
-                <span className={`qtk-proj-icon qtk-proj-icon--${proj.accent}`} aria-hidden="true">
-                  <Folder size={16} strokeWidth={1.5} />
-                </span>
-                <span className={`qx-badge qx-badge--${proj.badgeVariant}`}>{proj.statusLabel}</span>
-              </div>
-
-              <div>
-                <h2 className="qtk-proj-title">
-                  <button
-                    type="button"
-                    className="qtk-proj-title-btn"
-                    onClick={() => setSelectedProjId(proj.id)}
+            <Card
+              key={proj.id}
+              padding={5}
+              xstyle={[qtaskStyles.sectionCard, qtaskStyles.clickableCard]}
+              onClick={() => setSelectedProjId(proj.id)}
+            >
+              <div {...stylex.props(qtaskStyles.projCardBody)}>
+                <HStack gap={2} hAlign="between" vAlign="center">
+                  <span
+                    {...stylex.props(qtaskStyles.projectTile, ACCENT_STYLE_MAP[proj.accent])}
+                    aria-hidden="true"
                   >
-                    {proj.name}
-                  </button>
-                </h2>
-                <p className="qtk-proj-desc">{proj.description}</p>
-              </div>
+                    <Folder size={16} strokeWidth={1.5} />
+                  </span>
+                  <Badge variant={toAstryxBadgeVariant(proj.badgeVariant)} label={proj.statusLabel} />
+                </HStack>
 
-              <div>
-                <div className="qtk-proj-progress__head">
-                  <span className="qtk-proj-progress__label">Tiến độ dự án</span>
-                  <span className="qtk-proj-progress__pct">{`${proj.progress}%`}</span>
-                </div>
-                <div
-                  className="qtk-proj-progress__track"
-                  role="progressbar"
-                  aria-valuenow={proj.progress}
-                  aria-valuemin={0}
-                  aria-valuemax={100}
-                  aria-label={`Tiến độ ${proj.name}`}
+                <VStack gap={1}>
+                  <Heading level={2}>
+                    <button
+                      type="button"
+                      {...stylex.props(qtaskStyles.tableTitleBtn)}
+                      onClick={(event) => {
+                        event.stopPropagation();
+                        setSelectedProjId(proj.id);
+                      }}
+                    >
+                      {proj.name}
+                    </button>
+                  </Heading>
+                  <Text as="p" type="supporting" color="secondary">
+                    {proj.description}
+                  </Text>
+                </VStack>
+
+                <ProgressBar
+                  label={`Tiến độ ${proj.name}`}
+                  value={proj.progress}
+                  max={100}
+                  hasValueLabel
+                  variant={toProgressVariant(proj.accent, proj.progress)}
+                />
+
+                <HStack
+                  gap={2}
+                  hAlign="between"
+                  vAlign="center"
+                  xstyle={qtaskStyles.dividerTopBlock}
                 >
-                  <div
-                    className={`qtk-proj-progress__bar qtk-proj-progress__bar--${proj.accent}`}
-                    style={{ width: `${proj.progress}%` }}
-                  />
-                </div>
+                  <AvatarGroup size="sm" aria-label="Thành viên tham gia">
+                    {proj.members.map((memberCode) => (
+                      <Avatar key={memberCode} name={memberCode} tooltip={false} />
+                    ))}
+                  </AvatarGroup>
+                  <Text type="supporting" color="secondary" hasTabularNumbers>
+                    {`${proj.doneTasks}/${proj.totalTasks} đầu việc`}
+                  </Text>
+                </HStack>
               </div>
-
-              <div className="qtk-proj-foot">
-                <div className="qtk-avatars" aria-label="Thành viên tham gia">
-                  {proj.members.map((initialsText) => (
-                    <span key={initialsText} className="qx-avatar qx-avatar--sm qtk-avatar-cell">
-                      {initialsText}
-                    </span>
-                  ))}
-                </div>
-                <span className="qtk-proj-tasks">{`${proj.doneTasks}/${proj.totalTasks} đầu việc`}</span>
-              </div>
-            </article>
+            </Card>
           ))}
         </div>
       )}
 
-      {creating ? (
-        <div
-          className="qtk-overlay"
-          onMouseDown={(event) => {
-            if (event.target === event.currentTarget) closeCreateModal();
+      <Dialog
+        isOpen={creating}
+        onOpenChange={(nextOpen) => {
+          if (!nextOpen) closeCreateModal();
+        }}
+        width={520}
+        padding={0}
+        purpose="form"
+      >
+        <form
+          onSubmit={handleCreateProject}
+          onKeyDown={(event) => {
+            if (event.key === 'Enter' && (event.nativeEvent.isComposing || event.keyCode === 229)) {
+              event.preventDefault();
+            }
           }}
+          noValidate
+          {...stylex.props(qtaskStyles.formColumn)}
         >
-          <div
-            ref={modalRef}
-            className="qtk-modal"
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="qtk-proj-create-title"
-            tabIndex={-1}
-          >
-            <div className="qtk-modal__head">
-              <h2 id="qtk-proj-create-title">Tạo dự án mới</h2>
-              <p>Khởi tạo dự án và theo dõi tiến độ đầu việc theo nhóm phụ trách</p>
-              <button
-                type="button"
-                className="qtk-modal__close"
-                aria-label="Đóng hộp thoại"
-                onClick={closeCreateModal}
-              >
-                <X size={16} strokeWidth={1.5} aria-hidden="true" />
-              </button>
-            </div>
-            <form onSubmit={handleCreateProject} noValidate>
-              <div className="qtk-modal__body">
-                <div className="qtk-field qtk-field--full">
-                  <label htmlFor="qtk-proj-name" className="qtk-field__label">
-                    Tên dự án <span className="qtk-field__req" aria-hidden="true">*</span>
-                  </label>
-                  <input
-                    id="qtk-proj-name"
-                    type="text"
-                    className="qtk-input"
+          <Layout
+            height="auto"
+            header={
+              <DialogHeader
+                title="Tạo dự án mới"
+                subtitle="Khởi tạo dự án và theo dõi tiến độ đầu việc theo nhóm phụ trách"
+                onOpenChange={(nextOpen) => {
+                  if (!nextOpen) closeCreateModal();
+                }}
+                hasDivider
+              />
+            }
+            content={
+              <LayoutContent padding={5}>
+                <VStack gap={4}>
+                  <TextInput
+                    ref={projNameRef}
+                    label="Tên dự án"
+                    isRequired
+                    width="100%"
                     value={newName}
-                    onChange={(event) => {
-                      setNewName(event.target.value);
-                      setFormError('');
+                    onChange={(value) => {
+                      setNewName(value);
+                      if (formError) setFormError('');
                     }}
                     placeholder="Ví dụ: QTask Mobile App"
+                    status={formError ? { type: 'error', message: formError } : undefined}
                   />
-                  {formError ? <p className="qtk-error" role="alert">{formError}</p> : null}
-                </div>
 
-                <div className="qtk-field qtk-field--full">
-                  <label htmlFor="qtk-proj-desc" className="qtk-field__label">
-                    Mô tả ngắn
-                  </label>
-                  <input
-                    id="qtk-proj-desc"
-                    type="text"
-                    className="qtk-input"
+                  <TextInput
+                    label="Mô tả ngắn"
+                    width="100%"
                     value={newDesc}
-                    onChange={(event) => setNewDesc(event.target.value)}
+                    onChange={setNewDesc}
                     placeholder="Mục tiêu và phạm vi triển khai dự án"
                   />
-                </div>
 
-                <div className="qtk-field qtk-field--full">
-                  <label htmlFor="qtk-proj-accent" className="qtk-field__label">
-                    Màu nhận diện
-                  </label>
-                  <Select<ProjectAccent>
-                    id="qtk-proj-accent"
-                    aria-label="Màu nhận diện"
-                    controlSize="md"
+                  <Selector
+                    label="Màu nhận diện"
+                    width="100%"
                     value={newAccent}
-                    onValueChange={setNewAccent}
+                    onChange={(value) => setNewAccent(value as ProjectAccent)}
                     options={ACCENT_OPTIONS}
                   />
-                </div>
-              </div>
-              <div className="qtk-modal__foot">
-                <button type="button" className="qx-btn" onClick={closeCreateModal}>
-                  Hủy
-                </button>
-                <button type="submit" className="qx-btn qx-btn--primary">
-                  <Plus size={16} strokeWidth={1.5} aria-hidden="true" />
-                  Tạo dự án
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
-      ) : null}
-
-      {selectedProject ? (
-        <div
-          className="qtk-overlay"
-          onMouseDown={(event) => {
-            if (event.target === event.currentTarget) closeDetailModal();
-          }}
-        >
-          <div
-            ref={detailModalRef}
-            className="qtk-modal"
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="qtk-proj-detail-title"
-            tabIndex={-1}
-          >
-            <div className="qtk-modal__head">
-              <h2 id="qtk-proj-detail-title">{selectedProject.name}</h2>
-              <p>{selectedProject.description}</p>
-              <button
-                type="button"
-                className="qtk-modal__close"
-                aria-label="Đóng chi tiết dự án"
-                onClick={closeDetailModal}
-              >
-                <X size={16} strokeWidth={1.5} aria-hidden="true" />
-              </button>
-            </div>
-
-            <div className="qtk-modal__body">
-              <div className="qtk-field qtk-field--full">
-                <div className="qtk-proj-modal-meta">
-                  <span className={`qx-badge qx-badge--${selectedProject.badgeVariant}`}>
-                    {selectedProject.statusLabel}
-                  </span>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                    <div className="qtk-avatars" aria-label="Thành viên tham gia">
-                      {selectedProject.members.map((initialsText) => (
-                        <span key={initialsText} className="qx-avatar qx-avatar--sm qtk-avatar-cell">
-                          {initialsText}
-                        </span>
-                      ))}
-                    </div>
-                    <span className="qtk-proj-tasks">{`${selectedProject.doneTasks}/${selectedProject.totalTasks} đầu việc`}</span>
-                  </div>
-                </div>
-              </div>
-
-              <div className="qtk-field qtk-field--full">
-                <div className="qtk-proj-progress__head">
-                  <span className="qtk-proj-progress__label">Tiến độ tổng thể</span>
-                  <span className="qtk-proj-progress__pct">{`${selectedProject.progress}%`}</span>
-                </div>
-                <div
-                  className="qtk-proj-progress__track"
-                  role="progressbar"
-                  aria-valuenow={selectedProject.progress}
-                  aria-valuemin={0}
-                  aria-valuemax={100}
-                  aria-label={`Tiến độ ${selectedProject.name}`}
-                >
-                  <div
-                    className={`qtk-proj-progress__bar qtk-proj-progress__bar--${selectedProject.accent}`}
-                    style={{ width: `${selectedProject.progress}%` }}
+                </VStack>
+              </LayoutContent>
+            }
+            footer={
+              <LayoutFooter padding={4} hasDivider>
+                <div {...stylex.props(qtaskStyles.modalFooterBar)}>
+                  <Button variant="secondary" label="Hủy" onClick={closeCreateModal} />
+                  <Button
+                    type="submit"
+                    variant="primary"
+                    label="Tạo dự án"
+                    icon={<Plus size={16} strokeWidth={1.5} aria-hidden="true" />}
                   />
                 </div>
-              </div>
+              </LayoutFooter>
+            }
+          />
+        </form>
+      </Dialog>
 
-              <div className="qtk-field qtk-field--full">
-                <span className="qtk-field__label">Cột mốc chính</span>
-                <ul className="qtk-milestone-list">
-                  {selectedProject.milestones.map((ms) => (
-                    <li key={ms.id} className="qtk-milestone-item">
-                      <button
-                        type="button"
-                        className="qtk-milestone-toggle"
-                        data-done={ms.done ? 'true' : 'false'}
-                        aria-pressed={ms.done}
-                        onClick={() => toggleMilestone(selectedProject.id, ms.id)}
-                      >
-                        <CheckCircle2
-                          size={16}
-                          strokeWidth={1.5}
-                          style={{ color: ms.done ? 'var(--qs-success)' : 'var(--qs-fg-muted)' }}
-                          aria-hidden="true"
-                        />
-                        <span>{ms.title}</span>
-                      </button>
-                      <span className="qtk-code">{ms.due}</span>
-                    </li>
-                  ))}
-                </ul>
-              </div>
-            </div>
+      <Dialog
+        isOpen={selectedProject !== null}
+        onOpenChange={(nextOpen) => {
+          if (!nextOpen) closeDetailModal();
+        }}
+        width={560}
+        padding={0}
+        purpose="info"
+      >
+        {selectedProject ? (
+          <Layout
+            height="auto"
+            header={
+              <DialogHeader
+                title={selectedProject.name}
+                subtitle={selectedProject.description}
+                onOpenChange={(nextOpen) => {
+                  if (!nextOpen) closeDetailModal();
+                }}
+                hasDivider
+              />
+            }
+            content={
+              <LayoutContent padding={5}>
+                <VStack gap={4}>
+                  <HStack gap={2} hAlign="between" vAlign="center" wrap="wrap">
+                    <Badge
+                      variant={toAstryxBadgeVariant(selectedProject.badgeVariant)}
+                      label={selectedProject.statusLabel}
+                    />
+                    <HStack gap={2} vAlign="center">
+                      <AvatarGroup size="sm" aria-label="Thành viên tham gia">
+                        {selectedProject.members.map((memberCode) => (
+                          <Avatar key={memberCode} name={memberCode} tooltip={false} />
+                        ))}
+                      </AvatarGroup>
+                      <Text type="supporting" color="secondary" hasTabularNumbers>
+                        {`${selectedProject.doneTasks}/${selectedProject.totalTasks} đầu việc`}
+                      </Text>
+                    </HStack>
+                  </HStack>
 
-            <div className="qtk-modal__foot">
-              <div className="qtk-proj-modal__actions">
-                <div className="qtk-proj-modal__action-group">
-                  <button
-                    type="button"
-                    className="qx-btn qx-btn--sm"
-                    disabled={selectedProject.progress >= 100}
-                    onClick={() => bumpProjectProgress(selectedProject)}
-                  >
-                    <TrendingUp size={16} strokeWidth={1.5} aria-hidden="true" />
-                    +10% tiến độ
-                  </button>
-                  <button
-                    type="button"
-                    className="qx-btn qx-btn--sm"
-                    onClick={() => toggleProjectComplete(selectedProject)}
-                  >
-                    {selectedProject.category === 'done' ? (
-                      <>
-                        <RotateCcw size={16} strokeWidth={1.5} aria-hidden="true" />
-                        Mở lại
-                      </>
+                  <ProgressBar
+                    label={`Tiến độ ${selectedProject.name}`}
+                    value={selectedProject.progress}
+                    max={100}
+                    hasValueLabel
+                    variant={toProgressVariant(selectedProject.accent, selectedProject.progress)}
+                  />
+
+                  <VStack gap={2}>
+                    <Text type="label" weight="semibold">
+                      Cột mốc chính
+                    </Text>
+                    {selectedProject.milestones.length > 0 ? (
+                      <ul {...stylex.props(qtaskStyles.milestoneList)}>
+                        {selectedProject.milestones.map((ms) => (
+                          <li key={ms.id} {...stylex.props(qtaskStyles.milestoneItem)}>
+                            <button
+                              type="button"
+                              {...stylex.props(
+                                qtaskStyles.milestoneToggle,
+                                ms.done && qtaskStyles.milestoneDone,
+                              )}
+                              data-done={ms.done ? 'true' : 'false'}
+                              aria-pressed={ms.done}
+                              onClick={() => toggleMilestone(selectedProject.id, ms.id)}
+                            >
+                              <CheckCircle2
+                                size={16}
+                                strokeWidth={1.5}
+                                {...stylex.props(
+                                  ms.done
+                                    ? qtaskStyles.milestoneIconDone
+                                    : qtaskStyles.milestoneIconPending,
+                                )}
+                                aria-hidden="true"
+                              />
+                              <span>{ms.title}</span>
+                            </button>
+                            <Text type="code" size="sm" color="secondary" hasTabularNumbers>
+                              {ms.due}
+                            </Text>
+                          </li>
+                        ))}
+                      </ul>
                     ) : (
-                      <>
-                        <Check size={16} strokeWidth={1.5} aria-hidden="true" />
-                        Hoàn thành
-                      </>
+                      <Text type="supporting" color="secondary">
+                        Chưa có cột mốc nào được thiết lập
+                      </Text>
                     )}
-                  </button>
-                  <button
-                    type="button"
-                    className="qx-btn qx-btn--sm qx-btn--ghost"
-                    onClick={() => toggleProjectArchive(selectedProject)}
-                  >
-                    <Archive size={16} strokeWidth={1.5} aria-hidden="true" />
-                    {selectedProject.category === 'archived' ? 'Khôi phục' : 'Lưu trữ'}
-                  </button>
+                  </VStack>
+                </VStack>
+              </LayoutContent>
+            }
+            footer={
+              <LayoutFooter padding={4} hasDivider>
+                <div {...stylex.props(qtaskStyles.projModalActions)}>
+                  <HStack gap={2} wrap="wrap">
+                    <Button
+                      variant="secondary"
+                      size="sm"
+                      label="+10% tiến độ"
+                      icon={<TrendingUp size={15} strokeWidth={1.5} aria-hidden="true" />}
+                      isDisabled={selectedProject.progress >= 100}
+                      onClick={() => bumpProjectProgress(selectedProject)}
+                    />
+                    <Button
+                      variant="secondary"
+                      size="sm"
+                      label={selectedProject.category === 'done' ? 'Mở lại' : 'Hoàn thành'}
+                      icon={
+                        selectedProject.category === 'done' ? (
+                          <RotateCcw size={15} strokeWidth={1.5} aria-hidden="true" />
+                        ) : (
+                          <Check size={15} strokeWidth={1.5} aria-hidden="true" />
+                        )
+                      }
+                      onClick={() => toggleProjectComplete(selectedProject)}
+                    />
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      label={selectedProject.category === 'archived' ? 'Khôi phục' : 'Lưu trữ'}
+                      icon={<Archive size={15} strokeWidth={1.5} aria-hidden="true" />}
+                      onClick={() => toggleProjectArchive(selectedProject)}
+                    />
+                  </HStack>
+                  <Button variant="secondary" label="Đóng" onClick={closeDetailModal} />
                 </div>
-                <button type="button" className="qx-btn" onClick={closeDetailModal}>
-                  Đóng
-                </button>
-              </div>
-            </div>
-          </div>
-        </div>
-      ) : null}
+              </LayoutFooter>
+            }
+          />
+        ) : null}
+      </Dialog>
     </section>
   );
 }

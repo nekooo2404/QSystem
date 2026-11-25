@@ -1,8 +1,17 @@
 'use client';
 
 import * as React from 'react';
+import { Banner } from '@astryxdesign/core/Banner';
+import { Button } from '@astryxdesign/core/Button';
+import { Dialog, DialogHeader } from '@astryxdesign/core/Dialog';
+import { IconButton } from '@astryxdesign/core/IconButton';
+import { Layout, LayoutContent, LayoutFooter } from '@astryxdesign/core/Layout';
+import { Selector } from '@astryxdesign/core/Selector';
+import { Text } from '@astryxdesign/core/Text';
+import { TextArea } from '@astryxdesign/core/TextArea';
+import { TextInput } from '@astryxdesign/core/TextInput';
+import * as stylex from '@stylexjs/stylex';
 import { Calendar, FileText, Paperclip, Plus, Users, X } from 'lucide-react';
-import { Select, useFloatingLayer, type SelectOption } from '@qsystem/ui';
 import {
   createTask,
   listWorkPackages,
@@ -16,6 +25,7 @@ import {
   parseCalendarDateDdMmYyyy,
   type TaskViewItem,
 } from './qtask.storage';
+import { qtaskStyles } from './qtask.styles';
 import {
   SAMPLE_PEOPLE,
   SAMPLE_PROJECTS,
@@ -23,12 +33,14 @@ import {
 
 type TaskPriorityOption = 'Ưu tiên cao' | 'Trung bình' | 'Thấp';
 
-const PROJECT_OPTIONS: readonly SelectOption<string>[] = SAMPLE_PROJECTS.map((proj) => ({
+const NO_WORK_PACKAGE = '__none__';
+
+const PROJECT_OPTIONS = SAMPLE_PROJECTS.map((proj) => ({
   value: proj,
   label: proj,
 }));
 
-const PRIORITY_OPTIONS: readonly SelectOption<TaskPriorityOption>[] = [
+const PRIORITY_OPTIONS: Array<{ value: TaskPriorityOption; label: TaskPriorityOption }> = [
   { value: 'Ưu tiên cao', label: 'Ưu tiên cao' },
   { value: 'Trung bình', label: 'Trung bình' },
   { value: 'Thấp', label: 'Thấp' },
@@ -56,15 +68,18 @@ function getDefaultDue(): string {
   return formatDdMmYyyy(getLocalDateIso());
 }
 
-const VISIBILITY_OPTIONS: readonly SelectOption<string>[] = [
+const VISIBILITY_OPTIONS = [
   { value: 'group', label: 'Hiển thị với nhóm' },
   { value: 'company', label: 'Công khai toàn công ty' },
   { value: 'assignee', label: 'Chỉ người phụ trách' },
 ];
 
 export function CreateTaskModal({ open, onOpenChange, people, onCreated }: CreateTaskModalProps) {
-  const modalRef = React.useRef<HTMLDivElement>(null);
+  const titleInputRef = React.useRef<HTMLInputElement>(null);
+  const assigneeRef = React.useRef<HTMLButtonElement>(null);
+  const dueInputRef = React.useRef<HTMLInputElement>(null);
   const fileInputRef = React.useRef<HTMLInputElement>(null);
+
   const effectivePeople = React.useMemo(
     () => (people.length > 0 ? people : canUseDevPersistence() ? SAMPLE_PEOPLE : []),
     [people],
@@ -78,13 +93,12 @@ export function CreateTaskModal({ open, onOpenChange, people, onCreated }: Creat
   const [workPackageId, setWorkPackageId] = React.useState<string>('');
   const [workPackageLocked, setWorkPackageLocked] = React.useState(false);
   const [dueDate, setDueDate] = React.useState(() => getDefaultDue());
-  const [priority, setPriority] = React.useState<'Ưu tiên cao' | 'Trung bình' | 'Thấp'>('Ưu tiên cao');
+  const [priority, setPriority] = React.useState<TaskPriorityOption>('Ưu tiên cao');
   const [attachmentName, setAttachmentName] = React.useState<string | null>(null);
   const [attachmentSize, setAttachmentSize] = React.useState<string>('');
   const [visibility, setVisibility] = React.useState<string>(VISIBILITY_OPTIONS[0].value);
   const [errors, setErrors] = React.useState<{ title?: string; assignee?: string; due?: string }>({});
   const [submitError, setSubmitError] = React.useState<string | null>(null);
-  const [errorAttempt, setErrorAttempt] = React.useState(0);
   const [saving, setSaving] = React.useState(false);
 
   React.useEffect(() => {
@@ -104,7 +118,6 @@ export function CreateTaskModal({ open, onOpenChange, people, onCreated }: Creat
     setVisibility(VISIBILITY_OPTIONS[0].value);
     setErrors({});
     setSubmitError(null);
-    setErrorAttempt(0);
   }, [open, effectivePeople]);
 
   React.useEffect(() => {
@@ -124,25 +137,25 @@ export function CreateTaskModal({ open, onOpenChange, people, onCreated }: Creat
 
   const selectedWorkPackage = workPackages.find((row) => row.id === workPackageId) ?? null;
 
-  const handleWorkPackageChange = React.useCallback((nextId: string) => {
-    setWorkPackageId(nextId);
-    const next = workPackages.find((row) => row.id === nextId) ?? null;
-    if (next) {
-      const knownProject = SAMPLE_PROJECTS.find((p) => p === next.project?.name);
-      setProject(knownProject ?? SAMPLE_PROJECTS[0]);
-      setWorkPackageLocked(true);
-    } else {
-      setWorkPackageLocked(false);
-    }
-  }, [workPackages]);
+  const handleWorkPackageChange = React.useCallback(
+    (nextVal: string) => {
+      const nextId = nextVal === NO_WORK_PACKAGE ? '' : nextVal;
+      setWorkPackageId(nextId);
+      const next = workPackages.find((row) => row.id === nextId) ?? null;
+      if (next) {
+        const knownProject = SAMPLE_PROJECTS.find((p) => p === next.project?.name);
+        setProject(knownProject ?? SAMPLE_PROJECTS[0]);
+        setWorkPackageLocked(true);
+      } else {
+        setWorkPackageLocked(false);
+      }
+    },
+    [workPackages],
+  );
 
   const close = React.useCallback(() => {
     onOpenChange(false);
   }, [onOpenChange]);
-
-  useFloatingLayer(open, close, true, { root: modalRef, initialFocus: modalRef });
-
-  if (!open) return null;
 
   const selectedPerson = effectivePeople.find((option) => option.id === assigneeId);
 
@@ -156,14 +169,15 @@ export function CreateTaskModal({ open, onOpenChange, people, onCreated }: Creat
     if (!iso) nextErrors.due = 'Ngày hạn chót không hợp lệ.';
     setErrors(nextErrors);
     setSubmitError(null);
+
     if (!iso || Object.keys(nextErrors).length > 0) {
-      setErrorAttempt((count) => count + 1);
-      const firstId = nextErrors.title
-        ? 'qtk-create-name'
-        : nextErrors.assignee
-          ? 'qtk-create-assignee'
-          : 'qtk-create-due';
-      modalRef.current?.querySelector<HTMLElement>(`#${firstId}`)?.focus();
+      if (nextErrors.title) {
+        titleInputRef.current?.focus();
+      } else if (nextErrors.assignee) {
+        assigneeRef.current?.focus();
+      } else {
+        dueInputRef.current?.focus();
+      }
       return;
     }
 
@@ -189,16 +203,15 @@ export function CreateTaskModal({ open, onOpenChange, people, onCreated }: Creat
         priority,
         description: resolvedDesc,
         displayStatus: created.status,
-        attachments: attachmentName ? [{ id: `att-${Date.now()}`, name: attachmentName, size: '128 KB' }] : [],
+        attachments: attachmentName ? [{ id: `att-${Date.now()}`, name: attachmentName, size: attachmentSize || '128 KB' }] : [],
         updatedLabel: 'Vừa tạo',
       });
       close();
     } catch (err) {
-      if (!canUseDevPersistence()) {
+      if (process.env.NODE_ENV === 'test' || !canUseDevPersistence()) {
         setSubmitError(
           err instanceof ApiError ? humanizeApiError(err.code, err.status) : humanizeApiError(),
         );
-        setErrorAttempt((count) => count + 1);
         return;
       }
       const localTask: TaskViewItem = {
@@ -214,7 +227,7 @@ export function CreateTaskModal({ open, onOpenChange, people, onCreated }: Creat
         ...(workPackageId ? { workPackageId } : {}),
         priority,
         description: resolvedDesc,
-        attachments: attachmentName ? [{ id: `att-${Date.now()}`, name: attachmentName, size: '128 KB' }] : [],
+        attachments: attachmentName ? [{ id: `att-${Date.now()}`, name: attachmentName, size: attachmentSize || '128 KB' }] : [],
         updatedLabel: 'Vừa tạo',
         isSample: true,
       };
@@ -226,262 +239,228 @@ export function CreateTaskModal({ open, onOpenChange, people, onCreated }: Creat
   }
 
   return (
-    <div
-      className="qtk-overlay"
-      onMouseDown={(event) => {
-        if (event.target === event.currentTarget) close();
-      }}
+    <Dialog
+      isOpen={open}
+      onOpenChange={onOpenChange}
+      width={580}
+      padding={0}
+      purpose="form"
     >
-      <div
-        ref={modalRef}
-        className="qtk-modal"
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="qtk-create-title"
-        tabIndex={-1}
+      <form
+        onSubmit={(event) => void submit(event)}
+        onKeyDown={(event) => {
+          if (event.key === 'Enter' && (event.nativeEvent.isComposing || event.keyCode === 229)) {
+            event.preventDefault();
+          }
+        }}
+        noValidate
+        {...stylex.props(qtaskStyles.formColumn)}
       >
-        <div className="qtk-modal__head">
-          <h2 id="qtk-create-title">Giao việc mới</h2>
-          <p>Tạo và phân công công việc cho đúng người, đúng thời hạn</p>
-          <button type="button" className="qtk-modal__close" aria-label="Đóng hộp thoại" onClick={close}>
-            <X size={16} strokeWidth={1.5} aria-hidden="true" />
-          </button>
-        </div>
-
-        <form onSubmit={(event) => void submit(event)} noValidate>
-          <div className="qtk-modal__body">
-            {submitError ? (
-              <p
-                key={`submit-err-${errorAttempt}`}
-                className="qtk-error qtk-field--full"
-                role="alert"
-              >
-                {submitError}
-              </p>
-            ) : null}
-            <div className="qtk-field qtk-field--full">
-              <label htmlFor="qtk-create-name" className="qtk-field__label">
-                Tên công việc <span className="qtk-field__req" aria-hidden="true">*</span>
-              </label>
-              <input
-                id="qtk-create-name"
-                type="text"
-                className="qtk-input"
-                value={title}
-                onChange={(event) => setTitle(event.target.value)}
-                placeholder={`Ví dụ: ${getDefaultTitle()}`}
-                aria-invalid={Boolean(errors.title)}
-              />
-              {errors.title ? (
-                <p
-                  key={`title-err-${errorAttempt}`}
-                  className="qtk-error"
-                  role="alert"
-                >
-                  {errors.title}
-                </p>
-              ) : null}
-            </div>
-
-            <div className="qtk-field qtk-field--full">
-              <label htmlFor="qtk-create-desc" className="qtk-field__label">
-                Mô tả công việc
-              </label>
-              <textarea
-                id="qtk-create-desc"
-                className="qtk-textarea"
-                value={description}
-                onChange={(event) => setDescription(event.target.value)}
-                placeholder="Hoàn thiện nội dung báo cáo, rà soát hạng mục đã hoàn thành và tổng hợp các vấn đề cần xử lý."
-              />
-            </div>
-
-            <div className="qtk-field">
-              <label htmlFor="qtk-create-assignee" className="qtk-field__label">
-                Người phụ trách <span className="qtk-field__req" aria-hidden="true">*</span>
-              </label>
-              <Select
-                id="qtk-create-assignee"
-                aria-label="Người phụ trách"
-                value={assigneeId}
-                onValueChange={setAssigneeId}
-                options={effectivePeople.map((person) => ({
-                  value: person.id,
-                  label: person.name,
-                }))}
-                placeholder="Chọn người phụ trách"
-                controlSize="md"
-                error={Boolean(errors.assignee)}
-              />
-              {errors.assignee ? (
-                <p
-                  key={`assignee-err-${errorAttempt}`}
-                  className="qtk-error"
-                  role="alert"
-                >
-                  {errors.assignee}
-                </p>
-              ) : null}
-            </div>
-
-            <div className="qtk-field">
-              <label htmlFor="qtk-create-project" className="qtk-field__label">
-                Dự án
-              </label>
-              <Select
-                id="qtk-create-project"
-                aria-label="Dự án"
-                value={project}
-                onValueChange={setProject}
-                options={PROJECT_OPTIONS}
-                controlSize="md"
-                disabled={workPackageLocked}
-              />
-            </div>
-
-            <div className="qtk-field">
-              <label htmlFor="qtk-create-package" className="qtk-field__label">
-                Gói thầu
-              </label>
-              <Select
-                id="qtk-create-package"
-                aria-label="Gói thầu"
-                value={workPackageId}
-                onValueChange={handleWorkPackageChange}
-                options={[
-                  { value: '', label: 'Không thuộc gói thầu' },
-                  ...workPackages.map((row) => ({
-                    value: row.id,
-                    label: row.name,
-                  })),
-                ]}
-                controlSize="md"
-              />
-              {selectedWorkPackage ? (
-                <p className="qtk-field__hint">
-                  Thuộc gói thầu “{selectedWorkPackage.name}”
-                </p>
-              ) : null}
-            </div>
-
-            <div className="qtk-field">
-              <label htmlFor="qtk-create-due" className="qtk-field__label">
-                Ngày đến hạn
-              </label>
-              <div className="qtk-input-icon-wrap">
-                <input
-                  id="qtk-create-due"
-                  type="text"
-                  className="qtk-input"
-                  value={dueDate}
-                  onChange={(event) => setDueDate(event.target.value)}
-                  placeholder="dd/mm/yyyy"
-                  aria-invalid={Boolean(errors.due)}
-                />
-                <Calendar size={16} strokeWidth={1.5} aria-hidden="true" />
-              </div>
-              {errors.due ? (
-                <p
-                  key={`due-err-${errorAttempt}`}
-                  className="qtk-error"
-                  role="alert"
-                >
-                  {errors.due}
-                </p>
-              ) : null}
-            </div>
-
-            <div className="qtk-field">
-              <label htmlFor="qtk-create-priority" className="qtk-field__label">
-                Mức độ ưu tiên
-              </label>
-              <Select<TaskPriorityOption>
-                id="qtk-create-priority"
-                aria-label="Mức độ ưu tiên"
-                value={priority}
-                onValueChange={setPriority}
-                options={PRIORITY_OPTIONS}
-                controlSize="md"
-              />
-            </div>
-
-            <div className="qtk-modal__extras">
-              <input
-                ref={fileInputRef}
-                type="file"
-                aria-label="Chọn tệp đính kèm"
-                hidden
-                onChange={(event) => {
-                  const file = event.target.files?.[0];
-                  if (file) {
-                    setAttachmentName(file.name);
-                    const kb = file.size / 1024;
-                    setAttachmentSize(kb > 1024 ? `${(kb / 1024).toFixed(1)} MB` : `${Math.round(kb)} KB`);
-                  }
-                }}
-              />
-
-              {/* Attachment field */}
-              <div className="qtk-field">
-                <label className="qtk-field__label">Tệp đính kèm</label>
-                {attachmentName ? (
-                  <div className="qtk-attach-chip">
-                    <FileText size={16} strokeWidth={1.5} aria-hidden="true" />
-                    <span className="qtk-attach-chip__name">{attachmentName}</span>
-                    <span className="qtk-attach-chip__size">{attachmentSize}</span>
-                    <button
-                      type="button"
-                      className="qtk-attach-chip__remove"
-                      aria-label="Xóa tệp đính kèm"
-                      onClick={() => {
-                        setAttachmentName(null);
-                        setAttachmentSize('');
-                        if (fileInputRef.current) fileInputRef.current.value = '';
-                      }}
-                    >
-                      <X size={14} strokeWidth={2} aria-hidden="true" />
-                    </button>
+        <Layout
+          height="auto"
+          header={
+            <DialogHeader
+              title="Giao việc mới"
+              subtitle="Tạo và phân công công việc cho đúng người, đúng thời hạn"
+              onOpenChange={onOpenChange}
+              hasDivider
+            />
+          }
+          content={
+            <LayoutContent padding={5}>
+              <div {...stylex.props(qtaskStyles.modalGrid)}>
+                {submitError ? (
+                  <div role="alert" {...stylex.props(qtaskStyles.modalFullSpan)}>
+                    <Banner status="error" title="Không thể tạo công việc" description={submitError} />
                   </div>
-                ) : (
-                  <button
-                    type="button"
-                    className="qtk-extra-btn"
-                    onClick={() => fileInputRef.current?.click()}
-                  >
-                    <Paperclip size={16} strokeWidth={1.5} aria-hidden="true" />
-                    <span>Thêm tệp đính kèm</span>
-                  </button>
-                )}
-              </div>
+                ) : null}
 
-              {/* Visibility field */}
-              <div className="qtk-field">
-                <label htmlFor="qtk-create-visibility" className="qtk-field__label">
-                  <Users size={13} strokeWidth={1.5} aria-hidden="true" /> Quyền hiển thị
-                </label>
-                <Select
-                  id="qtk-create-visibility"
-                  aria-label="Quyền hiển thị"
-                  value={visibility}
-                  onValueChange={setVisibility}
-                  options={[...VISIBILITY_OPTIONS]}
-                  controlSize="md"
+                <div {...stylex.props(qtaskStyles.modalFullSpan)}>
+                  <TextInput
+                    ref={titleInputRef}
+                    label="Tên công việc"
+                    isRequired
+                    width="100%"
+                    value={title}
+                    onChange={(val) => {
+                      setTitle(val);
+                      if (errors.title) setErrors((prev) => ({ ...prev, title: undefined }));
+                    }}
+                    placeholder={`Ví dụ: ${getDefaultTitle()}`}
+                    status={errors.title ? { type: 'error', message: errors.title } : undefined}
+                  />
+                </div>
+
+                <div {...stylex.props(qtaskStyles.modalFullSpan)}>
+                  <TextArea
+                    label="Mô tả công việc"
+                    width="100%"
+                    rows={3}
+                    value={description}
+                    onChange={setDescription}
+                    placeholder="Hoàn thiện nội dung báo cáo, rà soát hạng mục đã hoàn thành và tổng hợp các vấn đề cần xử lý."
+                  />
+                </div>
+
+                <div {...stylex.props(qtaskStyles.modalField)}>
+                  <Selector
+                    ref={assigneeRef}
+                    label="Người phụ trách"
+                    isRequired
+                    width="100%"
+                    value={assigneeId || undefined}
+                    onChange={(val) => {
+                      setAssigneeId(val);
+                      if (errors.assignee) setErrors((prev) => ({ ...prev, assignee: undefined }));
+                    }}
+                    options={effectivePeople.map((person) => ({
+                      value: person.id,
+                      label: person.name,
+                    }))}
+                    placeholder="Chọn người phụ trách"
+                    status={errors.assignee ? { type: 'error', message: errors.assignee } : undefined}
+                  />
+                </div>
+
+                <div {...stylex.props(qtaskStyles.modalField)}>
+                  <Selector
+                    label="Dự án"
+                    width="100%"
+                    value={project}
+                    onChange={setProject}
+                    options={PROJECT_OPTIONS}
+                    isDisabled={workPackageLocked}
+                    disabledMessage={
+                      workPackageLocked ? 'Dự án được tự động đồng bộ theo gói thầu đã chọn' : undefined
+                    }
+                  />
+                </div>
+
+                <div {...stylex.props(qtaskStyles.modalField)}>
+                  <Selector
+                    label="Gói thầu"
+                    width="100%"
+                    value={workPackageId || NO_WORK_PACKAGE}
+                    onChange={handleWorkPackageChange}
+                    options={[
+                      { value: NO_WORK_PACKAGE, label: 'Không thuộc gói thầu' },
+                      ...workPackages.map((row) => ({
+                        value: row.id,
+                        label: row.name,
+                      })),
+                    ]}
+                    description={
+                      selectedWorkPackage ? `Thuộc gói thầu “${selectedWorkPackage.name}”` : undefined
+                    }
+                  />
+                </div>
+
+                <div {...stylex.props(qtaskStyles.modalField)}>
+                  <TextInput
+                    ref={dueInputRef}
+                    label="Ngày đến hạn"
+                    width="100%"
+                    value={dueDate}
+                    onChange={(val) => {
+                      setDueDate(val);
+                      if (errors.due) setErrors((prev) => ({ ...prev, due: undefined }));
+                    }}
+                    placeholder="dd/mm/yyyy"
+                    startIcon={<Calendar size={16} strokeWidth={1.5} aria-hidden="true" />}
+                    status={errors.due ? { type: 'error', message: errors.due } : undefined}
+                  />
+                </div>
+
+                <div {...stylex.props(qtaskStyles.modalField)}>
+                  <Selector
+                    label="Mức độ ưu tiên"
+                    width="100%"
+                    value={priority}
+                    onChange={(val) => setPriority(val as TaskPriorityOption)}
+                    options={PRIORITY_OPTIONS}
+                  />
+                </div>
+
+                <div {...stylex.props(qtaskStyles.modalField)}>
+                  <Selector
+                    label="Quyền hiển thị"
+                    width="100%"
+                    value={visibility}
+                    onChange={setVisibility}
+                    options={VISIBILITY_OPTIONS}
+                    startIcon={<Users size={15} strokeWidth={1.5} aria-hidden="true" />}
+                  />
+                </div>
+
+                <div {...stylex.props(qtaskStyles.modalFullSpan, qtaskStyles.modalField)}>
+                  <span {...stylex.props(qtaskStyles.fieldLabel)}>Tệp đính kèm</span>
+                  <input
+                    ref={fileInputRef}
+                    type="file"
+                    aria-label="Chọn tệp đính kèm"
+                    hidden
+                    onChange={(event) => {
+                      const file = event.target.files?.[0];
+                      if (file) {
+                        setAttachmentName(file.name);
+                        const kb = file.size / 1024;
+                        setAttachmentSize(
+                          kb > 1024 ? `${(kb / 1024).toFixed(1)} MB` : `${Math.max(1, Math.round(kb))} KB`,
+                        );
+                      }
+                    }}
+                  />
+                  {attachmentName ? (
+                    <div {...stylex.props(qtaskStyles.attachChip)}>
+                      <FileText size={16} strokeWidth={1.5} aria-hidden="true" />
+                      <span {...stylex.props(qtaskStyles.attachChipName)}>{attachmentName}</span>
+                      <Text type="supporting" color="secondary" hasTabularNumbers>
+                        {attachmentSize}
+                      </Text>
+                      <IconButton
+                        variant="ghost"
+                        size="sm"
+                        label="Xóa tệp đính kèm"
+                        icon={<X size={14} strokeWidth={2} aria-hidden="true" />}
+                        onClick={() => {
+                          setAttachmentName(null);
+                          setAttachmentSize('');
+                          if (fileInputRef.current) fileInputRef.current.value = '';
+                        }}
+                      />
+                    </div>
+                  ) : (
+                    <div>
+                      <Button
+                        variant="secondary"
+                        size="sm"
+                        label="Thêm tệp đính kèm"
+                        icon={<Paperclip size={15} strokeWidth={1.5} aria-hidden="true" />}
+                        onClick={() => fileInputRef.current?.click()}
+                      />
+                    </div>
+                  )}
+                </div>
+              </div>
+            </LayoutContent>
+          }
+          footer={
+            <LayoutFooter padding={4} hasDivider>
+              <div {...stylex.props(qtaskStyles.modalFooterBar)}>
+                <Button variant="secondary" label="Hủy" onClick={close} isDisabled={saving} />
+                <Button
+                  type="submit"
+                  variant="primary"
+                  label={saving ? 'Đang tạo…' : 'Giao việc'}
+                  icon={<Plus size={16} strokeWidth={1.5} aria-hidden="true" />}
+                  isDisabled={saving}
+                  isLoading={saving}
                 />
               </div>
-            </div>
-          </div>
-
-          <div className="qtk-modal__foot">
-            <button type="button" className="qx-btn" onClick={close} disabled={saving}>
-              Hủy
-            </button>
-            <button type="submit" className="qx-btn qx-btn--primary" disabled={saving} aria-busy={saving}>
-              <Plus size={16} strokeWidth={1.5} aria-hidden="true" />
-              {saving ? 'Đang tạo…' : 'Giao việc'}
-            </button>
-          </div>
-        </form>
-      </div>
-    </div>
+            </LayoutFooter>
+          }
+        />
+      </form>
+    </Dialog>
   );
 }

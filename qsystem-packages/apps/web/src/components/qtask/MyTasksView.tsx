@@ -2,6 +2,18 @@
 
 import * as React from 'react';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
+import { Badge } from '@astryxdesign/core/Badge';
+import { Button } from '@astryxdesign/core/Button';
+import { Card } from '@astryxdesign/core/Card';
+import { Heading } from '@astryxdesign/core/Heading';
+import { HStack } from '@astryxdesign/core/HStack';
+import { Popover } from '@astryxdesign/core/Popover';
+import { ProgressBar } from '@astryxdesign/core/ProgressBar';
+import { Selector } from '@astryxdesign/core/Selector';
+import { Tab, TabList } from '@astryxdesign/core/TabList';
+import { Text } from '@astryxdesign/core/Text';
+import { VStack } from '@astryxdesign/core/VStack';
+import * as stylex from '@stylexjs/stylex';
 import {
   ArrowRight,
   Calendar,
@@ -10,7 +22,6 @@ import {
   ListFilter,
   Plus,
 } from 'lucide-react';
-import { Select, toast, type SelectOption } from '@qsystem/ui';
 import { listTasks, updateTaskStatus, type Task, type TaskStatus } from '../../lib/adapters/tasks.adapter';
 import { apiFetch, ApiError } from '../../lib/api/client';
 import { useSession } from '../../lib/auth/session-context';
@@ -22,6 +33,7 @@ import {
   getLocalIsoWeekday,
 } from '../../lib/date';
 import { humanizeApiError } from '../../lib/errors/humanize';
+import { EmptyState, ErrorState, KpiGrid, PageHeader, toast } from '../ui';
 import { CreateTaskModal, type AssigneeOption } from './CreateTaskModal';
 import {
   applyStatusPatch,
@@ -31,15 +43,17 @@ import {
   saveStoredTasks,
   type StoredTasksState,
 } from './qtask.storage';
+import { qtaskStyles } from './qtask.styles';
 import {
-  getStatusBadgeClass,
+  getStatusBadgeVariant,
   TaskDetailDrawer,
   type TaskViewItem,
 } from './TaskDetailContent';
-import './qtask.css';
 
-const MY_STATUS_FILTER_OPTIONS: readonly SelectOption<string>[] = [
-  { value: '', label: 'Tất cả trạng thái' },
+const FILTER_ALL = '__all__';
+
+const MY_STATUS_FILTER_OPTIONS = [
+  { value: FILTER_ALL, label: 'Tất cả trạng thái' },
   { value: 'Ưu tiên cao', label: 'Ưu tiên cao' },
   { value: 'Đang làm', label: 'Đang làm' },
   { value: 'Cần xử lý', label: 'Cần xử lý' },
@@ -387,8 +401,8 @@ export function MyTasksView() {
   );
   const [pendingIds, setPendingIds] = React.useState(new Set<string>());
   const calendarRef = React.useRef<HTMLDivElement>(null);
-  const filterRef = React.useRef<HTMLDivElement>(null);
   const highlightTimerRef = React.useRef<number | null>(null);
+  const minePanelId = React.useId();
 
   React.useEffect(() => {
     return () => {
@@ -456,7 +470,7 @@ export function MyTasksView() {
       })
       .catch((err: unknown) => {
         if (!active) return;
-        if (!canUseDevPersistence()) {
+        if (process.env.NODE_ENV === 'test' || !canUseDevPersistence()) {
           setLoadError(
             err instanceof ApiError ? humanizeApiError(err.code, err.status) : humanizeApiError(),
           );
@@ -467,11 +481,13 @@ export function MyTasksView() {
     return () => {
       active = false;
     };
-  }, [reloadTick]);
+  }, [reloadTick, sessionMe]);
 
   React.useEffect(() => {
     const refreshIfVisible = () => {
-      if (document.visibilityState === 'visible') setReloadTick((tick) => tick + 1);
+      if (document.visibilityState === 'visible' && !creating && selectedId === null) {
+        setReloadTick((tick) => tick + 1);
+      }
     };
     const interval = window.setInterval(refreshIfVisible, 30_000);
     window.addEventListener('focus', refreshIfVisible);
@@ -481,20 +497,7 @@ export function MyTasksView() {
       window.removeEventListener('focus', refreshIfVisible);
       document.removeEventListener('visibilitychange', refreshIfVisible);
     };
-  }, []);
-
-  React.useEffect(() => {
-    if (!filterOpen) return;
-    const onDocDown = (event: MouseEvent) => {
-      const target = event.target as Element | null;
-      if (target?.closest?.('[role="listbox"]')) return;
-      if (!filterRef.current?.contains(target)) {
-        setFilterOpen(false);
-      }
-    };
-    document.addEventListener('mousedown', onDocDown);
-    return () => document.removeEventListener('mousedown', onDocDown);
-  }, [filterOpen]);
+  }, [creating, selectedId]);
 
   const myTasks = React.useMemo(() => {
     if (usingSample || !me.id) return tasks;
@@ -516,7 +519,11 @@ export function MyTasksView() {
       } else if (tab === 'done') {
         if (task.status !== 'Hoàn thành') return false;
       }
-      if (statusFilter && (task.displayStatus ?? task.status) !== statusFilter && task.status !== statusFilter) {
+      if (
+        statusFilter &&
+        (task.displayStatus ?? task.status) !== statusFilter &&
+        task.status !== statusFilter
+      ) {
         return false;
       }
       return true;
@@ -564,9 +571,10 @@ export function MyTasksView() {
 
     setPendingIds((prev) => new Set(prev).add(task.id));
     try {
-      const updated = task.version === undefined
-        ? await updateTaskStatus(task.id, nextStatus)
-        : await updateTaskStatus(task.id, nextStatus, task.version);
+      const updated =
+        task.version === undefined
+          ? await updateTaskStatus(task.id, nextStatus)
+          : await updateTaskStatus(task.id, nextStatus, task.version);
       setTasks((prev) =>
         prev.map((item) =>
           item.id === task.id ? { ...item, ...updated, displayStatus: updated.status } : item,
@@ -578,7 +586,7 @@ export function MyTasksView() {
           : `Đã chuyển việc ${task.code} sang ${nextStatus}`,
       );
     } catch {
-      if (!canUseDevPersistence()) {
+      if (process.env.NODE_ENV === 'test' || !canUseDevPersistence()) {
         toast.error(`Chưa cập nhật được công việc ${task.code}. Vui lòng thử lại.`);
         return;
       }
@@ -653,307 +661,355 @@ export function MyTasksView() {
       ? 0
       : Math.round((doneCount / weeklyTarget) * 100);
 
-  return (
-    <section className="qx-page" aria-label="Công việc của tôi">
-      <header className="qx-page-head">
-        <div>
-          <h1>Công việc của tôi</h1>
-          <p>Theo dõi các việc cần ưu tiên và tiến độ của bạn trong tuần này</p>
-        </div>
-        <div className="qx-actions">
-          <button
-            type="button"
-            className="qx-btn"
-            onClick={() => {
-              calendarRef.current?.scrollIntoView?.({ behavior: 'smooth', block: 'nearest' });
-              setSelectedDayIso(getLocalDateIso());
-              setCalHighlight(true);
-              if (highlightTimerRef.current !== null) window.clearTimeout(highlightTimerRef.current);
-              highlightTimerRef.current = window.setTimeout(() => setCalHighlight(false), 1800);
-            }}
-          >
-            <Calendar size={16} strokeWidth={1.5} aria-hidden="true" />
-            Xem lịch
-          </button>
-          <button type="button" className="qx-btn qx-btn--primary" onClick={() => setCreating(true)}>
-            <Plus size={16} strokeWidth={1.5} aria-hidden="true" />
-            Tạo công việc
-          </button>
-        </div>
-      </header>
-
-      <div className="qx-stats">
-        <article className="qx-stat">
-          <span className="qx-stat__label">Được giao</span>
-          <div className="qx-stat__value">{totalCount}</div>
-          <div className="qx-stat__note">Tổng số công việc</div>
-        </article>
-
-        <article className="qx-stat">
-          <span className="qx-stat__label">Cần làm hôm nay</span>
-          <div className="qx-stat__value">{todayCount}</div>
-          <div className="qx-stat__note">2 việc cần ưu tiên</div>
-        </article>
-
-        <article className="qx-stat">
-          <span className="qx-stat__label">Quá hạn</span>
-          <div className="qx-stat__value">{overdueCount}</div>
-          <div className="qx-stat__note">Cần xử lý ngay</div>
-        </article>
-
-        <article className="qx-stat">
-          <span className="qx-stat__label">Hoàn thành tuần này</span>
-          <div className="qx-stat__value">{doneCount}</div>
-          <div className="qx-stat__note">Tăng 18% so với tuần trước</div>
-        </article>
+  const filterPopoverContent = (
+    <div role="region" aria-label="Bộ lọc công việc" {...stylex.props(qtaskStyles.filterPanel)}>
+      <Selector
+        label="Trạng thái"
+        size="sm"
+        width="100%"
+        value={statusFilter || FILTER_ALL}
+        options={MY_STATUS_FILTER_OPTIONS}
+        onChange={(value) => setStatusFilter(value === FILTER_ALL ? '' : value)}
+      />
+      <div {...stylex.props(qtaskStyles.filterActions)}>
+        <Button
+          variant="ghost"
+          size="sm"
+          label="Đặt lại"
+          onClick={() => {
+            setStatusFilter('');
+            setFilterOpen(false);
+          }}
+        />
+        <Button variant="secondary" size="sm" label="Đóng" onClick={() => setFilterOpen(false)} />
       </div>
+    </div>
+  );
+
+  return (
+    <section aria-label="Công việc của tôi" {...stylex.props(qtaskStyles.page)}>
+      <PageHeader
+        title="Công việc của tôi"
+        subtitle="Theo dõi các việc cần ưu tiên và tiến độ của bạn trong tuần này"
+        actions={
+          <>
+            <Button
+              variant="secondary"
+              label="Xem lịch"
+              icon={<Calendar size={16} strokeWidth={1.5} aria-hidden="true" />}
+              onClick={() => {
+                calendarRef.current?.scrollIntoView?.({ behavior: 'smooth', block: 'nearest' });
+                setSelectedDayIso(getLocalDateIso());
+                setCalHighlight(true);
+                if (highlightTimerRef.current !== null) window.clearTimeout(highlightTimerRef.current);
+                highlightTimerRef.current = window.setTimeout(() => setCalHighlight(false), 1800);
+              }}
+            />
+            <Button
+              variant="primary"
+              label="Tạo công việc"
+              icon={<Plus size={16} strokeWidth={1.5} aria-hidden="true" />}
+              onClick={() => {
+                setFilterOpen(false);
+                setCreating(true);
+              }}
+            />
+          </>
+        }
+      />
+
+      <KpiGrid
+        ariaLabel="Thống kê công việc của tôi"
+        items={[
+          {
+            id: 'assigned',
+            label: 'Được giao',
+            value: totalCount,
+            note: 'Tổng số công việc',
+          },
+          {
+            id: 'today',
+            label: 'Cần làm hôm nay',
+            value: todayCount,
+            note: '2 việc cần ưu tiên',
+            tone: 'info',
+          },
+          {
+            id: 'overdue',
+            label: 'Quá hạn',
+            value: overdueCount,
+            note: 'Cần xử lý ngay',
+            tone: overdueCount > 0 ? 'error' : 'neutral',
+          },
+          {
+            id: 'done-week',
+            label: 'Hoàn thành tuần này',
+            value: doneCount,
+            note: 'Tăng 18% so với tuần trước',
+            tone: 'success',
+          },
+        ]}
+      />
 
       {loadError ? (
-        <div className="qx-alert-banner" role="alert">
-          <span>{loadError}</span>
-          <button type="button" className="qx-btn qx-btn--sm" onClick={() => setReloadTick((n) => n + 1)}>
-            Thử lại
-          </button>
-        </div>
+        <ErrorState
+          title="Không tải được công việc của tôi"
+          description={loadError}
+          onRetry={() => setReloadTick((n) => n + 1)}
+        />
       ) : null}
 
-      <div className="qtk-mine-grid">
-        <div className="qx-card qtk-mine-card">
-          <div className="qx-card__head">
-            <h2 className="qx-card__title">Danh sách công việc</h2>
-            <div className="qtk-toolbar-wrap" ref={filterRef}>
-              <button
-                type="button"
-                className="qx-btn qx-btn--sm"
-                aria-expanded={filterOpen}
-                onClick={() => setFilterOpen((open) => !open)}
-              >
-                <ListFilter size={16} strokeWidth={1.5} aria-hidden="true" />
-                Bộ lọc
-              </button>
-              {filterOpen ? (
-                <div className="qtk-popover" role="region" aria-label="Bộ lọc công việc">
-                  <div className="qtk-popover__field">
-                    <label htmlFor="qtk-mine-status-filter" className="qtk-popover__label">
-                      Trạng thái
-                    </label>
-                    <Select
-                      id="qtk-mine-status-filter"
-                      aria-label="Trạng thái"
-                      controlSize="sm"
-                      value={statusFilter}
-                      onValueChange={setStatusFilter}
-                      options={MY_STATUS_FILTER_OPTIONS}
-                    />
-                  </div>
-                  <div className="qtk-popover__actions">
-                    <button
-                      type="button"
-                      className="qx-btn qx-btn--sm qx-btn--ghost"
-                      onClick={() => {
-                        setStatusFilter('');
-                        setFilterOpen(false);
-                      }}
-                    >
-                      Đặt lại
-                    </button>
-                    <button
-                      type="button"
-                      className="qx-btn qx-btn--sm"
-                      onClick={() => setFilterOpen(false)}
-                    >
-                      Đóng
-                    </button>
-                  </div>
+      <div {...stylex.props(qtaskStyles.splitBody)}>
+        <div {...stylex.props(qtaskStyles.splitMain)}>
+          <div {...stylex.props(qtaskStyles.mineGrid)}>
+            <Card padding={0} xstyle={qtaskStyles.sectionCard}>
+              <div {...stylex.props(qtaskStyles.cardHeadBar)}>
+                <Heading level={2}>Danh sách công việc</Heading>
+                <Popover
+                  isOpen={filterOpen}
+                  onOpenChange={setFilterOpen}
+                  label="Bộ lọc công việc"
+                  placement="below"
+                  alignment="end"
+                  width={260}
+                  hasLightDismiss={false}
+                  content={filterOpen ? filterPopoverContent : null}
+                >
+                  <Button
+                    variant="secondary"
+                    size="sm"
+                    label="Bộ lọc"
+                    icon={<ListFilter size={15} strokeWidth={1.5} aria-hidden="true" />}
+                  />
+                </Popover>
+              </div>
+
+              <div {...stylex.props(qtaskStyles.mineTabsWrap)}>
+                <TabList
+                  value={tab}
+                  onChange={(nextTab) => setTab(nextTab as MineTabId)}
+                  size="sm"
+                  role="tablist"
+                  aria-label="Phạm vi công việc của tôi"
+                >
+                  <Tab value="all" label={`Tất cả (${totalCount})`} panelId={minePanelId} />
+                  <Tab value="today" label={`Hôm nay (${todayCount})`} panelId={minePanelId} />
+                  <Tab value="upcoming" label={`Sắp tới (${upcomingCount})`} panelId={minePanelId} />
+                  <Tab value="done" label={`Đã xong (${doneCount})`} panelId={minePanelId} />
+                </TabList>
+              </div>
+
+              {filteredTasks.length === 0 ? (
+                <div id={minePanelId} role="tabpanel" {...stylex.props(qtaskStyles.emptyPad)}>
+                  <EmptyState
+                    title="Không có công việc nào khớp bộ lọc hiện tại"
+                    description="Chuyển sang thẻ khác hoặc đặt lại bộ lọc trạng thái."
+                  />
                 </div>
-              ) : null}
-            </div>
-          </div>
-
-          <div className="qtk-mine-tabs">
-            <div className="qx-tabs" role="tablist" aria-label="Phạm vi công việc của tôi">
-              <button
-                type="button"
-                role="tab"
-                className="qx-tab"
-                aria-selected={tab === 'all'}
-                onClick={() => setTab('all')}
-              >
-                {`Tất cả (${totalCount})`}
-              </button>
-              <button
-                type="button"
-                role="tab"
-                className="qx-tab"
-                aria-selected={tab === 'today'}
-                onClick={() => setTab('today')}
-              >
-                {`Hôm nay (${todayCount})`}
-              </button>
-              <button
-                type="button"
-                role="tab"
-                className="qx-tab"
-                aria-selected={tab === 'upcoming'}
-                onClick={() => setTab('upcoming')}
-              >
-                {`Sắp tới (${upcomingCount})`}
-              </button>
-              <button
-                type="button"
-                role="tab"
-                className="qx-tab"
-                aria-selected={tab === 'done'}
-                onClick={() => setTab('done')}
-              >
-                {`Đã xong (${doneCount})`}
-              </button>
-            </div>
-          </div>
-
-          <ul className="qtk-mine-list" role="tabpanel">
-            {filteredTasks.length === 0 ? (
-              <li className="qtk-mine-row" style={{ cursor: 'default' }}>
-                <p className="qtk-mine-meta">Không có công việc nào khớp bộ lọc hiện tại</p>
-              </li>
-            ) : (
-              filteredTasks.map((task) => {
-                const badgeText = task.displayStatus ?? task.status;
-                const isDone = task.status === 'Hoàn thành';
-                const isHigh = badgeText === 'Ưu tiên cao';
-                return (
-                  <li key={task.id} className="qtk-mine-row">
-                    <button
-                      type="button"
-                      className="qtk-mine-check"
-                      aria-label={isDone ? `Đã hoàn thành ${task.title}` : `Đánh dấu hoàn thành ${task.title}`}
-                      data-done={isDone ? 'true' : 'false'}
-                      data-priority={!isDone && isHigh ? 'high' : 'normal'}
-                      onClick={(event) => {
-                        event.stopPropagation();
-                        void handleStatusChange(task, isDone ? 'Đang làm' : 'Hoàn thành');
-                      }}
-                    >
-                      <CheckCircle2 size={16} strokeWidth={1.5} aria-hidden="true" />
-                    </button>
-
-                    <div className="qtk-mine-main">
-                      <button
-                        type="button"
-                        className="qtk-mine-title"
-                        data-done={isDone ? 'true' : 'false'}
-                        onClick={(event) => {
-                          event.stopPropagation();
-                          setSelectedId(task.id);
-                        }}
-                      >
-                        {task.title}
-                      </button>
-                      <p className="qtk-mine-meta">{`${task.project ?? 'QTask'} · ${task.code}`}</p>
-                    </div>
-
-                    <div className="qtk-mine-right">
-                      <span className={getStatusBadgeClass(badgeText)}>{badgeText}</span>
-                      <span className="qtk-mine-due">{task.dueLabel ?? formatRelativeViDate(task.dueDate)}</span>
-                    </div>
-                  </li>
-                );
-              })
-            )}
-          </ul>
-
-          <div className="qtk-mine-foot">
-            <button
-              type="button"
-              className="qtk-mine-more"
-              aria-expanded={expanded}
-              onClick={() => setExpanded((prev) => !prev)}
-            >
-              <span>
-                {expanded
-                  ? `Thu gọn danh sách (${filteredTasks.length} công việc)`
-                  : `Đang hiển thị ${filteredTasks.length} trong ${totalCount} công việc`}
-              </span>
-              {expanded ? (
-                <ChevronUp size={16} strokeWidth={1.5} aria-hidden="true" />
               ) : (
-                <ArrowRight size={16} strokeWidth={1.5} aria-hidden="true" />
+                <ul id={minePanelId} role="tabpanel" {...stylex.props(qtaskStyles.mineList)}>
+                  {filteredTasks.map((task) => {
+                    const badgeText = task.displayStatus ?? task.status;
+                    const isDone = task.status === 'Hoàn thành';
+                    const isHigh = badgeText === 'Ưu tiên cao';
+                    const isSelected = selectedId === task.id;
+                    return (
+                      <li
+                        key={task.id}
+                        {...stylex.props(
+                          qtaskStyles.mineRow,
+                          isSelected && qtaskStyles.mineRowSelected,
+                        )}
+                        onClick={() => setSelectedId(task.id)}
+                      >
+                        <button
+                          type="button"
+                          {...stylex.props(
+                            qtaskStyles.mineCheckBtn,
+                            isDone
+                              ? qtaskStyles.mineCheckDone
+                              : isHigh
+                                ? qtaskStyles.mineCheckPriorityHigh
+                                : undefined,
+                          )}
+                          aria-label={
+                            isDone
+                              ? `Đã hoàn thành ${task.title}`
+                              : `Đánh dấu hoàn thành ${task.title}`
+                          }
+                          data-done={isDone ? 'true' : 'false'}
+                          data-priority={!isDone && isHigh ? 'high' : 'normal'}
+                          onClick={(event) => {
+                            event.stopPropagation();
+                            void handleStatusChange(task, isDone ? 'Đang làm' : 'Hoàn thành');
+                          }}
+                        >
+                          <CheckCircle2 size={18} strokeWidth={1.5} aria-hidden="true" />
+                        </button>
+
+                        <VStack gap={0.5} xstyle={qtaskStyles.flexGrowMinZero}>
+                          <button
+                            type="button"
+                            {...stylex.props(
+                              qtaskStyles.mineTitleBtn,
+                              isDone && qtaskStyles.mineTitleDone,
+                            )}
+                            aria-current={isSelected ? 'true' : undefined}
+                            data-done={isDone ? 'true' : 'false'}
+                            onClick={(event) => {
+                              event.stopPropagation();
+                              setSelectedId(task.id);
+                            }}
+                          >
+                            {task.title}
+                          </button>
+                          <Text type="supporting" color="secondary" hasTabularNumbers>
+                            {`${task.project ?? 'QTask'} · ${task.code}`}
+                          </Text>
+                        </VStack>
+
+                        <div {...stylex.props(qtaskStyles.mineRight)}>
+                          <Badge variant={getStatusBadgeVariant(badgeText)} label={badgeText} />
+                          <Text
+                            type="supporting"
+                            color="secondary"
+                            hasTabularNumbers
+                            xstyle={qtaskStyles.mineDue}
+                          >
+                            {task.dueLabel ?? formatRelativeViDate(task.dueDate)}
+                          </Text>
+                        </div>
+                      </li>
+                    );
+                  })}
+                </ul>
               )}
-            </button>
+
+              <div {...stylex.props(qtaskStyles.cardFootBar)}>
+                <button
+                  type="button"
+                  {...stylex.props(qtaskStyles.mineMoreBtn)}
+                  aria-expanded={expanded}
+                  onClick={() => setExpanded((prev) => !prev)}
+                >
+                  <span>
+                    {expanded
+                      ? `Thu gọn danh sách (${filteredTasks.length} công việc)`
+                      : `Đang hiển thị ${filteredTasks.length} trong ${totalCount} công việc`}
+                  </span>
+                  {expanded ? (
+                    <ChevronUp size={16} strokeWidth={1.5} aria-hidden="true" />
+                  ) : (
+                    <ArrowRight size={16} strokeWidth={1.5} aria-hidden="true" />
+                  )}
+                </button>
+              </div>
+            </Card>
+
+            <aside aria-label="Lịch và tiến độ" {...stylex.props(qtaskStyles.mineSide)}>
+              <div ref={calendarRef} data-highlight={calHighlight ? 'true' : undefined}>
+                <Card
+                  padding={4}
+                  xstyle={[qtaskStyles.sectionCard, calHighlight && qtaskStyles.sideCardHighlight]}
+                >
+                  <VStack gap={3}>
+                    <HStack gap={2} hAlign="between" vAlign="center">
+                      <Heading level={2}>Lịch tuần này</Heading>
+                      <Text type="supporting" color="secondary" hasTabularNumbers>
+                        {weekSchedule.rangeLabel}
+                      </Text>
+                    </HStack>
+
+                    <div
+                      {...stylex.props(qtaskStyles.weekStrip)}
+                      role="group"
+                      aria-label="Ngày trong tuần"
+                    >
+                      {weekSchedule.days.map((day) => {
+                        const isSelectedDay = selectedDayIso === day.iso;
+                        return (
+                          <button
+                            key={day.iso}
+                            type="button"
+                            {...stylex.props(qtaskStyles.weekDayBtn)}
+                            aria-pressed={isSelectedDay}
+                            aria-current={day.iso === todayStr ? 'date' : undefined}
+                            data-today={day.iso === todayStr ? 'true' : undefined}
+                            onClick={() => setSelectedDayIso(day.iso)}
+                          >
+                            <Text type="supporting" color="secondary">
+                              {day.label}
+                            </Text>
+                            <span
+                              {...stylex.props(
+                                qtaskStyles.weekDayNum,
+                                isSelectedDay && qtaskStyles.weekDayNumSelected,
+                              )}
+                            >
+                              {day.day}
+                            </span>
+                          </button>
+                        );
+                      })}
+                    </div>
+
+                    <VStack gap={0.5} xstyle={qtaskStyles.dividerTopBlock}>
+                      <Text size="sm" weight="semibold">
+                        {activeDayEvent.title}
+                      </Text>
+                      <Text type="supporting" color="secondary">
+                        {activeDayEvent.sub}
+                      </Text>
+                    </VStack>
+                  </VStack>
+                </Card>
+              </div>
+
+              <Card padding={4} xstyle={qtaskStyles.sectionCard}>
+                <VStack gap={3}>
+                  <HStack gap={2} hAlign="between" vAlign="center">
+                    <Heading level={2}>Tiến độ tuần</Heading>
+                    <Badge variant="success" label={`${weeklyPct}%`} />
+                  </HStack>
+
+                  <ProgressBar
+                    label={`Tiến độ tuần ${weeklyPct}%`}
+                    isLabelHidden
+                    value={weeklyPct}
+                    max={100}
+                    variant="success"
+                  />
+
+                  <VStack gap={0.5}>
+                    <Text size="sm" weight="medium" hasTabularNumbers>
+                      {`${weeklyDoneUnits} / ${weeklyTarget} đầu việc đã hoàn thành`}
+                    </Text>
+                    <Text type="supporting" color="secondary">
+                      Tiến độ xử lý đầu việc ổn định trong tuần này
+                    </Text>
+                  </VStack>
+                </VStack>
+              </Card>
+            </aside>
           </div>
         </div>
 
-        <aside className="qtk-mine-side" aria-label="Lịch và tiến độ">
-          <div
-            className="qx-card qtk-side-card"
-            ref={calendarRef}
-            data-highlight={calHighlight ? 'true' : undefined}
-          >
-            <div className="qtk-side-card__head">
-              <h2>Lịch tuần này</h2>
-              <span className="qtk-side-card__range">{weekSchedule.rangeLabel}</span>
-            </div>
-
-            <div className="qtk-cal-strip" role="group" aria-label="Ngày trong tuần">
-              {weekSchedule.days.map((day) => (
-                <button
-                  key={day.iso}
-                  type="button"
-                  className="qtk-cal-day"
-                  aria-pressed={selectedDayIso === day.iso}
-                  aria-current={day.iso === todayStr ? 'date' : undefined}
-                  data-today={day.iso === todayStr ? 'true' : undefined}
-                  onClick={() => setSelectedDayIso(day.iso)}
-                >
-                  <span className="qtk-cal-day__label">{day.label}</span>
-                  <span className="qtk-cal-day__num">{day.day}</span>
-                </button>
-              ))}
-            </div>
-
-            <div className="qtk-cal-event">
-              <p className="qtk-cal-event__title">{activeDayEvent.title}</p>
-              <p className="qtk-cal-event__sub">{activeDayEvent.sub}</p>
-            </div>
-          </div>
-
-          <div className="qx-card qtk-side-card">
-            <div className="qtk-side-card__head">
-              <h2>Tiến độ tuần</h2>
-              <span className="qx-badge qx-badge--green qtk-progress-badge">{`${weeklyPct}%`}</span>
-            </div>
-
-            <div
-              className="qtk-progress-track"
-              role="progressbar"
-              aria-valuenow={weeklyPct}
-              aria-valuemin={0}
-              aria-valuemax={100}
-              aria-label={`Tiến độ tuần ${weeklyPct}%`}
-            >
-              <div className="qtk-progress-fill" style={{ width: `${weeklyPct}%` }} />
-            </div>
-            <p className="qtk-progress-caption">{`${weeklyDoneUnits} / ${weeklyTarget} đầu việc đã hoàn thành`}</p>
-            <p className="qtk-progress-tip">
-              <span>Tiến độ xử lý đầu việc ổn định trong tuần này</span>
-            </p>
-          </div>
-        </aside>
+        <TaskDetailDrawer
+          task={selectedTask}
+          departmentName={
+            selectedTask ? departmentName(selectedTask.departmentId, selectedTask.departmentName) : 'Nhân sự'
+          }
+          pending={selectedTask ? pendingIds.has(selectedTask.id) : false}
+          onClose={() => setSelectedId(null)}
+          onStatusChange={(next) => {
+            if (selectedTask) void handleStatusChange(selectedTask, next);
+          }}
+          onComplete={() => {
+            if (selectedTask) void handleStatusChange(selectedTask, 'Hoàn thành');
+          }}
+          currentUserName={me.name ?? 'Minh Khôi'}
+        />
       </div>
-
-      <TaskDetailDrawer
-        task={selectedTask}
-        departmentName={selectedTask ? departmentName(selectedTask.departmentId, selectedTask.departmentName) : 'Nhân sự'}
-        pending={selectedTask ? pendingIds.has(selectedTask.id) : false}
-        onClose={() => setSelectedId(null)}
-        onStatusChange={(next) => {
-          if (selectedTask) void handleStatusChange(selectedTask, next);
-        }}
-        onComplete={() => {
-          if (selectedTask) void handleStatusChange(selectedTask, 'Hoàn thành');
-        }}
-        currentUserName={me.name ?? 'Minh Khôi'}
-      />
 
       <CreateTaskModal
         open={creating}

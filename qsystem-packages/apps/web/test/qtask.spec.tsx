@@ -1,15 +1,17 @@
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { ToastRegion } from '@qsystem/ui';
 import FilesPage from '../src/app/(workspace)/files/page';
 import { MyTasksView } from '../src/components/qtask/MyTasksView';
 import { ProjectsView } from '../src/components/qtask/ProjectsView';
+import { QTaskAnalyticsView } from '../src/components/qtask/QTaskAnalyticsView';
+import { QTaskCalendarView } from '../src/components/qtask/QTaskCalendarView';
 import { parseCalendarDateDdMmYyyy, sanitizeCsvCell } from '../src/components/qtask/qtask.storage';
 import { QTaskWorkspace } from '../src/components/qtask/QTaskWorkspace';
 import { getSampleTasks } from '../src/components/qtask/TaskDetailContent';
+import { ToastRegion, dismissToast } from '../src/components/ui';
 import * as tasksAdapter from '../src/lib/adapters/tasks.adapter';
 import type { Task } from '../src/lib/adapters/tasks.adapter';
 import {
@@ -20,6 +22,7 @@ import {
   getLocalDateIso,
   getUserTimeZone,
 } from '../src/lib/date';
+import { ThemeProvider } from '../src/lib/theme';
 
 // The real router re-renders the page from the new URL; the mock keeps the
 // search string in a module variable so `?view=` round-trips like it does live.
@@ -63,15 +66,30 @@ const TASKS: Task[] = [
 ];
 
 function json(body: unknown): Response {
-  return new Response(JSON.stringify(body), { status: 200, headers: { 'Content-Type': 'application/json' } });
+  return new Response(JSON.stringify(body), {
+    status: 200,
+    headers: { 'Content-Type': 'application/json' },
+  });
+}
+
+function renderWithTheme(ui: React.ReactElement) {
+  return render(
+    <ThemeProvider>
+      {ui}
+      <ToastRegion position="bottom-right" />
+    </ThemeProvider>,
+  );
 }
 
 beforeEach(() => {
-  // jsdom defaults to 1024px wide, where the drawer is an overlay; the console
-  // layout under test is the >= 1280px split view.
+  // jsdom defaults to 1024px wide, where DetailDrawer is an overlay; the desktop
+  // split-pane layout under test is >= 1280px.
   Object.defineProperty(window, 'innerWidth', { configurable: true, value: 1440 });
   searchParams = new URLSearchParams();
   replace.mockClear();
+  window.localStorage.clear();
+  dismissToast();
+  vi.mocked(tasksAdapter.createTask).mockReset();
   vi.mocked(tasksAdapter.updateTaskStatus).mockClear();
   vi.mocked(tasksAdapter.listTasks).mockResolvedValue(TASKS.map((task) => ({ ...task })));
   vi.mocked(tasksAdapter.updateTaskStatus).mockImplementation(async (id, status) => ({
@@ -99,81 +117,103 @@ beforeEach(() => {
           { id: 'u-2', name: 'Lê Hoàng Nam' },
         ]);
       }
+      if (url === '/api/org/work-packages') return json([]);
+      if (url === '/api/org/events') return json([]);
+      if (url.startsWith('/api/org/tasks')) return json({ items: TASKS });
+      if (url === '/api/org/analytics/overview') {
+        return json({
+          total: 24,
+          byStatus: { 'Đang làm': 10, 'Hoàn thành': 11, 'Chờ duyệt': 2, 'Quá hạn': 1 },
+          completionRate: 46,
+          completedThisMonth: 11,
+          completedLastMonth: 9,
+          overdue: 1,
+          monthly: [
+            { month: 'Tháng 10', tasks: 9 },
+            { month: 'Tháng 11', tasks: 11 },
+          ],
+          workload: [{ name: 'Nguyễn Minh Tuấn', active: 4, total: 9 }],
+        });
+      }
       return json({ ok: true });
     }),
   );
 });
 
 function renderWorkspace() {
-  return render(
-    <>
-      <QTaskWorkspace />
-      <ToastRegion position="bottom-right" />
-    </>,
-  );
+  return renderWithTheme(<QTaskWorkspace />);
 }
 
 afterEach(() => {
   vi.useRealTimers();
   vi.unstubAllGlobals();
+  dismissToast();
 });
 
 async function openFirstTask() {
   const user = userEvent.setup();
   await screen.findByText('CV-1042');
-  await user.click(screen.getByText('Rà soát danh sách chi nhánh quý 4'));
+  await user.click(screen.getByRole('button', { name: 'Rà soát danh sách chi nhánh quý 4' }));
   return user;
 }
 
 describe('QTask workspace', () => {
-  it('shows one amber Giao việc CTA that opens the create form', async () => {
+  it('shows one primary Giao việc CTA without legacy classes and opens the Astryx Dialog', async () => {
     const user = userEvent.setup();
     const { container } = renderWorkspace();
 
     const ctas = await screen.findAllByRole('button', { name: 'Giao việc' });
     expect(ctas).toHaveLength(1);
-    expect(container.querySelectorAll('.qx-btn--primary')).toHaveLength(1);
+    expect(container.querySelector('[class*="qx-"], [class*="qs-"], [class*="qtk-"]')).toBeNull();
 
     await user.click(ctas[0]);
-    expect(screen.getByRole('dialog')).toBeInTheDocument();
-    expect(screen.getByLabelText(/Tên công việc/)).toBeInTheDocument();
+    const dialog = screen.getByRole('dialog', { name: 'Giao việc mới' });
+    expect(dialog).toBeInTheDocument();
+    expect(within(dialog).getByLabelText(/Tên công việc/)).toBeInTheDocument();
   });
 
-  it('labels the four underline views and syncs the chosen one into ?view=', async () => {
+  it('labels the four tabs and syncs the chosen one into ?view=', async () => {
     const user = userEvent.setup();
     const { rerender } = renderWorkspace();
 
     await screen.findByText('CV-1042');
-    expect(screen.getAllByRole('tab').map((tab) => tab.textContent)).toEqual([
-      'Tất cả',
-      'Của tôi',
-      'Quá hạn',
-      'Hoàn thành',
-    ]);
+    expect(screen.getAllByRole('tab')).toHaveLength(4);
+    for (const label of ['Tất cả', 'Của tôi', 'Quá hạn', 'Hoàn thành']) {
+      expect(screen.getByRole('tab', { name: label })).toBeInTheDocument();
+    }
 
     await user.click(screen.getByRole('tab', { name: 'Quá hạn' }));
     expect(replace).toHaveBeenCalledWith('/?view=overdue', { scroll: false });
 
     rerender(
-      <>
+      <ThemeProvider>
         <QTaskWorkspace />
         <ToastRegion position="bottom-right" />
-      </>,
+      </ThemeProvider>,
     );
     expect(screen.getByRole('tab', { name: 'Quá hạn' })).toHaveAttribute('aria-selected', 'true');
     expect(screen.queryByText('CV-1042')).toBeNull();
     expect(screen.getByText('CV-1039')).toBeInTheDocument();
   });
 
-  it('closes the detail drawer from its × button so the table regains full width', async () => {
+  it('opens an inline split-pane on desktop (>= 1280px) and closes it from its × button', async () => {
     renderWorkspace();
     const user = await openFirstTask();
 
-    const panel = screen.getByRole('dialog', { name: 'Rà soát danh sách chi nhánh quý 4' });
+    const panel = screen.getByRole('region', { name: 'Rà soát danh sách chi nhánh quý 4' });
     expect(within(panel).getByText(/CV-1042/)).toBeInTheDocument();
 
     await user.click(within(panel).getByRole('button', { name: 'Đóng chi tiết' }));
-    expect(screen.queryByRole('dialog', { name: 'Rà soát danh sách chi nhánh quý 4' })).toBeNull();
+    expect(screen.queryByRole('region', { name: 'Rà soát danh sách chi nhánh quý 4' })).toBeNull();
+  });
+
+  it('opens a modal dialog drawer below 1280px', async () => {
+    Object.defineProperty(window, 'innerWidth', { configurable: true, value: 1024 });
+    renderWorkspace();
+    await openFirstTask();
+
+    const dialog = screen.getByRole('dialog', { name: 'Rà soát danh sách chi nhánh quý 4' });
+    expect(within(dialog).getByText(/CV-1042/)).toBeInTheDocument();
   });
 
   it('changes Trạng thái inline through the adapter and confirms with a toast', async () => {
@@ -183,7 +223,9 @@ describe('QTask workspace', () => {
     await user.click(screen.getByRole('combobox', { name: 'Trạng thái' }));
     await user.click(await screen.findByRole('option', { name: 'Hoàn thành' }));
 
-    await waitFor(() => expect(tasksAdapter.updateTaskStatus).toHaveBeenCalledWith('local-CV-1042', 'Hoàn thành'));
+    await waitFor(() =>
+      expect(tasksAdapter.updateTaskStatus).toHaveBeenCalledWith('local-CV-1042', 'Hoàn thành'),
+    );
     expect(await screen.findByText(/Đã hoàn thành việc CV-1042/)).toBeInTheDocument();
   });
 
@@ -203,18 +245,22 @@ describe('QTask workspace', () => {
       fireEvent.click(complete);
     });
     expect(tasksAdapter.updateTaskStatus).toHaveBeenCalledTimes(1);
-    expect(status).toBeDisabled();
-    expect(complete).toBeDisabled();
+    expect(status).toHaveAttribute('aria-disabled', 'true');
+    expect(complete).toHaveAttribute('aria-disabled', 'true');
+    expect(complete).toHaveAttribute('aria-busy', 'true');
     await act(async () => statusDeferred.reject(new Error('offline')));
     expect(await screen.findByText(/Chưa cập nhật được công việc/)).toBeInTheDocument();
     expect(status).toHaveTextContent('Đang làm');
-    expect(status).toBeEnabled();
+    expect(status).not.toHaveAttribute('aria-disabled', 'true');
     await user.click(screen.getByRole('button', { name: 'Hoàn thành công việc' }));
-    expect(await screen.findByRole('button', { name: 'Đã hoàn thành' })).toBeDisabled();
+    expect(await screen.findByRole('button', { name: 'Đã hoàn thành' })).toHaveAttribute(
+      'aria-disabled',
+      'true',
+    );
     expect(tasksAdapter.updateTaskStatus).toHaveBeenCalledTimes(2);
   });
 
-  it('rejects calendar rollover dates like 31/02/2026 and fails closed when createTask rejects', async () => {
+  it('rejects calendar rollover dates like 31/02/2026, focuses first invalid input, and fails closed when createTask rejects', async () => {
     const user = userEvent.setup();
     vi.mocked(tasksAdapter.createTask).mockRejectedValueOnce(new Error('network down'));
     renderWorkspace();
@@ -229,6 +275,7 @@ describe('QTask workspace', () => {
     await user.click(within(dialog).getByRole('button', { name: 'Giao việc' }));
 
     expect(within(dialog).getByText('Ngày hạn chót không hợp lệ.')).toBeInTheDocument();
+    expect(dueInput).toHaveFocus();
     expect(tasksAdapter.createTask).not.toHaveBeenCalled();
 
     await user.clear(dueInput);
@@ -243,7 +290,7 @@ describe('QTask workspace', () => {
   it('adds a comment in the task detail drawer and logs it in Lịch sử', async () => {
     renderWorkspace();
     const user = await openFirstTask();
-    const drawer = screen.getByRole('dialog', { name: 'Rà soát danh sách chi nhánh quý 4' });
+    const drawer = screen.getByRole('region', { name: 'Rà soát danh sách chi nhánh quý 4' });
 
     const commentInput = within(drawer).getByLabelText('Viết bình luận');
     await user.type(commentInput, 'Đã kiểm tra xong bảng đối soát');
@@ -254,6 +301,15 @@ describe('QTask workspace', () => {
 
     await user.click(within(drawer).getByRole('tab', { name: 'Lịch sử' }));
     expect(within(drawer).getByText(/đã thêm bình luận mới/)).toBeInTheDocument();
+  });
+
+  it('renders QTaskOverview on /?muc=tong-quan', async () => {
+    searchParams = new URLSearchParams('muc=tong-quan');
+    renderWorkspace();
+
+    expect(await screen.findByRole('heading', { level: 1, name: 'Tổng quan công việc' })).toBeInTheDocument();
+    expect(screen.getByText('Hoạt động công việc')).toBeInTheDocument();
+    expect(screen.getByText('Việc cần chú ý')).toBeInTheDocument();
   });
 
   it('neutralizes CSV spreadsheet formula prefixes and validates calendar dates strictly', () => {
@@ -271,40 +327,35 @@ describe('QTask workspace', () => {
 
   it('renders MyTasksView cleanly, surfaces strict API errors, and completes a task', async () => {
     const user = userEvent.setup();
-    const first = render(
-      <>
-        <MyTasksView />
-        <ToastRegion position="bottom-right" />
-      </>,
-    );
+    const first = renderWithTheme(<MyTasksView />);
 
     expect(await screen.findByText('Rà soát danh sách chi nhánh quý 4')).toBeInTheDocument();
-    await user.click(screen.getByRole('button', { name: /Đánh dấu hoàn thành Rà soát danh sách chi nhánh quý 4/ }));
-    await waitFor(() => expect(tasksAdapter.updateTaskStatus).toHaveBeenCalledWith('local-CV-1042', 'Hoàn thành'));
+    await user.click(
+      screen.getByRole('button', { name: /Đánh dấu hoàn thành Rà soát danh sách chi nhánh quý 4/ }),
+    );
+    await waitFor(() =>
+      expect(tasksAdapter.updateTaskStatus).toHaveBeenCalledWith('local-CV-1042', 'Hoàn thành'),
+    );
     first.unmount();
 
     vi.mocked(tasksAdapter.listTasks).mockRejectedValueOnce(new Error('offline'));
-    render(<MyTasksView />);
+    renderWithTheme(<MyTasksView />);
     expect(await screen.findByRole('alert')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Thử lại' })).toBeInTheDocument();
   });
 
-  it('renders ProjectsView, opens project detail via stretched button, and updates KPIs on create', async () => {
+  it('renders ProjectsView, opens project detail dialog, and updates KPIs on create', async () => {
     const user = userEvent.setup();
-    render(
-      <>
-        <ProjectsView />
-        <ToastRegion position="bottom-right" />
-      </>,
-    );
+    renderWithTheme(<ProjectsView />);
 
     expect(screen.getByText('08')).toBeInTheDocument();
     expect(screen.getByText('128')).toBeInTheDocument();
 
     await user.click(screen.getByRole('button', { name: 'QSystem Core' }));
-    const detailDialog = screen.getByRole('dialog');
+    const detailDialog = screen.getByRole('dialog', { name: 'QSystem Core' });
     expect(within(detailDialog).getByText('Nền tảng quản trị doanh nghiệp')).toBeInTheDocument();
-    await user.click(within(detailDialog).getByRole('button', { name: 'Đóng' }));
+    const closeButtons = within(detailDialog).getAllByRole('button', { name: 'Đóng' });
+    await user.click(closeButtons[closeButtons.length - 1]!);
 
     await user.click(screen.getByRole('button', { name: 'Tạo dự án' }));
     const createDialog = screen.getByRole('dialog', { name: 'Tạo dự án mới' });
@@ -316,6 +367,36 @@ describe('QTask workspace', () => {
     expect(screen.getByText('136')).toBeInTheDocument();
   });
 
+  it('renders QTaskCalendarView with Astryx Calendar and creates/deletes events without native selects', async () => {
+    const user = userEvent.setup();
+    const { container } = renderWithTheme(<QTaskCalendarView />);
+
+    expect(await screen.findByRole('heading', { level: 1, name: 'Lịch công việc' })).toBeInTheDocument();
+    expect(container.querySelectorAll('select')).toHaveLength(0);
+    expect(container.querySelector('[class*="qx-"], [class*="qs-"], [class*="qtk-"]')).toBeNull();
+
+    await user.click(screen.getByRole('button', { name: 'Thêm sự kiện' }));
+    const dialog = screen.getByRole('dialog', { name: 'Thêm sự kiện' });
+    expect(dialog.querySelectorAll('select')).toHaveLength(0);
+    await user.type(within(dialog).getByLabelText(/Tên sự kiện/), 'Họp đồng bộ sprint');
+    await user.click(within(dialog).getByRole('button', { name: 'Thêm sự kiện' }));
+
+    expect(await screen.findByText('Họp đồng bộ sprint')).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'Xóa sự kiện Họp đồng bộ sprint' }));
+    await waitFor(() => expect(screen.queryByText('Họp đồng bộ sprint')).toBeNull());
+  });
+
+  it('renders QTaskAnalyticsView metrics and breakdown without legacy CSS classes', async () => {
+    const { container } = renderWithTheme(<QTaskAnalyticsView />);
+
+    expect(await screen.findByRole('heading', { level: 1, name: 'Phân tích hiệu suất' })).toBeInTheDocument();
+    expect(await screen.findByText('Hoàn thành theo tháng')).toBeInTheDocument();
+    expect(screen.getByText('Phân bổ trạng thái')).toBeInTheDocument();
+    expect(screen.getByText('24')).toBeInTheDocument();
+    expect(container.querySelector('[class*="qx-"], [class*="qs-"], [class*="qtk-"]')).toBeNull();
+  });
+
   it('keeps developer jargon off the screen', async () => {
     renderWorkspace();
     await openFirstTask();
@@ -323,10 +404,14 @@ describe('QTask workspace', () => {
     expect(document.body.textContent ?? '').not.toMatch(/4W|WHO|Audit trail|Presign|DIRECTOR/);
   });
 
-  it('never wraps the task-name column on desktop', () => {
-    const css = readFileSync(resolve(__dirname, '../src/app/globals.css'), 'utf8');
-    expect(css).toMatch(
-      /@media \(min-width: 1280px\)[\s\S]{0,400}td:nth-child\(2\)[\s\S]{0,160}white-space:\s*nowrap/,
+  it('enforces desktop nowrap on the task-name column in qtask.styles.ts and removes qtask.css', () => {
+    expect(existsSync(resolve(__dirname, '../src/components/qtask/qtask.css'))).toBe(false);
+    const stylesSrc = readFileSync(
+      resolve(__dirname, '../src/components/qtask/qtask.styles.ts'),
+      'utf8',
+    );
+    expect(stylesSrc).toMatch(
+      /tableTitleCell:[\s\S]*?'@media \(min-width: 1280px\)'[\s\S]*?whiteSpace:\s*'nowrap'/,
     );
   });
 
@@ -355,8 +440,9 @@ describe('QTask workspace', () => {
     expect(formatRelativeViDate('2026-11-18', earlyMorningVn, 'Asia/Ho_Chi_Minh')).toBe('Ngày mai');
     expect(formatRelativeViDate('2026-11-16', earlyMorningVn, 'Asia/Ho_Chi_Minh')).toBe('Hôm qua');
     expect(formatRelativeViDate('2026-11-12', earlyMorningVn, 'Asia/Ho_Chi_Minh')).toBe('12/11/2026');
-    // 23:30 on 16/11 (+07) is only 1.5h before 01:00 on 17/11 (+07) yet is still "Hôm qua".
-    expect(formatRelativeViDate('2026-11-16T16:30:00.000Z', earlyMorningVn, 'Asia/Ho_Chi_Minh')).toBe('Hôm qua');
+    expect(formatRelativeViDate('2026-11-16T16:30:00.000Z', earlyMorningVn, 'Asia/Ho_Chi_Minh')).toBe(
+      'Hôm qua',
+    );
   });
 
   it('aligns CreateTaskModal default due date and MyTasksView "Hôm nay" + calendar default to 17/11/2026', async () => {
@@ -387,12 +473,7 @@ describe('QTask workspace', () => {
       },
     ]);
 
-    const { container, unmount } = render(
-      <>
-        <MyTasksView />
-        <ToastRegion position="bottom-right" />
-      </>,
-    );
+    const { container, unmount } = renderWithTheme(<MyTasksView />);
 
     expect(await screen.findByText('Việc đến hạn hôm nay')).toBeInTheDocument();
     expect(container.querySelectorAll('select')).toHaveLength(0);
@@ -412,7 +493,7 @@ describe('QTask workspace', () => {
     expect(screen.getByText('Ngày mai')).toBeInTheDocument();
 
     await user.click(screen.getByRole('button', { name: 'Việc đến hạn hôm nay' }));
-    const drawer = screen.getByRole('dialog', { name: 'Việc đến hạn hôm nay' });
+    const drawer = screen.getByRole('region', { name: 'Việc đến hạn hôm nay' });
     expect(within(drawer).getByText('17/11/2026')).toBeInTheDocument();
     await user.click(within(drawer).getByRole('button', { name: 'Đóng chi tiết' }));
 
@@ -429,7 +510,7 @@ describe('QTask workspace', () => {
     unmount();
   });
 
-  it('uses custom @qsystem/ui <Select> across CreateTaskModal, filter popovers, and ProjectsView without closing parent modals on Escape', async () => {
+  it('uses Astryx Selector across CreateTaskModal, filter popovers, and ProjectsView without closing parent modals on Escape', async () => {
     vi.useFakeTimers({ toFake: ['Date'] });
     vi.setSystemTime(new Date('2026-11-17T09:00:00+07:00'));
 
@@ -450,7 +531,7 @@ describe('QTask workspace', () => {
     await screen.findByText('CV-1042');
     expect(container.querySelectorAll('select')).toHaveLength(0);
 
-    // Filter popover <Select> keeps popover open while selecting an option.
+    // Filter popover Selector keeps popover open while selecting an option.
     await user.click(screen.getByRole('button', { name: 'Lọc' }));
     const statusFilter = screen.getByRole('combobox', { name: 'Trạng thái' });
     await user.click(statusFilter);
@@ -459,23 +540,26 @@ describe('QTask workspace', () => {
     expect(screen.queryByText('CV-1042')).toBeNull();
     expect(screen.getByText('CV-1039')).toBeInTheDocument();
 
-    // Open CreateTaskModal and interact with all 3 custom <Select> controls.
+    // Open CreateTaskModal and interact with Astryx Selector controls.
     await user.click(screen.getByRole('button', { name: 'Giao việc' }));
     const dialog = screen.getByRole('dialog', { name: 'Giao việc mới' });
 
     const priorityTrigger = within(dialog).getByRole('combobox', { name: 'Mức độ ưu tiên' });
     await user.click(priorityTrigger);
-    expect(screen.getByRole('listbox')).toBeInTheDocument();
-    // Pressing Escape closes ONLY the open Select listbox, keeping the modal open.
+    const priorityListbox = screen.getByRole('listbox', { name: 'Mức độ ưu tiên' });
+    expect(priorityTrigger).toHaveAttribute('aria-expanded', 'true');
+    expect(priorityListbox.closest('[data-popover-open="true"]')).not.toBeNull();
+    // Pressing Escape closes ONLY the open Selector listbox, keeping the modal open.
     await user.keyboard('{Escape}');
-    expect(screen.queryByRole('listbox')).toBeNull();
+    await waitFor(() => expect(priorityTrigger).toHaveAttribute('aria-expanded', 'false'));
+    expect(priorityListbox.closest('[data-popover-open="true"]')).toBeNull();
     expect(screen.getByRole('dialog', { name: 'Giao việc mới' })).toBeInTheDocument();
 
     await user.click(priorityTrigger);
     await user.click(await screen.findByRole('option', { name: 'Trung bình' }));
     expect(priorityTrigger).toHaveTextContent('Trung bình');
 
-    const assigneeTrigger = within(dialog).getByRole('combobox', { name: 'Người phụ trách' });
+    const assigneeTrigger = within(dialog).getByRole('combobox', { name: /Người phụ trách/ });
     await user.click(assigneeTrigger);
     await user.click(await screen.findByRole('option', { name: 'Lê Hoàng Nam' }));
     expect(assigneeTrigger).toHaveTextContent('Lê Hoàng Nam');
@@ -493,13 +577,8 @@ describe('QTask workspace', () => {
     );
     unmount();
 
-    // ProjectsView also uses custom <Select> for stage filter and accent picker.
-    const projView = render(
-      <>
-        <ProjectsView />
-        <ToastRegion position="bottom-right" />
-      </>,
-    );
+    // ProjectsView also uses Astryx Selector for stage filter and accent picker.
+    const projView = renderWithTheme(<ProjectsView />);
     expect(projView.container.querySelectorAll('select')).toHaveLength(0);
     await user.click(screen.getByRole('button', { name: 'Tạo dự án' }));
     const createProj = screen.getByRole('dialog', { name: 'Tạo dự án mới' });
@@ -510,7 +589,7 @@ describe('QTask workspace', () => {
     expect(screen.getByText('QTask Custom Select')).toBeInTheDocument();
   });
 
-  it('keeps MyTasksView filter popover open on <Select> choice, resets Xem lịch to today, and computes FilesPage local dates', async () => {
+  it('keeps MyTasksView filter popover open on Selector choice, resets Xem lịch to today, and computes FilesPage local dates', async () => {
     vi.useFakeTimers({ toFake: ['Date'] });
     vi.setSystemTime(new Date('2026-11-17T09:00:00+07:00'));
 
@@ -538,12 +617,7 @@ describe('QTask workspace', () => {
       },
     ]);
 
-    const { unmount } = render(
-      <>
-        <MyTasksView />
-        <ToastRegion position="bottom-right" />
-      </>,
-    );
+    const { unmount } = renderWithTheme(<MyTasksView />);
 
     expect(await screen.findByText('Việc đang làm hôm nay')).toBeInTheDocument();
 
@@ -553,7 +627,7 @@ describe('QTask workspace', () => {
     await user.click(screen.getByRole('button', { name: 'Xem lịch' }));
     expect(screen.getByRole('button', { name: /T3\s*17/ })).toHaveAttribute('aria-pressed', 'true');
 
-    // Filter popover uses custom <Select> and stays open when picking an option.
+    // Filter popover uses Astryx Selector and stays open when picking an option.
     await user.click(screen.getByRole('button', { name: 'Bộ lọc' }));
     await user.click(screen.getByRole('combobox', { name: 'Trạng thái' }));
     await user.click(await screen.findByRole('option', { name: 'Hoàn thành' }));
@@ -568,8 +642,18 @@ describe('QTask workspace', () => {
       vi.fn(async (input: RequestInfo | URL) => {
         if (String(input) === '/api/files') {
           return json([
-            { id: 'f-today', key: 'uploads/Bao-cao-hom-nay.pdf', size: 1024, createdAt: '2026-11-16T18:00:00.000Z' },
-            { id: 'f-yesterday', key: 'uploads/Bien-ban-hom-qua.pdf', size: 2048, createdAt: '2026-11-16T16:30:00.000Z' },
+            {
+              id: 'f-today',
+              key: 'uploads/Bao-cao-hom-nay.pdf',
+              size: 1024,
+              createdAt: '2026-11-16T18:00:00.000Z',
+            },
+            {
+              id: 'f-yesterday',
+              key: 'uploads/Bien-ban-hom-qua.pdf',
+              size: 2048,
+              createdAt: '2026-11-16T16:30:00.000Z',
+            },
             { id: 'f-unknown', key: 'uploads/Tai-lieu-khong-ngay.pdf', size: 4096 },
           ]);
         }

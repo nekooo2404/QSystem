@@ -1,8 +1,31 @@
 'use client';
 
 import * as React from 'react';
-import { createPortal } from 'react-dom';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
+import { Avatar } from '@astryxdesign/core/Avatar';
+import { Badge } from '@astryxdesign/core/Badge';
+import { Button } from '@astryxdesign/core/Button';
+import { Card } from '@astryxdesign/core/Card';
+import type { DropdownMenuOption } from '@astryxdesign/core/DropdownMenu';
+import { Heading } from '@astryxdesign/core/Heading';
+import { HStack } from '@astryxdesign/core/HStack';
+import { IconButton } from '@astryxdesign/core/IconButton';
+import { MoreMenu } from '@astryxdesign/core/MoreMenu';
+import { Popover } from '@astryxdesign/core/Popover';
+import { Selector } from '@astryxdesign/core/Selector';
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHeader,
+  TableHeaderCell,
+  TableRow,
+} from '@astryxdesign/core/Table';
+import { Tab, TabList } from '@astryxdesign/core/TabList';
+import { Text } from '@astryxdesign/core/Text';
+import { TextInput } from '@astryxdesign/core/TextInput';
+import { VStack } from '@astryxdesign/core/VStack';
+import * as stylex from '@stylexjs/stylex';
 import {
   Check,
   ChevronLeft,
@@ -13,12 +36,10 @@ import {
   LayoutGrid,
   List,
   ListFilter,
-  MoreHorizontal,
   Plus,
   Search,
   Trash2,
 } from 'lucide-react';
-import { ErrorState, Select, toast, type SelectOption } from '@qsystem/ui';
 import {
   listTasks,
   listTasksPage,
@@ -33,6 +54,14 @@ import { apiFetch, ApiError } from '../../lib/api/client';
 import { useSession } from '../../lib/auth/session-context';
 import { diffCalendarDays } from '../../lib/date';
 import { humanizeApiError } from '../../lib/errors/humanize';
+import {
+  EmptyState,
+  ErrorState,
+  KpiGrid,
+  LoadingSkeleton,
+  PageHeader,
+  toast,
+} from '../ui';
 import { CreateTaskModal, type AssigneeOption } from './CreateTaskModal';
 import { MyTasksView } from './MyTasksView';
 import { QTaskOverview } from './QTaskOverview';
@@ -44,16 +73,15 @@ import {
   saveStoredTasks,
   type StoredTasksState,
 } from './qtask.storage';
+import { qtaskStyles } from './qtask.styles';
 import {
   formatDueDate,
-  getPriorityBadgeClass,
+  getPriorityBadgeVariant,
   getSampleTasks,
-  getStatusBadgeClass,
-  initials,
+  getStatusBadgeVariant,
   TaskDetailDrawer,
   type TaskViewItem,
 } from './TaskDetailContent';
-import './qtask.css';
 
 const VIEWS = [
   { id: 'all', label: 'Tất cả' },
@@ -63,6 +91,8 @@ const VIEWS = [
 ] as const;
 
 type ViewId = (typeof VIEWS)[number]['id'];
+
+const FILTER_ALL = '__all__';
 
 interface Department {
   id: string;
@@ -80,8 +110,8 @@ export interface QTaskWorkspaceProps {
   initialView?: ViewId;
 }
 
-const STATUS_FILTER_OPTIONS: readonly SelectOption<string>[] = [
-  { value: '', label: 'Tất cả' },
+const STATUS_FILTER_OPTIONS = [
+  { value: FILTER_ALL, label: 'Tất cả' },
   ...TASK_STATUSES.map((st) => ({ value: st, label: st })),
   { value: 'Ưu tiên', label: 'Ưu tiên' },
   { value: 'Cần làm', label: 'Cần làm' },
@@ -95,20 +125,13 @@ function isOverdue(task: TaskViewItem): boolean {
 
 function mergeSampleTasks(stored: StoredTasksState): TaskViewItem[] {
   const deleted = new Set(stored.deletedAll);
-  const base = getSampleTasks().filter((t) => !deleted.has(t.id)).map((t) => stored.editedAll[t.id] ?? t);
+  const base = getSampleTasks()
+    .filter((t) => !deleted.has(t.id))
+    .map((t) => stored.editedAll[t.id] ?? t);
   const baseIds = new Set(base.map((t) => t.id));
   const custom = stored.customAll.filter((t) => !deleted.has(t.id) && !baseIds.has(t.id));
   return [...custom, ...base];
 }
-
-const SAMPLE_TITLES_EXTRA = [
-  'Kiểm tra hiệu năng API QTask',
-  'Rà soát hợp đồng nhà cung cấp',
-  'Cập nhật tài liệu hướng dẫn người dùng',
-  'Tối ưu chỉ mục tìm kiếm hồ sơ',
-  'Chuẩn bị báo cáo KPI định kỳ',
-  'Đối soát thanh toán đối tác quý IV',
-];
 
 function toViewTask(task: Task, deptMap: Map<string, string>): TaskViewItem {
   const deptName = task.departmentId ? deptMap.get(task.departmentId) : undefined;
@@ -132,7 +155,9 @@ function AllTasksWorkspace({ initialView }: { initialView?: ViewId }) {
   const pathname = usePathname();
   const searchParams = useSearchParams();
   const paramView = searchParams.get('view');
-  const view: ViewId = VIEWS.some((entry) => entry.id === paramView) ? (paramView as ViewId) : (initialView ?? 'all');
+  const view: ViewId = VIEWS.some((entry) => entry.id === paramView)
+    ? (paramView as ViewId)
+    : (initialView ?? 'all');
 
   const initialQuery = searchParams.get('q') ?? '';
   const initialPage = Math.max(1, Number.parseInt(searchParams.get('page') ?? '1', 10) || 1);
@@ -157,8 +182,6 @@ function AllTasksWorkspace({ initialView }: { initialView?: ViewId }) {
   const [filters, setFilters] = React.useState<Filters>(initialFilters);
   const [filterOpen, setFilterOpen] = React.useState(false);
   const [viewMode, setViewMode] = React.useState<'table' | 'cards'>('table');
-  const [menuTaskId, setMenuTaskId] = React.useState<string | null>(null);
-  const [menuPos, setMenuPos] = React.useState<{ top: number; left: number }>({ top: 8, left: 8 });
   const [editedSampleMap, setEditedSampleMap] = React.useState<Record<string, TaskViewItem>>({});
   const [deletedIds, setDeletedIds] = React.useState<Set<string>>(() => new Set());
   const [query, setQuery] = React.useState(initialQuery);
@@ -173,7 +196,7 @@ function AllTasksWorkspace({ initialView }: { initialView?: ViewId }) {
   const writes = React.useRef(new Set<string>());
   const [pendingIds, setPendingIds] = React.useState(new Set<string>());
   const mounted = React.useRef(true);
-  const filterRef = React.useRef<HTMLDivElement>(null);
+  const viewPanelId = React.useId();
 
   React.useEffect(() => {
     mounted.current = true;
@@ -208,15 +231,17 @@ function AllTasksWorkspace({ initialView }: { initialView?: ViewId }) {
       setDeletedIds(new Set(stored.deletedAll));
     }
 
-    const tasksPromise = (process.env.NODE_ENV === 'test' || canUseDevPersistence()
-      ? listTasks().then((items) => ({ items, total: items.length, page: 1, pageSize: items.length }))
-      : listTasksPage({
-          page,
-          pageSize: 6,
-          q: query || undefined,
-          status: filters.status,
-          assigneeId: filters.assigneeId,
-        }))
+    const tasksPromise = (
+      process.env.NODE_ENV === 'test' || canUseDevPersistence()
+        ? listTasks().then((items) => ({ items, total: items.length, page: 1, pageSize: items.length }))
+        : listTasksPage({
+            page,
+            pageSize: 6,
+            q: query || undefined,
+            status: filters.status,
+            assigneeId: filters.assigneeId,
+          })
+    )
       .then((result) => ({ ok: true as const, result }))
       .catch((err: unknown) => ({ ok: false as const, err }));
 
@@ -265,11 +290,10 @@ function AllTasksWorkspace({ initialView }: { initialView?: ViewId }) {
     return () => {
       active = false;
     };
-  }, [reloadTick, page, query, filters.status, filters.assigneeId]);
+  }, [reloadTick, page, query, filters.status, filters.assigneeId, sessionMe]);
 
   // Keep the task surface live without forcing a reload while the user is
-  // actively editing a drawer or modal. Refresh on tab return and at a
-  // conservative interval so server-side assignments appear naturally.
+  // actively editing a drawer or modal.
   React.useEffect(() => {
     const refreshIfVisible = () => {
       if (document.visibilityState === 'visible' && !creating && selectedId === null) {
@@ -285,66 +309,6 @@ function AllTasksWorkspace({ initialView }: { initialView?: ViewId }) {
       document.removeEventListener('visibilitychange', refreshIfVisible);
     };
   }, [creating, selectedId]);
-
-  React.useEffect(() => {
-    if (!filterOpen) return;
-    const onDocDown = (event: MouseEvent) => {
-      const target = event.target as Element | null;
-      if (target?.closest?.('[role="listbox"]')) return;
-      if (!filterRef.current?.contains(target)) {
-        setFilterOpen(false);
-      }
-    };
-    document.addEventListener('mousedown', onDocDown);
-    return () => document.removeEventListener('mousedown', onDocDown);
-  }, [filterOpen]);
-
-  React.useEffect(() => {
-    if (!menuTaskId) return;
-    const onDocDown = (event: MouseEvent) => {
-      if (!(event.target as Element | null)?.closest?.('.qtk-row-actions, .qtk-row-menu')) {
-        setMenuTaskId(null);
-      }
-    };
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') setMenuTaskId(null);
-    };
-    const onScrollOrResize = () => setMenuTaskId(null);
-    document.addEventListener('mousedown', onDocDown);
-    document.addEventListener('keydown', onKeyDown);
-    window.addEventListener('scroll', onScrollOrResize, true);
-    window.addEventListener('resize', onScrollOrResize);
-    return () => {
-      document.removeEventListener('mousedown', onDocDown);
-      document.removeEventListener('keydown', onKeyDown);
-      window.removeEventListener('scroll', onScrollOrResize, true);
-      window.removeEventListener('resize', onScrollOrResize);
-    };
-  }, [menuTaskId]);
-
-  const toggleRowMenu = React.useCallback(
-    (taskId: string, triggerEl: HTMLElement) => {
-      setMenuTaskId((cur) => {
-        if (cur === taskId) return null;
-        if (typeof window !== 'undefined') {
-          const rect = triggerEl.getBoundingClientRect();
-          const vw = window.innerWidth || 1024;
-          const vh = window.innerHeight || 768;
-          const menuWidth = 180;
-          const menuHeight = 160;
-          const left = Math.round(Math.max(8, Math.min(vw - menuWidth - 8, rect.right - menuWidth)));
-          const top = Math.round(
-            rect.bottom + 4 + menuHeight > vh - 8 && rect.top - menuHeight - 4 >= 8
-              ? rect.top - menuHeight - 4
-              : Math.max(8, Math.min(vh - menuHeight - 8, rect.bottom + 4)),
-          );
-          setMenuPos({ top, left });
-        }
-        return taskId;
-      });
-    },
-    [],
-  );
 
   const departmentName = React.useCallback(
     (id?: string, fallback?: string) =>
@@ -364,11 +328,19 @@ function AllTasksWorkspace({ initialView }: { initialView?: ViewId }) {
       }
       if (view === 'overdue' && !isOverdue(task)) return false;
       if (view === 'done' && task.status !== 'Hoàn thành') return false;
-      if (filters.status && (task.displayStatus ?? task.status) !== filters.status && task.status !== filters.status) {
+      if (
+        filters.status &&
+        (task.displayStatus ?? task.status) !== filters.status &&
+        task.status !== filters.status
+      ) {
         return false;
       }
       if (filters.project && (task.project ?? '') !== filters.project) return false;
-      if (filters.assigneeId && task.assigneeId !== filters.assigneeId && task.assigneeName !== filters.assigneeId) {
+      if (
+        filters.assigneeId &&
+        task.assigneeId !== filters.assigneeId &&
+        task.assigneeName !== filters.assigneeId
+      ) {
         return false;
       }
       if (needle) {
@@ -383,7 +355,8 @@ function AllTasksWorkspace({ initialView }: { initialView?: ViewId }) {
   const totalCount = serverTotal ?? visible.length;
   const totalPages = Math.max(1, Math.ceil(totalCount / pageSize));
   const safePage = Math.min(page, totalPages);
-  const paged = serverTotal !== null ? visible : visible.slice((safePage - 1) * pageSize, safePage * pageSize);
+  const paged =
+    serverTotal !== null ? visible : visible.slice((safePage - 1) * pageSize, safePage * pageSize);
 
   const selected =
     tasks.find((task) => task.id === selectedId) ??
@@ -484,7 +457,6 @@ function AllTasksWorkspace({ initialView }: { initialView?: ViewId }) {
       }));
     }
     if (selectedId === task.id) setSelectedId(null);
-    setMenuTaskId(null);
     toast.success(`Đã xóa công việc ${task.code}`);
   }
 
@@ -493,7 +465,6 @@ function AllTasksWorkspace({ initialView }: { initialView?: ViewId }) {
     const curIdx = order.indexOf(task.priority ?? 'Ưu tiên cao');
     const nextPriority = order[(curIdx + 1) % order.length];
     upsert({ ...task, priority: nextPriority });
-    setMenuTaskId(null);
     toast.success(`Đã chuyển mức ưu tiên ${task.code} sang ${nextPriority}`);
   }
 
@@ -513,9 +484,10 @@ function AllTasksWorkspace({ initialView }: { initialView?: ViewId }) {
     writes.current.add(task.id);
     setPendingIds(new Set(writes.current));
     try {
-      const updated = task.version === undefined
-        ? await updateTaskStatus(task.id, status)
-        : await updateTaskStatus(task.id, status, task.version);
+      const updated =
+        task.version === undefined
+          ? await updateTaskStatus(task.id, status)
+          : await updateTaskStatus(task.id, status, task.version);
       if (!mounted.current) return;
       upsert({ ...task, ...updated, displayStatus: updated.status });
       toast.success(
@@ -565,6 +537,39 @@ function AllTasksWorkspace({ initialView }: { initialView?: ViewId }) {
     toast.success('Đã xuất báo cáo công việc');
   }
 
+  function buildRowMenuItems(task: TaskViewItem): DropdownMenuOption[] {
+    return [
+      {
+        id: 'view',
+        label: 'Xem chi tiết',
+        icon: <Eye size={15} strokeWidth={1.5} aria-hidden="true" />,
+        onClick: () => setSelectedId(task.id),
+      },
+      {
+        id: 'toggle-done',
+        label: task.status === 'Hoàn thành' ? 'Mở lại việc' : 'Hoàn thành',
+        icon: <Check size={15} strokeWidth={1.5} aria-hidden="true" />,
+        onClick: () => {
+          void changeStatus(task, task.status === 'Hoàn thành' ? 'Đang làm' : 'Hoàn thành');
+        },
+      },
+      {
+        id: 'priority',
+        label: 'Chuyển ưu tiên',
+        icon: <Flag size={15} strokeWidth={1.5} aria-hidden="true" />,
+        onClick: () => cyclePriority(task),
+      },
+      { type: 'divider' },
+      {
+        id: 'delete',
+        label: 'Xóa',
+        variant: 'destructive',
+        icon: <Trash2 size={15} strokeWidth={1.5} aria-hidden="true" />,
+        onClick: () => removeTask(task),
+      },
+    ];
+  }
+
   const customAddedCount = tasks.filter((t) => !t.id.startsWith('sample-')).length;
   const deletedSampleCount = deletedIds.size;
   const statTotal = usingSample ? Math.max(0, 156 + customAddedCount - deletedSampleCount) : tasks.length;
@@ -610,20 +615,16 @@ function AllTasksWorkspace({ initialView }: { initialView?: ViewId }) {
     : tasks.filter((t) => isOverdue(t)).length;
   const statOverdue = String(overdueNum);
   const completionPct = statTotal > 0 ? Math.round((statDone / statTotal) * 100) : 0;
-  const activeMenuTask =
-    menuTaskId !== null
-      ? paged.find((t) => t.id === menuTaskId) ?? tasks.find((t) => t.id === menuTaskId) ?? null
-      : null;
 
-  const projectSelectOptions: SelectOption<string>[] = [
-    { value: '', label: 'Tất cả' },
+  const projectSelectOptions = [
+    { value: FILTER_ALL, label: 'Tất cả' },
     ...Array.from(new Set(tasks.map((t) => t.project).filter(Boolean) as string[])).map((proj) => ({
       value: proj,
       label: proj,
     })),
   ];
-  const assigneeSelectOptions: SelectOption<string>[] = [
-    { value: '', label: 'Tất cả' },
+  const assigneeSelectOptions = [
+    { value: FILTER_ALL, label: 'Tất cả' },
     ...(people.length > 0
       ? people.map((p) => ({ value: p.id, label: p.name }))
       : Array.from(new Set(tasks.map((t) => t.assigneeName))).map((name) => ({
@@ -637,31 +638,35 @@ function AllTasksWorkspace({ initialView }: { initialView?: ViewId }) {
   if (isOverview) {
     return (
       <>
-        <QTaskOverview
-          tasks={tasks}
-          statTotal={statTotal}
-          statInProgress={statInProgress}
-          statDone={statDone}
-          statOverdue={statOverdue}
-          completionPct={completionPct}
-          onCreateTask={() => setCreating(true)}
-          onSelectTask={(task) => setSelectedId(task.id)}
-          isOverdue={isOverdue}
-        />
+        <div {...stylex.props(qtaskStyles.splitBody)}>
+          <div {...stylex.props(qtaskStyles.splitMain)}>
+            <QTaskOverview
+              tasks={tasks}
+              statTotal={statTotal}
+              statInProgress={statInProgress}
+              statDone={statDone}
+              statOverdue={statOverdue}
+              completionPct={completionPct}
+              onCreateTask={() => setCreating(true)}
+              onSelectTask={(task) => setSelectedId(task.id)}
+              isOverdue={isOverdue}
+            />
+          </div>
 
-        <TaskDetailDrawer
-          task={selected}
-          departmentName={selected ? departmentName(selected.departmentId, selected.departmentName) : 'Nhân sự'}
-          pending={selected ? pendingIds.has(selected.id) : false}
-          onClose={() => setSelectedId(null)}
-          onStatusChange={(status) => {
-            if (selected) void changeStatus(selected, status);
-          }}
-          onComplete={() => {
-            if (selected) void changeStatus(selected, 'Hoàn thành');
-          }}
-          currentUserName={me.name ?? 'Minh Khôi'}
-        />
+          <TaskDetailDrawer
+            task={selected}
+            departmentName={selected ? departmentName(selected.departmentId, selected.departmentName) : 'Nhân sự'}
+            pending={selected ? pendingIds.has(selected.id) : false}
+            onClose={() => setSelectedId(null)}
+            onStatusChange={(status) => {
+              if (selected) void changeStatus(selected, status);
+            }}
+            onComplete={() => {
+              if (selected) void changeStatus(selected, 'Hoàn thành');
+            }}
+            currentUserName={me.name ?? 'Minh Khôi'}
+          />
+        </div>
 
         <CreateTaskModal
           open={creating}
@@ -678,64 +683,134 @@ function AllTasksWorkspace({ initialView }: { initialView?: ViewId }) {
 
   if (initialLoading) {
     return (
-      <section className="qx-page qtk-table-loading" aria-label="Tất cả công việc" role="status" aria-busy="true">
-        <div className="qtk-table-skeleton__head" />
-        <div className="qtk-table-skeleton__rows">
-          {Array.from({ length: 7 }, (_, index) => <div key={index} />)}
-        </div>
+      <section aria-label="Tất cả công việc" {...stylex.props(qtaskStyles.page)}>
+        <LoadingSkeleton rows={7} label="Đang tải danh sách công việc" />
       </section>
     );
   }
 
-  return (
-    <section className="qx-page" aria-label="Tất cả công việc">
-      {usingSample ? <div className="qx-badge qx-badge--amber" style={{ marginBottom: 12 }}>Dữ liệu mẫu</div> : null}
-      <header className="qx-page-head">
-        <div>
-          <h1>Tất cả công việc</h1>
-          <p>Quản lý công việc của các nhóm trên cùng một không gian</p>
-        </div>
-        <div className="qx-actions">
-          <button type="button" className="qx-btn" onClick={exportReport}>
-            <Download size={16} strokeWidth={1.5} aria-hidden="true" />
-            Xuất báo cáo
-          </button>
-          <button type="button" className="qx-btn qx-btn--primary" onClick={() => setCreating(true)}>
-            <Plus size={16} strokeWidth={1.5} aria-hidden="true" />
-            Giao việc
-          </button>
-        </div>
-      </header>
+  const filterPopoverContent = (
+    <div role="region" aria-label="Bộ lọc bảng công việc" {...stylex.props(qtaskStyles.filterPanel)}>
+      <Selector
+        label="Trạng thái"
+        size="sm"
+        width="100%"
+        value={filters.status ?? FILTER_ALL}
+        options={STATUS_FILTER_OPTIONS}
+        onChange={(value) => {
+          const nextFilters = { ...filters, status: value === FILTER_ALL ? undefined : value };
+          setPage(1);
+          setFilters(nextFilters);
+          syncUrl({ filters: nextFilters, page: 1 });
+        }}
+      />
 
-      <div className="qx-stats">
-        <article className="qx-stat">
-          <span className="qx-stat__label">Tổng công việc</span>
-          <div className="qx-stat__value">{statTotal}</div>
-          <div className="qx-stat__note">Trong toàn doanh nghiệp</div>
-        </article>
+      <Selector
+        label="Dự án"
+        size="sm"
+        width="100%"
+        value={filters.project ?? FILTER_ALL}
+        options={projectSelectOptions}
+        onChange={(value) => {
+          const nextFilters = { ...filters, project: value === FILTER_ALL ? undefined : value };
+          setPage(1);
+          setFilters(nextFilters);
+          syncUrl({ filters: nextFilters, page: 1 });
+        }}
+      />
 
-        <article className="qx-stat">
-          <span className="qx-stat__label">Đang thực hiện</span>
-          <div className="qx-stat__value">{statInProgress}</div>
-          <div className="qx-stat__note">
-            {usingSample
-              ? 'Chiếm 27% tổng số'
-              : `Chiếm ${statTotal > 0 ? Math.round((statInProgress / statTotal) * 100) : 0}% tổng số`}
-          </div>
-        </article>
+      <Selector
+        label="Người phụ trách"
+        size="sm"
+        width="100%"
+        value={filters.assigneeId ?? FILTER_ALL}
+        options={assigneeSelectOptions}
+        onChange={(value) => {
+          const nextFilters = { ...filters, assigneeId: value === FILTER_ALL ? undefined : value };
+          setPage(1);
+          setFilters(nextFilters);
+          syncUrl({ filters: nextFilters, page: 1 });
+        }}
+      />
 
-        <article className="qx-stat">
-          <span className="qx-stat__label">Hoàn thành</span>
-          <div className="qx-stat__value">{statDone}</div>
-          <div className="qx-stat__note">{`Tỷ lệ hoàn thành ${completionPct}%`}</div>
-        </article>
-
-        <article className="qx-stat">
-          <span className="qx-stat__label">Quá hạn</span>
-          <div className="qx-stat__value">{statOverdue}</div>
-          <div className="qx-stat__note">Cần theo dõi</div>
-        </article>
+      <div {...stylex.props(qtaskStyles.filterActions)}>
+        <Button
+          variant="ghost"
+          size="sm"
+          label="Đặt lại"
+          onClick={() => {
+            setFilters({});
+            setPage(1);
+            syncUrl({ filters: {}, page: 1 });
+            setFilterOpen(false);
+          }}
+        />
+        <Button variant="secondary" size="sm" label="Áp dụng" onClick={() => setFilterOpen(false)} />
       </div>
+    </div>
+  );
+
+  return (
+    <section aria-label="Tất cả công việc" {...stylex.props(qtaskStyles.page)}>
+      <PageHeader
+        title="Tất cả công việc"
+        subtitle="Quản lý công việc của các nhóm trên cùng một không gian"
+        badge={usingSample ? { label: 'Dữ liệu mẫu', variant: 'warning' } : undefined}
+        actions={
+          <>
+            <Button
+              variant="secondary"
+              label="Xuất báo cáo"
+              icon={<Download size={16} strokeWidth={1.5} aria-hidden="true" />}
+              onClick={exportReport}
+            />
+            <Button
+              variant="primary"
+              label="Giao việc"
+              icon={<Plus size={16} strokeWidth={1.5} aria-hidden="true" />}
+              onClick={() => {
+                setFilterOpen(false);
+                setCreating(true);
+              }}
+            />
+          </>
+        }
+      />
+
+      <KpiGrid
+        ariaLabel="Chỉ số công việc"
+        items={[
+          {
+            id: 'total',
+            label: 'Tổng công việc',
+            value: statTotal,
+            note: 'Trong toàn doanh nghiệp',
+          },
+          {
+            id: 'in-progress',
+            label: 'Đang thực hiện',
+            value: statInProgress,
+            note: usingSample
+              ? 'Chiếm 27% tổng số'
+              : `Chiếm ${statTotal > 0 ? Math.round((statInProgress / statTotal) * 100) : 0}% tổng số`,
+            tone: 'info',
+          },
+          {
+            id: 'done',
+            label: 'Hoàn thành',
+            value: statDone,
+            note: `Tỷ lệ hoàn thành ${completionPct}%`,
+            tone: 'success',
+          },
+          {
+            id: 'overdue',
+            label: 'Quá hạn',
+            value: statOverdue,
+            note: 'Cần theo dõi',
+            tone: overdueNum > 0 ? 'error' : 'neutral',
+          },
+        ]}
+      />
 
       {loadError ? (
         <ErrorState
@@ -745,460 +820,342 @@ function AllTasksWorkspace({ initialView }: { initialView?: ViewId }) {
         />
       ) : null}
 
-      <div className="qx-card qtk-table-card">
-        <div className="qx-card__head">
-          <h2 className="qx-card__title">
-            Công việc
-            <span className="qx-count">{`${totalCount} mục`}</span>
-          </h2>
-          <div className="qtk-table-card__actions" ref={filterRef}>
-            <button
-              type="button"
-              className="qx-btn qx-btn--sm"
-              aria-pressed={viewMode === 'cards'}
-              onClick={() => setViewMode((v) => (v === 'table' ? 'cards' : 'table'))}
-            >
-              {viewMode === 'table' ? (
-                <>
-                  <List size={16} strokeWidth={1.5} aria-hidden="true" />
-                  Chế độ bảng
-                </>
-              ) : (
-                <>
-                  <LayoutGrid size={16} strokeWidth={1.5} aria-hidden="true" />
-                  Chế độ thẻ
-                </>
-              )}
-            </button>
-            <button
-              type="button"
-              className="qx-btn qx-btn--sm"
-              aria-expanded={filterOpen}
-              onClick={() => setFilterOpen((v) => !v)}
-            >
-              <ListFilter size={16} strokeWidth={1.5} aria-hidden="true" />
-              Lọc
-            </button>
+      <div {...stylex.props(qtaskStyles.splitBody)}>
+        <div {...stylex.props(qtaskStyles.splitMain)}>
+          <Card padding={0} xstyle={qtaskStyles.sectionCard}>
+            <div {...stylex.props(qtaskStyles.cardHeadBar)}>
+              <HStack gap={2} vAlign="center">
+                <Heading level={2}>Công việc</Heading>
+                <Badge variant="neutral" label={`${totalCount} mục`} />
+              </HStack>
 
-            {filterOpen ? (
-              <div className="qtk-popover" role="region" aria-label="Bộ lọc bảng công việc">
-                <div className="qtk-popover__field">
-                  <label htmlFor="qtk-ws-filter-status" className="qtk-popover__label">
-                    Trạng thái
-                  </label>
-                  <Select
-                    id="qtk-ws-filter-status"
-                    aria-label="Trạng thái"
-                    controlSize="sm"
-                    value={filters.status ?? ''}
-                    options={STATUS_FILTER_OPTIONS}
-                    onValueChange={(value) => {
-                      const nextFilters = { ...filters, status: value || undefined };
-                      setPage(1);
-                      setFilters(nextFilters);
-                      syncUrl({ filters: nextFilters, page: 1 });
-                    }}
-                  />
-                </div>
+              <HStack gap={2} vAlign="center" wrap="wrap">
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  label={viewMode === 'table' ? 'Chế độ bảng' : 'Chế độ thẻ'}
+                  icon={
+                    viewMode === 'table' ? (
+                      <List size={15} strokeWidth={1.5} aria-hidden="true" />
+                    ) : (
+                      <LayoutGrid size={15} strokeWidth={1.5} aria-hidden="true" />
+                    )
+                  }
+                  aria-pressed={viewMode === 'cards'}
+                  onClick={() => setViewMode((v) => (v === 'table' ? 'cards' : 'table'))}
+                />
 
-                <div className="qtk-popover__field">
-                  <label htmlFor="qtk-ws-filter-project" className="qtk-popover__label">
-                    Dự án
-                  </label>
-                  <Select
-                    id="qtk-ws-filter-project"
-                    aria-label="Dự án"
-                    controlSize="sm"
-                    value={filters.project ?? ''}
-                    options={projectSelectOptions}
-                    onValueChange={(value) => {
-                      const nextFilters = { ...filters, project: value || undefined };
-                      setPage(1);
-                      setFilters(nextFilters);
-                      syncUrl({ filters: nextFilters, page: 1 });
-                    }}
-                  />
-                </div>
-
-                <div className="qtk-popover__field">
-                  <label htmlFor="qtk-ws-filter-assignee" className="qtk-popover__label">
-                    Người phụ trách
-                  </label>
-                  <Select
-                    id="qtk-ws-filter-assignee"
-                    aria-label="Người phụ trách"
-                    controlSize="sm"
-                    value={filters.assigneeId ?? ''}
-                    options={assigneeSelectOptions}
-                    onValueChange={(value) => {
-                      const nextFilters = { ...filters, assigneeId: value || undefined };
-                      setPage(1);
-                      setFilters(nextFilters);
-                      syncUrl({ filters: nextFilters, page: 1 });
-                    }}
-                  />
-                </div>
-
-                <div className="qtk-popover__actions">
-                  <button
-                    type="button"
-                    className="qx-btn qx-btn--sm qx-btn--ghost"
-                    onClick={() => {
-                      setFilters({});
-                      setPage(1);
-                      syncUrl({ filters: {}, page: 1 });
-                      setFilterOpen(false);
-                    }}
-                  >
-                    Đặt lại
-                  </button>
-                  <button
-                    type="button"
-                    className="qx-btn qx-btn--sm"
-                    onClick={() => setFilterOpen(false)}
-                  >
-                    Áp dụng
-                  </button>
-                </div>
-              </div>
-            ) : null}
-          </div>
-        </div>
-
-        <div className="qtk-table-toolbar">
-          <div className="qx-tabs" role="tablist" aria-label="Phạm vi công việc">
-            {VIEWS.map((tabItem) => (
-              <button
-                key={tabItem.id}
-                type="button"
-                role="tab"
-                className="qx-tab"
-                aria-selected={view === tabItem.id}
-                onClick={() => changeView(tabItem.id)}
-              >
-                {tabItem.label}
-              </button>
-            ))}
-          </div>
-
-          <label className="qx-field-search">
-            <Search size={16} strokeWidth={1.5} aria-hidden="true" />
-            <input
-              type="search"
-              aria-label="Tìm theo tên hoặc mã công việc"
-              placeholder="Tìm theo tên hoặc mã công việc"
-              value={query}
-              onChange={(event) => {
-                const nextQuery = event.target.value;
-                setPage(1);
-                setQuery(nextQuery);
-                syncUrl({ q: nextQuery, page: 1 });
-              }}
-            />
-          </label>
-        </div>
-
-        {viewMode === 'table' ? (
-          <div className="qtk-table-scroll">
-            <table className="qx-table qtk-table">
-              <thead>
-                <tr>
-                  <th scope="col">Mã</th>
-                  <th scope="col">Công việc</th>
-                  <th scope="col">Dự án</th>
-                  <th scope="col">Gói thầu</th>
-                  <th scope="col">Người phụ trách</th>
-                  <th scope="col">Thời hạn</th>
-                  <th scope="col">Trạng thái</th>
-                  <th scope="col" aria-label="Thao tác" />
-                </tr>
-              </thead>
-              <tbody>
-                {paged.length === 0 ? (
-                  <tr>
-                    <td colSpan={8} style={{ textAlign: 'center', color: 'var(--qs-fg-muted)', height: 108 }}>
-                      Không có công việc nào khớp với lựa chọn hiện tại
-                    </td>
-                  </tr>
-                ) : (
-                  paged.map((task) => {
-                    const badgeLabel = task.displayStatus ?? task.status;
-                    const workPackage = workPackages.find((row) => row.id === task.workPackageId) ?? null;
-                    const isSelected = selected?.id === task.id;
-                    const isMenuOpen = menuTaskId === task.id;
-                    return (
-                      <tr
-                        key={task.id}
-                        className={`is-clickable${isSelected ? ' is-selected' : ''}`}
-                        aria-selected={isSelected}
-                        tabIndex={0}
-                        onClick={() => setSelectedId(task.id)}
-                        onKeyDown={(event) => {
-                          if (event.key === 'Enter' || event.key === ' ') {
-                            event.preventDefault();
-                            setSelectedId(task.id);
-                          }
-                        }}
-                      >
-                        <td>
-                          <span className="qtk-code">{task.code}</span>
-                        </td>
-                        <td>
-                          <span className="qtk-task-title">{task.title}</span>
-                        </td>
-                        <td>{task.project ?? departmentName(task.departmentId, task.departmentName)}</td>
-                        <td>
-                          {workPackage ? (
-                            <span title={workPackage.project?.name ?? ''}>{workPackage.name}</span>
-                          ) : (
-                            <span className="qtk-muted">—</span>
-                          )}
-                        </td>
-                        <td>
-                          <span className="qx-person">
-                            <span className="qx-avatar qx-avatar--sm qtk-avatar-cell" aria-hidden="true">
-                              {initials(task.assigneeName)}
-                            </span>
-                            <span>{task.assigneeName}</span>
-                          </span>
-                        </td>
-                        <td>{formatDueDate(task.dueDate)}</td>
-                        <td>
-                          <span className={getStatusBadgeClass(badgeLabel)}>{badgeLabel}</span>
-                        </td>
-                        <td>
-                          <div className="qtk-row-actions">
-                            <button
-                              type="button"
-                              className="qtk-row-more"
-                              aria-label={`Thao tác ${task.title}`}
-                              aria-haspopup="menu"
-                              aria-expanded={isMenuOpen}
-                              onClick={(event) => {
-                                event.stopPropagation();
-                                toggleRowMenu(task.id, event.currentTarget);
-                              }}
-                            >
-                              <MoreHorizontal size={16} strokeWidth={1.5} aria-hidden="true" />
-                            </button>
-                          </div>
-                        </td>
-                      </tr>
-                    );
-                  })
-                )}
-              </tbody>
-            </table>
-          </div>
-        ) : paged.length === 0 ? (
-          <div style={{ padding: 28, textAlign: 'center', color: 'var(--qs-fg-muted)', fontSize: 13 }}>
-            Không có công việc nào khớp với lựa chọn hiện tại
-          </div>
-        ) : (
-          <div className="qtk-cards-grid">
-            {paged.map((task) => {
-              const badgeLabel = task.displayStatus ?? task.status;
-              const isSelected = selected?.id === task.id;
-              const isMenuOpen = menuTaskId === task.id;
-              return (
-                <article
-                  key={task.id}
-                  className={`qtk-task-card${isSelected ? ' is-selected' : ''}`}
-                  onClick={() => setSelectedId(task.id)}
+                <Popover
+                  isOpen={filterOpen}
+                  onOpenChange={setFilterOpen}
+                  label="Bộ lọc bảng công việc"
+                  placement="below"
+                  alignment="end"
+                  width={280}
+                  hasLightDismiss={false}
+                  content={filterOpen ? filterPopoverContent : null}
                 >
-                  <div className="qtk-task-card__head">
-                    <span className="qtk-code">{task.code}</span>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                      <span className={getStatusBadgeClass(badgeLabel)}>{badgeLabel}</span>
-                      <div className="qtk-row-actions">
-                        <button
-                          type="button"
-                          className="qtk-row-more"
-                          aria-label={`Thao tác ${task.title}`}
-                          aria-haspopup="menu"
-                          aria-expanded={isMenuOpen}
-                          onClick={(event) => {
-                            event.stopPropagation();
-                            toggleRowMenu(task.id, event.currentTarget);
-                          }}
-                        >
-                          <MoreHorizontal size={16} strokeWidth={1.5} aria-hidden="true" />
-                        </button>
-                      </div>
-                    </div>
-                  </div>
+                  <Button
+                    variant="secondary"
+                    size="sm"
+                    label="Lọc"
+                    icon={<ListFilter size={15} strokeWidth={1.5} aria-hidden="true" />}
+                  />
+                </Popover>
+              </HStack>
+            </div>
 
-                  <h3 className="qtk-task-card__title">
-                    <button
-                      type="button"
-                      className="qtk-proj-title-btn"
-                      onClick={(event) => {
-                        event.stopPropagation();
-                        setSelectedId(task.id);
-                      }}
+            <div {...stylex.props(qtaskStyles.cardToolbar)}>
+              <div {...stylex.props(qtaskStyles.tabStripWrap)}>
+                <TabList
+                  value={view}
+                  onChange={(nextView) => changeView(nextView as ViewId)}
+                  size="sm"
+                  role="tablist"
+                  aria-label="Phạm vi công việc"
+                >
+                  {VIEWS.map((tabItem) => (
+                    <Tab
+                      key={tabItem.id}
+                      value={tabItem.id}
+                      label={tabItem.label}
+                      panelId={viewPanelId}
+                    />
+                  ))}
+                </TabList>
+              </div>
+
+              <div {...stylex.props(qtaskStyles.toolbarSearch)}>
+                <TextInput
+                  type="search"
+                  label="Tìm theo tên hoặc mã công việc"
+                  isLabelHidden
+                  placeholder="Tìm theo tên hoặc mã công việc"
+                  startIcon={<Search size={15} strokeWidth={1.5} aria-hidden="true" />}
+                  hasClear
+                  size="sm"
+                  width="100%"
+                  value={query}
+                  onChange={(nextQuery) => {
+                    setPage(1);
+                    setQuery(nextQuery);
+                    syncUrl({ q: nextQuery, page: 1 });
+                  }}
+                />
+              </div>
+            </div>
+
+            <div id={viewPanelId} role="tabpanel">
+            {viewMode === 'table' ? (
+              paged.length === 0 ? (
+                <div {...stylex.props(qtaskStyles.emptyPad)}>
+                  <EmptyState
+                    title="Không có công việc nào khớp với lựa chọn hiện tại"
+                    description="Thử thay đổi bộ lọc, phạm vi hoặc từ khóa tìm kiếm."
+                  />
+                </div>
+              ) : (
+                <div {...stylex.props(qtaskStyles.tableScroll)}>
+                  <Table density="balanced" dividers="rows" hasHover>
+                    <TableHeader>
+                      <TableRow isHeaderRow>
+                        <TableHeaderCell>Mã</TableHeaderCell>
+                        <TableHeaderCell>Công việc</TableHeaderCell>
+                        <TableHeaderCell>Dự án</TableHeaderCell>
+                        <TableHeaderCell>Gói thầu</TableHeaderCell>
+                        <TableHeaderCell>Người phụ trách</TableHeaderCell>
+                        <TableHeaderCell>Thời hạn</TableHeaderCell>
+                        <TableHeaderCell>Trạng thái</TableHeaderCell>
+                        <TableHeaderCell aria-label="Thao tác" />
+                      </TableRow>
+                    </TableHeader>
+                    <TableBody>
+                      {paged.map((task) => {
+                        const badgeLabel = task.displayStatus ?? task.status;
+                        const workPackage =
+                          workPackages.find((row) => row.id === task.workPackageId) ?? null;
+                        const isSelected = selected?.id === task.id;
+                        return (
+                          <TableRow
+                            key={task.id}
+                            xstyle={
+                              isSelected
+                                ? [qtaskStyles.clickableTableRow, qtaskStyles.selectedTableRow]
+                                : [qtaskStyles.clickableTableRow]
+                            }
+                            data-selected={isSelected ? 'true' : undefined}
+                            onClick={() => setSelectedId(task.id)}
+                          >
+                            <TableCell>
+                              <Text type="code" size="sm" color="secondary" hasTabularNumbers>
+                                {task.code}
+                              </Text>
+                            </TableCell>
+                            <TableCell xstyle={qtaskStyles.tableTitleCell}>
+                              <button
+                                type="button"
+                                {...stylex.props(qtaskStyles.tableTitleBtn)}
+                                aria-current={isSelected ? 'true' : undefined}
+                                onClick={(event) => {
+                                  event.stopPropagation();
+                                  setSelectedId(task.id);
+                                }}
+                              >
+                                {task.title}
+                              </button>
+                            </TableCell>
+                            <TableCell>
+                              <Text size="sm">
+                                {task.project ?? departmentName(task.departmentId, task.departmentName)}
+                              </Text>
+                            </TableCell>
+                            <TableCell>
+                              {workPackage ? (
+                                <span title={workPackage.project?.name ?? ''}>
+                                  <Text size="sm">{workPackage.name}</Text>
+                                </span>
+                              ) : (
+                                <Text size="sm" color="secondary">
+                                  —
+                                </Text>
+                              )}
+                            </TableCell>
+                            <TableCell>
+                              <HStack gap={2} vAlign="center">
+                                <Avatar name={task.assigneeName} size="sm" tooltip={false} />
+                                <Text size="sm">{task.assigneeName}</Text>
+                              </HStack>
+                            </TableCell>
+                            <TableCell>
+                              <Text size="sm" hasTabularNumbers>
+                                {formatDueDate(task.dueDate)}
+                              </Text>
+                            </TableCell>
+                            <TableCell>
+                              <Badge variant={getStatusBadgeVariant(badgeLabel)} label={badgeLabel} />
+                            </TableCell>
+                            <TableCell>
+                              <div
+                                {...stylex.props(qtaskStyles.interactiveSlot)}
+                                onClick={(event) => event.stopPropagation()}
+                              >
+                                <MoreMenu
+                                  label={`Thao tác ${task.title}`}
+                                  size="sm"
+                                  variant="ghost"
+                                  placement="below"
+                                  alignment="end"
+                                  items={buildRowMenuItems(task)}
+                                />
+                              </div>
+                            </TableCell>
+                          </TableRow>
+                        );
+                      })}
+                    </TableBody>
+                  </Table>
+                </div>
+              )
+            ) : paged.length === 0 ? (
+              <div {...stylex.props(qtaskStyles.emptyPad)}>
+                <EmptyState
+                  title="Không có công việc nào khớp với lựa chọn hiện tại"
+                  description="Thử thay đổi bộ lọc, phạm vi hoặc từ khóa tìm kiếm."
+                />
+              </div>
+            ) : (
+              <div {...stylex.props(qtaskStyles.cardsGrid)}>
+                {paged.map((task) => {
+                  const badgeLabel = task.displayStatus ?? task.status;
+                  const isSelected = selected?.id === task.id;
+                  return (
+                    <Card
+                      key={task.id}
+                      padding={4}
+                      xstyle={[qtaskStyles.taskCard, isSelected && qtaskStyles.taskCardSelected]}
+                      onClick={() => setSelectedId(task.id)}
                     >
-                      {task.title}
-                    </button>
-                  </h3>
+                      <div {...stylex.props(qtaskStyles.taskCardBody)}>
+                        <HStack gap={2} hAlign="between" vAlign="center">
+                          <Text type="code" size="sm" color="secondary" hasTabularNumbers>
+                            {task.code}
+                          </Text>
+                          <HStack gap={1.5} vAlign="center">
+                            <Badge variant={getStatusBadgeVariant(badgeLabel)} label={badgeLabel} />
+                            <div
+                              {...stylex.props(qtaskStyles.interactiveSlot)}
+                              onClick={(event) => event.stopPropagation()}
+                            >
+                              <MoreMenu
+                                label={`Thao tác ${task.title}`}
+                                size="sm"
+                                variant="ghost"
+                                placement="below"
+                                alignment="end"
+                                items={buildRowMenuItems(task)}
+                              />
+                            </div>
+                          </HStack>
+                        </HStack>
 
-                  <div className="qtk-task-card__meta">
-                    <span>{task.project ?? departmentName(task.departmentId, task.departmentName)}</span>
-                    <span className={getPriorityBadgeClass(task.priority)}>
-                      {task.priority ?? 'Ưu tiên cao'}
-                    </span>
-                  </div>
+                        <Heading level={3}>
+                          <button
+                            type="button"
+                            {...stylex.props(qtaskStyles.tableTitleBtn)}
+                            aria-current={isSelected ? 'true' : undefined}
+                            onClick={(event) => {
+                              event.stopPropagation();
+                              setSelectedId(task.id);
+                            }}
+                          >
+                            {task.title}
+                          </button>
+                        </Heading>
 
-                  <div className="qtk-task-card__foot">
-                    <span className="qx-person">
-                      <span className="qx-avatar qx-avatar--sm qtk-avatar-cell" aria-hidden="true">
-                        {initials(task.assigneeName)}
-                      </span>
-                      <span>{task.assigneeName}</span>
-                    </span>
-                    <span className="qtk-code">{formatDueDate(task.dueDate)}</span>
-                  </div>
-                </article>
-              );
-            })}
-          </div>
-        )}
+                        <HStack gap={2} hAlign="between" vAlign="center" wrap="wrap">
+                          <Text type="supporting" color="secondary">
+                            {task.project ?? departmentName(task.departmentId, task.departmentName)}
+                          </Text>
+                          <Badge
+                            variant={getPriorityBadgeVariant(task.priority)}
+                            label={task.priority ?? 'Ưu tiên cao'}
+                          />
+                        </HStack>
 
-        <div className="qx-card__foot qtk-card-foot">
-          <span>{`Hiển thị ${paged.length} trên ${totalCount} công việc`}</span>
-          <div className="qtk-pager">
-            {safePage > 1 ? (
-              <button
-                type="button"
-                className="qtk-pager__btn"
-                aria-label="Trang trước"
-                onClick={() => {
-                  const prevPage = Math.max(1, safePage - 1);
-                  setPage(prevPage);
-                  syncUrl({ page: prevPage });
-                }}
-              >
-                <ChevronLeft size={16} strokeWidth={1.5} aria-hidden="true" />
-              </button>
-            ) : null}
-            <span>{`Trang ${safePage} / ${totalPages}`}</span>
-            <button
-              type="button"
-              className="qtk-pager__btn"
-              aria-label="Trang sau"
-              disabled={safePage >= totalPages}
-              onClick={() => {
-                const nextPage = Math.min(totalPages, safePage + 1);
-                setPage(nextPage);
-                syncUrl({ page: nextPage });
-              }}
-            >
-              <ChevronRight size={16} strokeWidth={1.5} aria-hidden="true" />
-            </button>
-          </div>
-        </div>
-      </div>
-
-      {activeMenuTask && typeof document !== 'undefined'
-        ? createPortal(
-            <div
-              className="qtk-row-menu"
-              role="menu"
-              aria-label={`Thao tác ${activeMenuTask.code}`}
-              style={{
-                position: 'fixed',
-                top: menuPos.top,
-                left: menuPos.left,
-                zIndex: 140,
-              }}
-              onClick={(event) => event.stopPropagation()}
-              onKeyDown={(event) => {
-                const items = Array.from(
-                  event.currentTarget.querySelectorAll<HTMLElement>('[role="menuitem"]:not(:disabled)'),
-                );
-                if (items.length === 0) return;
-                const active = document.activeElement as HTMLElement | null;
-                const idx = active ? items.indexOf(active) : -1;
-                if (event.key === 'ArrowDown') {
-                  event.preventDefault();
-                  items[(idx + 1) % items.length]?.focus();
-                } else if (event.key === 'ArrowUp') {
-                  event.preventDefault();
-                  items[(idx - 1 + items.length) % items.length]?.focus();
-                } else if (event.key === 'Home') {
-                  event.preventDefault();
-                  items[0]?.focus();
-                } else if (event.key === 'End') {
-                  event.preventDefault();
-                  items[items.length - 1]?.focus();
-                } else if (event.key === 'Escape') {
-                  event.preventDefault();
-                  setMenuTaskId(null);
-                }
-              }}
-            >
-              <button
-                type="button"
-                role="menuitem"
-                className="qtk-row-menu__item"
-                onClick={() => {
-                  setMenuTaskId(null);
-                  setSelectedId(activeMenuTask.id);
-                }}
-              >
-                <Eye size={16} strokeWidth={1.5} aria-hidden="true" />
-                Xem chi tiết
-              </button>
-              <button
-                type="button"
-                role="menuitem"
-                className="qtk-row-menu__item"
-                onClick={() => {
-                  setMenuTaskId(null);
-                  void changeStatus(
-                    activeMenuTask,
-                    activeMenuTask.status === 'Hoàn thành' ? 'Đang làm' : 'Hoàn thành',
+                        <HStack
+                          gap={2}
+                          hAlign="between"
+                          vAlign="center"
+                          xstyle={qtaskStyles.taskCardFoot}
+                        >
+                          <HStack gap={2} vAlign="center">
+                            <Avatar name={task.assigneeName} size="sm" tooltip={false} />
+                            <Text size="sm">{task.assigneeName}</Text>
+                          </HStack>
+                          <Text type="supporting" color="secondary" hasTabularNumbers>
+                            {formatDueDate(task.dueDate)}
+                          </Text>
+                        </HStack>
+                      </div>
+                    </Card>
                   );
-                }}
-              >
-                <Check size={16} strokeWidth={1.5} aria-hidden="true" />
-                {activeMenuTask.status === 'Hoàn thành' ? 'Mở lại việc' : 'Hoàn thành'}
-              </button>
-              <button
-                type="button"
-                role="menuitem"
-                className="qtk-row-menu__item"
-                onClick={() => cyclePriority(activeMenuTask)}
-              >
-                <Flag size={16} strokeWidth={1.5} aria-hidden="true" />
-                Chuyển ưu tiên
-              </button>
-              <button
-                type="button"
-                role="menuitem"
-                className="qtk-row-menu__item qtk-row-menu__item--danger"
-                onClick={() => removeTask(activeMenuTask)}
-              >
-                <Trash2 size={16} strokeWidth={1.5} aria-hidden="true" />
-                Xóa
-              </button>
-            </div>,
-            document.body,
-          )
-        : null}
+                })}
+              </div>
+            )}
+            </div>
 
-      <TaskDetailDrawer
-        task={selected}
-        departmentName={selected ? departmentName(selected.departmentId, selected.departmentName) : 'Nhân sự'}
-        pending={selected ? pendingIds.has(selected.id) : false}
-        onClose={() => setSelectedId(null)}
-        onStatusChange={(status) => {
-          if (selected) void changeStatus(selected, status);
-        }}
-        onComplete={() => {
-          if (selected) void changeStatus(selected, 'Hoàn thành');
-        }}
-        currentUserName={me.name ?? 'Minh Khôi'}
-      />
+            <div {...stylex.props(qtaskStyles.cardFootBar)}>
+              <Text type="supporting" color="secondary" hasTabularNumbers>
+                {`Hiển thị ${paged.length} trên ${totalCount} công việc`}
+              </Text>
+              <HStack gap={2} vAlign="center">
+                {safePage > 1 ? (
+                  <IconButton
+                    variant="secondary"
+                    size="sm"
+                    label="Trang trước"
+                    icon={<ChevronLeft size={16} strokeWidth={1.5} aria-hidden="true" />}
+                    onClick={() => {
+                      const prevPage = Math.max(1, safePage - 1);
+                      setPage(prevPage);
+                      syncUrl({ page: prevPage });
+                    }}
+                  />
+                ) : null}
+                <Text type="supporting" color="secondary" hasTabularNumbers>
+                  {`Trang ${safePage} / ${totalPages}`}
+                </Text>
+                <IconButton
+                  variant="secondary"
+                  size="sm"
+                  label="Trang sau"
+                  icon={<ChevronRight size={16} strokeWidth={1.5} aria-hidden="true" />}
+                  isDisabled={safePage >= totalPages}
+                  onClick={() => {
+                    const nextPage = Math.min(totalPages, safePage + 1);
+                    setPage(nextPage);
+                    syncUrl({ page: nextPage });
+                  }}
+                />
+              </HStack>
+            </div>
+          </Card>
+        </div>
+
+        <TaskDetailDrawer
+          task={selected}
+          departmentName={selected ? departmentName(selected.departmentId, selected.departmentName) : 'Nhân sự'}
+          pending={selected ? pendingIds.has(selected.id) : false}
+          onClose={() => setSelectedId(null)}
+          onStatusChange={(status) => {
+            if (selected) void changeStatus(selected, status);
+          }}
+          onComplete={() => {
+            if (selected) void changeStatus(selected, 'Hoàn thành');
+          }}
+          currentUserName={me.name ?? 'Minh Khôi'}
+        />
+      </div>
 
       <CreateTaskModal
         open={creating}

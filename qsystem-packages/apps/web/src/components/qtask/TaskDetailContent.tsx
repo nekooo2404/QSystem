@@ -1,16 +1,25 @@
 'use client';
 
 import * as React from 'react';
-import { Check, FileText, Paperclip, Plus, Send, X } from 'lucide-react';
-import { Select, useFloatingLayer, type SelectOption } from '@qsystem/ui';
+import { Avatar } from '@astryxdesign/core/Avatar';
+import { Badge, type BadgeVariant } from '@astryxdesign/core/Badge';
+import { Button } from '@astryxdesign/core/Button';
+import { Divider } from '@astryxdesign/core/Divider';
+import { Heading } from '@astryxdesign/core/Heading';
+import { HStack } from '@astryxdesign/core/HStack';
+import { IconButton } from '@astryxdesign/core/IconButton';
+import { MetadataList, MetadataListItem } from '@astryxdesign/core/MetadataList';
+import { Selector } from '@astryxdesign/core/Selector';
+import { Tab, TabList } from '@astryxdesign/core/TabList';
+import { Text } from '@astryxdesign/core/Text';
+import { TextInput } from '@astryxdesign/core/TextInput';
+import { VStack } from '@astryxdesign/core/VStack';
+import * as stylex from '@stylexjs/stylex';
+import { Check, FileText, Paperclip, Plus, Send } from 'lucide-react';
 import { TASK_STATUSES, type TaskStatus } from '../../lib/adapters/tasks.adapter';
 import { apiFetch } from '../../lib/api/client';
-
-const TASK_STATUS_OPTIONS: readonly SelectOption<TaskStatus>[] = TASK_STATUSES.map((status) => ({
-  value: status,
-  label: status,
-}));
 import { addLocalDaysIso, formatDdMmYyyy, formatLocalTimeHm } from '../../lib/date';
+import { DetailDrawer } from '../ui';
 import {
   loadTaskExtras,
   saveTaskExtras,
@@ -19,8 +28,14 @@ import {
   type TaskHistoryEntry,
   type TaskViewItem,
 } from './qtask.storage';
+import { qtaskStyles } from './qtask.styles';
 
 export type { TaskComment, TaskViewItem };
+
+const TASK_STATUS_OPTIONS = TASK_STATUSES.map((status) => ({
+  value: status,
+  label: status,
+}));
 
 export const SAMPLE_PEOPLE = [
   { id: 'la', name: 'Lan Anh' },
@@ -174,32 +189,31 @@ export function formatDueDate(due: string): string {
   return formatDdMmYyyy(due);
 }
 
-export function getStatusBadgeClass(label: string): string {
+export function getStatusBadgeVariant(label: string): BadgeVariant {
   switch (label) {
     case 'Đang làm':
     case 'Đang thực hiện':
-      return 'qx-badge qx-badge--blue';
+      return 'info';
     case 'Chờ duyệt':
-      return 'qx-badge qx-badge--amber';
     case 'Ưu tiên':
     case 'Ưu tiên cao':
-      return 'qx-badge qx-badge--amber';
+      return 'warning';
     case 'Hoàn thành':
     case 'Đã xong':
-      return 'qx-badge qx-badge--green';
+      return 'success';
     case 'Quá hạn':
     case 'Cần xử lý':
-      return 'qx-badge qx-badge--red';
+      return 'error';
     case 'Cần làm':
     default:
-      return 'qx-badge';
+      return 'neutral';
   }
 }
 
-export function getPriorityBadgeClass(priority?: string): string {
-  if (priority === 'Trung bình') return 'qx-badge qx-badge--blue';
-  if (priority === 'Thấp') return 'qx-badge';
-  return 'qx-badge qx-badge--amber';
+export function getPriorityBadgeVariant(priority?: string): BadgeVariant {
+  if (priority === 'Trung bình') return 'info';
+  if (priority === 'Thấp') return 'neutral';
+  return 'warning';
 }
 
 const PANEL_TABS = ['trao-doi', 'tep-dinh-kem', 'lich-su'] as const;
@@ -215,12 +229,12 @@ interface TaskDetailContentProps {
 export function TaskDetailContent({
   task,
   departmentName,
-  pending,
-  onStatusChange,
   currentUserName = 'Minh Khôi',
 }: TaskDetailContentProps) {
   const [tab, setTab] = React.useState<(typeof PANEL_TABS)[number]>('trao-doi');
-  const [commentsByTask, setCommentsByTask] = React.useState<Record<string, TaskComment[]>>(() => loadTaskExtras().comments);
+  const [commentsByTask, setCommentsByTask] = React.useState<Record<string, TaskComment[]>>(
+    () => loadTaskExtras().comments,
+  );
   const [attachmentsByTask, setAttachmentsByTask] = React.useState<Record<string, TaskAttachment[]>>(
     () => loadTaskExtras().attachments,
   );
@@ -230,6 +244,7 @@ export function TaskDetailContent({
   const [draft, setDraft] = React.useState('');
   const commentInputRef = React.useRef<HTMLInputElement>(null);
   const attachInputRef = React.useRef<HTMLInputElement>(null);
+  const detailPanelId = React.useId();
   const prevStatusRef = React.useRef<{ id: string; status: TaskStatus }>({
     id: task.id,
     status: task.status,
@@ -248,44 +263,51 @@ export function TaskDetailContent({
     if (process.env.NODE_ENV === 'test' || task.isSample || task.id.startsWith('sample-')) return;
     let active = true;
     Promise.all([
-      apiFetch<Array<{ id: string; text: string; createdAt: string; author?: { name?: string } }>>(`/api/org/tasks/${task.id}/comments`),
-      apiFetch<Array<{ id: string; text: string; createdAt: string; actor?: { name?: string } }>>(`/api/org/tasks/${task.id}/history`),
-      apiFetch<Array<{ id: string; name: string; size: number | null; createdAt: string }>>(`/api/org/tasks/${task.id}/attachments`),
-    ]).then(([commentsRows, historyRows, attachmentRows]) => {
-      if (!active) return;
-      const safeComments = Array.isArray(commentsRows) ? commentsRows : [];
-      const safeHistory = Array.isArray(historyRows) ? historyRows : [];
-      const safeAttachments = Array.isArray(attachmentRows) ? attachmentRows : [];
-      setCommentsByTask((current) => ({
-        ...current,
-        [task.id]: safeComments.map((item) => ({
-          id: item.id,
-          author: item.author?.name ?? 'Người dùng',
-          initials: initials(item.author?.name),
-          time: formatLocalTimeHm(new Date(item.createdAt)),
-          text: item.text,
-        })),
-      }));
-      setHistoryByTask((current) => ({
-        ...current,
-        [task.id]: safeHistory.map((item) => ({
-          id: item.id,
-          text: item.text,
-          time: formatLocalTimeHm(new Date(item.createdAt)),
-        })),
-      }));
-      setAttachmentsByTask((current) => ({
-        ...current,
-        [task.id]: safeAttachments.map((item) => ({
-          id: item.id,
-          name: item.name,
-          size: item.size ? `${Math.max(1, Math.round(item.size / 1024))} KB` : 'Tệp đính kèm',
-        })),
-      }));
-    }).catch(() => {
-      // Keep the existing task snapshot visible; mutation errors are surfaced
-      // when the user submits a write.
-    });
+      apiFetch<Array<{ id: string; text: string; createdAt: string; author?: { name?: string } }>>(
+        `/api/org/tasks/${task.id}/comments`,
+      ),
+      apiFetch<Array<{ id: string; text: string; createdAt: string; actor?: { name?: string } }>>(
+        `/api/org/tasks/${task.id}/history`,
+      ),
+      apiFetch<Array<{ id: string; name: string; size: number | null; createdAt: string }>>(
+        `/api/org/tasks/${task.id}/attachments`,
+      ),
+    ])
+      .then(([commentsRows, historyRows, attachmentRows]) => {
+        if (!active) return;
+        const safeComments = Array.isArray(commentsRows) ? commentsRows : [];
+        const safeHistory = Array.isArray(historyRows) ? historyRows : [];
+        const safeAttachments = Array.isArray(attachmentRows) ? attachmentRows : [];
+        setCommentsByTask((current) => ({
+          ...current,
+          [task.id]: safeComments.map((item) => ({
+            id: item.id,
+            author: item.author?.name ?? 'Người dùng',
+            initials: initials(item.author?.name),
+            time: formatLocalTimeHm(new Date(item.createdAt)),
+            text: item.text,
+          })),
+        }));
+        setHistoryByTask((current) => ({
+          ...current,
+          [task.id]: safeHistory.map((item) => ({
+            id: item.id,
+            text: item.text,
+            time: formatLocalTimeHm(new Date(item.createdAt)),
+          })),
+        }));
+        setAttachmentsByTask((current) => ({
+          ...current,
+          [task.id]: safeAttachments.map((item) => ({
+            id: item.id,
+            name: item.name,
+            size: item.size ? `${Math.max(1, Math.round(item.size / 1024))} KB` : 'Tệp đính kèm',
+          })),
+        }));
+      })
+      .catch(() => {
+        // Keep the existing task snapshot visible; mutation errors are surfaced on write.
+      });
     return () => {
       active = false;
     };
@@ -330,7 +352,7 @@ export function TaskDetailContent({
       }
     }
     prevStatusRef.current = { id: task.id, status: task.status };
-  }, [task.id, task.status, currentUserName, baseHistory]);
+  }, [task.id, task.status, currentUserName, baseHistory, task.isSample]);
 
   const comments = commentsByTask[task.id] ?? task.comments ?? DEFAULT_COMMENTS;
   const project = task.detailProject ?? task.project ?? 'QSystem Core';
@@ -446,106 +468,98 @@ export function TaskDetailContent({
   }
 
   return (
-    <>
-      <section className="qtk-drawer__section" aria-label="Thông tin công việc">
-        <h3>Thông tin công việc</h3>
-        <dl className="qtk-info-list">
-          <div className="qtk-info-row">
-            <dt>Người phụ trách</dt>
-            <dd>{assignee}</dd>
-          </div>
-          <div className="qtk-info-row">
-            <dt>Thời hạn</dt>
-            <dd>{due}</dd>
-          </div>
-          <div className="qtk-info-row">
-            <dt>Dự án</dt>
-            <dd>{project}</dd>
-          </div>
-          <div className="qtk-info-row">
-            <dt>Phòng ban</dt>
-            <dd>{dept}</dd>
-          </div>
-        </dl>
+    <VStack gap={4}>
+      <section aria-label="Thông tin công việc" {...stylex.props(qtaskStyles.drawerSection)}>
+        <Heading level={3}>Thông tin công việc</Heading>
+        <MetadataList>
+          <MetadataListItem label="Người phụ trách">{assignee}</MetadataListItem>
+          <MetadataListItem label="Thời hạn">
+            <Text hasTabularNumbers>{due}</Text>
+          </MetadataListItem>
+          <MetadataListItem label="Dự án">{project}</MetadataListItem>
+          <MetadataListItem label="Phòng ban">{dept}</MetadataListItem>
+        </MetadataList>
       </section>
 
-      <hr className="qtk-drawer__divider" />
+      <Divider />
 
-      <section className="qtk-drawer__section" aria-label="Mô tả">
-        <h3>Mô tả</h3>
-        <p className="qtk-drawer__desc">{description}</p>
+      <section aria-label="Mô tả" {...stylex.props(qtaskStyles.drawerSection)}>
+        <Heading level={3}>Mô tả</Heading>
+        <Text as="p" size="sm" color="secondary">
+          {description}
+        </Text>
       </section>
 
-      <div className="qx-tabs qtk-drawer__tabs" role="tablist" aria-label="Nội dung chi tiết">
-        <button
-          type="button"
-          role="tab"
-          className="qx-tab"
-          aria-selected={tab === 'trao-doi'}
-          onClick={() => setTab('trao-doi')}
-        >
-          {`Trao đổi (${comments.length})`}
-        </button>
-        <button
-          type="button"
-          role="tab"
-          className="qx-tab"
-          aria-selected={tab === 'tep-dinh-kem'}
-          onClick={() => setTab('tep-dinh-kem')}
-        >
-          Tệp đính kèm
-        </button>
-        <button
-          type="button"
-          role="tab"
-          className="qx-tab"
-          aria-selected={tab === 'lich-su'}
-          onClick={() => setTab('lich-su')}
-        >
-          Lịch sử
-        </button>
-      </div>
+      <TabList
+        value={tab}
+        onChange={(nextTab) => setTab(nextTab as (typeof PANEL_TABS)[number])}
+        size="sm"
+        hasDivider
+        role="tablist"
+        aria-label="Nội dung chi tiết"
+      >
+        <Tab value="trao-doi" label={`Trao đổi (${comments.length})`} panelId={detailPanelId} />
+        <Tab value="tep-dinh-kem" label="Tệp đính kèm" panelId={detailPanelId} />
+        <Tab value="lich-su" label="Lịch sử" panelId={detailPanelId} />
+      </TabList>
 
+      <div id={detailPanelId} role="tabpanel">
       {tab === 'trao-doi' ? (
-        <>
-          <ul className="qtk-comments">
+        <div>
+          <ul {...stylex.props(qtaskStyles.plainList)}>
             {comments.map((comment) => (
-              <li key={comment.id} className="qtk-comment">
-                <span className="qx-avatar qx-avatar--sm qtk-avatar-cell" aria-hidden="true">
-                  {comment.initials}
-                </span>
-                <div className="qtk-comment__body">
-                  <div className="qtk-comment__head">
-                    <span className="qtk-comment__author">{comment.author}</span>
-                    <span className="qtk-comment__time">· {comment.time}</span>
-                  </div>
-                  <p className="qtk-comment__text">{comment.text}</p>
+              <li key={comment.id} {...stylex.props(qtaskStyles.commentRow)}>
+                <Avatar name={comment.author} size="sm" tooltip={false} />
+                <div {...stylex.props(qtaskStyles.commentBody)}>
+                  <HStack gap={1.5} vAlign="center" wrap="wrap">
+                    <Text size="sm" weight="semibold">
+                      {comment.author}
+                    </Text>
+                    <Text type="supporting" color="secondary" hasTabularNumbers>
+                      {`· ${comment.time}`}
+                    </Text>
+                  </HStack>
+                  <Text as="p" size="sm" color="secondary">
+                    {comment.text}
+                  </Text>
                 </div>
               </li>
             ))}
           </ul>
 
-          <form className="qtk-comment-form" onSubmit={submitComment}>
-            <input
-              ref={commentInputRef}
-              type="text"
-              className="qtk-input"
-              aria-label="Viết bình luận"
-              placeholder="Nhập nội dung bình luận"
-              value={draft}
-              onChange={(event) => setDraft(event.target.value)}
+          <form {...stylex.props(qtaskStyles.commentForm)} onSubmit={submitComment}>
+            <div {...stylex.props(qtaskStyles.commentInputWrap)}>
+              <TextInput
+                ref={commentInputRef}
+                label="Viết bình luận"
+                isLabelHidden
+                placeholder="Nhập nội dung bình luận"
+                size="sm"
+                width="100%"
+                value={draft}
+                onChange={setDraft}
+                onKeyDown={(event) => {
+                  if (event.key === 'Enter' && (event.nativeEvent.isComposing || event.keyCode === 229)) {
+                    event.preventDefault();
+                  }
+                }}
+              />
+            </div>
+            <IconButton
+              type="submit"
+              variant="primary"
+              size="sm"
+              label="Gửi bình luận"
+              icon={<Send size={15} strokeWidth={1.5} aria-hidden="true" />}
             />
-            <button type="submit" className="qtk-comment-send" aria-label="Gửi bình luận">
-              <Send size={16} strokeWidth={1.5} aria-hidden="true" />
-            </button>
           </form>
-        </>
+        </div>
       ) : tab === 'tep-dinh-kem' ? (
-        <div>
-          <div className="qtk-attach-bar">
-            <span className="qtk-drawer__empty">
+        <VStack gap={3}>
+          <HStack gap={2} hAlign="between" vAlign="center">
+            <Text type="supporting" color="secondary">
               {attachments.length > 0 ? `${attachments.length} tệp đính kèm` : 'Chưa có tệp nào đính kèm'}
-            </span>
+            </Text>
             <input
               ref={attachInputRef}
               type="file"
@@ -553,43 +567,49 @@ export function TaskDetailContent({
               hidden
               onChange={handleAttachFile}
             />
-            <button
-              type="button"
-              className="qx-btn qx-btn--sm"
+            <Button
+              variant="secondary"
+              size="sm"
+              label="Đính kèm tệp"
+              icon={<Plus size={15} strokeWidth={1.5} aria-hidden="true" />}
               onClick={() => attachInputRef.current?.click()}
-            >
-              <Plus size={16} strokeWidth={1.5} aria-hidden="true" />
-              Đính kèm tệp
-            </button>
-          </div>
-          {attachments.length === 0 ? null : (
-            <ul className="qtk-attach-list">
+            />
+          </HStack>
+          {attachments.length > 0 ? (
+            <ul {...stylex.props(qtaskStyles.plainList)}>
               {attachments.map((file) => (
-                <li key={file.id} className="qtk-attach-item">
-                  <span className="qx-person">
-                    <Paperclip size={16} strokeWidth={1.5} aria-hidden="true" />
-                    <span>{file.name}</span>
-                  </span>
-                  <span className="qtk-code">{file.size}</span>
+                <li key={file.id} {...stylex.props(qtaskStyles.detailListRow)}>
+                  <HStack gap={2} vAlign="center" xstyle={qtaskStyles.flexGrowMinZero}>
+                    <Paperclip size={15} strokeWidth={1.5} aria-hidden="true" />
+                    <Text size="sm" maxLines={1}>
+                      {file.name}
+                    </Text>
+                  </HStack>
+                  <Text type="supporting" color="secondary" hasTabularNumbers>
+                    {file.size}
+                  </Text>
                 </li>
               ))}
             </ul>
-          )}
-        </div>
+          ) : null}
+        </VStack>
       ) : (
-        <ul className="qtk-history-list">
+        <ul {...stylex.props(qtaskStyles.plainList)}>
           {history.map((item) => (
-            <li key={item.id} className="qtk-history-item">
-              <span className="qx-person">
-                <FileText size={16} strokeWidth={1.5} aria-hidden="true" />
-                <span>{item.text}</span>
-              </span>
-              <span className="qtk-code">{item.time}</span>
+            <li key={item.id} {...stylex.props(qtaskStyles.detailListRow)}>
+              <HStack gap={2} vAlign="center" xstyle={qtaskStyles.flexGrowMinZero}>
+                <FileText size={15} strokeWidth={1.5} aria-hidden="true" />
+                <Text size="sm">{item.text}</Text>
+              </HStack>
+              <Text type="supporting" color="secondary" hasTabularNumbers>
+                {item.time}
+              </Text>
             </li>
           ))}
         </ul>
       )}
-    </>
+      </div>
+    </VStack>
   );
 }
 
@@ -604,19 +624,20 @@ export function TaskDetailFooter({
 }) {
   const done = task.status === 'Hoàn thành';
   return (
-    <footer className="qtk-drawer__foot">
-      <span className="qtk-drawer__updated">{task.updatedLabel ?? 'Cập nhật 2 giờ trước'}</span>
-      <button
-        type="button"
-        className="qx-btn"
+    <div {...stylex.props(qtaskStyles.drawerFooterBar)}>
+      <Text type="supporting" color="secondary">
+        {task.updatedLabel ?? 'Cập nhật 2 giờ trước'}
+      </Text>
+      <Button
+        variant="secondary"
+        size="sm"
+        label={done ? 'Đã hoàn thành' : pending ? 'Đang lưu…' : 'Hoàn thành công việc'}
+        icon={<Check size={15} strokeWidth={1.5} aria-hidden="true" />}
+        isDisabled={done || pending}
+        isLoading={pending}
         onClick={onComplete}
-        disabled={done || pending}
-        aria-busy={pending}
-      >
-        <Check size={16} strokeWidth={1.5} aria-hidden="true" />
-        {done ? 'Đã hoàn thành' : pending ? 'Đang lưu…' : 'Hoàn thành công việc'}
-      </button>
-    </footer>
+      />
+    </div>
   );
 }
 
@@ -639,45 +660,36 @@ export function TaskDetailDrawer({
   onComplete,
   currentUserName,
 }: TaskDetailDrawerProps) {
-  const drawerRef = React.useRef<HTMLElement>(null);
-  useFloatingLayer(task !== null, onClose, true, { root: drawerRef, initialFocus: drawerRef });
-
-  if (!task) return null;
-
   return (
-    <>
-      <div className="qtk-drawer-backdrop" aria-hidden="true" onClick={onClose} />
-      <aside
-        ref={drawerRef}
-        className="qtk-drawer"
-        role="dialog"
-        aria-modal="true"
-        aria-label={task.title}
-        tabIndex={-1}
-      >
-        <header className="qtk-drawer__head">
-          <div className="qtk-drawer__top">
-            <span className="qtk-drawer__crumb">{`QTask / ${task.code}`}</span>
-            <button type="button" className="qx-icon-btn" aria-label="Đóng chi tiết" onClick={onClose}>
-              <X size={18} strokeWidth={1.5} aria-hidden="true" />
-            </button>
-          </div>
-          <h2 className="qtk-drawer__title">{task.title}</h2>
-          <div className="qtk-drawer__badges">
-            <Select<TaskStatus>
-              className="qtk-drawer__status-select"
-              aria-label="Trạng thái"
+    <DetailDrawer
+      open={task !== null}
+      onOpenChange={(nextOpen) => {
+        if (!nextOpen) onClose();
+      }}
+      title={task?.title ?? 'Chi tiết công việc'}
+      subtitle={task ? `QTask / ${task.code}` : undefined}
+      footer={task ? <TaskDetailFooter task={task} pending={pending} onComplete={onComplete} /> : undefined}
+    >
+      {task ? (
+        <VStack gap={4}>
+          <div {...stylex.props(qtaskStyles.drawerStatusRow)}>
+            <Selector
+              label="Trạng thái"
+              isLabelHidden
+              size="sm"
               value={task.status}
-              disabled={pending}
-              controlSize="sm"
+              isDisabled={pending}
               options={TASK_STATUS_OPTIONS}
-              onValueChange={onStatusChange}
+              onChange={(nextStatus) => onStatusChange(nextStatus as TaskStatus)}
             />
-            <span className={getPriorityBadgeClass(task.priority)}>{task.priority ?? 'Ưu tiên cao'}</span>
+            <Badge
+              variant={getPriorityBadgeVariant(task.priority)}
+              label={task.priority ?? 'Ưu tiên cao'}
+            />
           </div>
-        </header>
 
-        <div className="qtk-drawer__body">
+          <Divider />
+
           <TaskDetailContent
             task={task}
             departmentName={departmentName}
@@ -685,10 +697,8 @@ export function TaskDetailDrawer({
             onStatusChange={onStatusChange}
             currentUserName={currentUserName}
           />
-        </div>
-
-        <TaskDetailFooter task={task} pending={pending} onComplete={onComplete} />
-      </aside>
-    </>
+        </VStack>
+      ) : null}
+    </DetailDrawer>
   );
 }
