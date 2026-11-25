@@ -97,8 +97,8 @@ test.describe('QSystem Console Responsive Dark/Light & Live Persistence E2E', ()
     await waitForShellReady(page);
     await setTheme(page, 'dark');
 
-    await page.getByLabel('Email công việc', { exact: true }).fill(E2E_EMAIL);
-    await page.getByLabel('Mật khẩu', { exact: true }).fill(E2E_PASSWORD);
+    await page.getByLabel(/Email công việc/).fill(E2E_EMAIL);
+    await page.getByRole('group', { name: 'Mật khẩu' }).locator('input').fill(E2E_PASSWORD);
     await page.getByRole('button', { name: 'Đăng nhập', exact: true }).click();
 
     await page.waitForURL((url) => url.pathname === '/');
@@ -129,10 +129,10 @@ test.describe('QSystem Console Responsive Dark/Light & Live Persistence E2E', ()
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.goto('/account');
     await waitForShellReady(page);
-    await switchThemeOnAccount(page, 'dark');
-    const accountDark = await readThemeState(page);
     await switchThemeOnAccount(page, 'light');
     const accountLight = await readThemeState(page);
+    await switchThemeOnAccount(page, 'dark');
+    const accountDark = await readThemeState(page);
     assertDistinctThemeLuminance(accountDark.bodyBg, accountLight.bodyBg, '/account');
 
     await switchThemeOnAccount(page, 'system');
@@ -155,7 +155,7 @@ test.describe('QSystem Console Responsive Dark/Light & Live Persistence E2E', ()
     await expect(userDialog).toBeVisible();
     await userDialog.getByLabel(/Họ và tên/).fill(newStaffName);
     await userDialog.getByLabel(/Email công việc/).fill(newStaffEmail);
-    await userDialog.getByLabel(/Mật khẩu tạm/).fill('StaffPass!2026');
+    await userDialog.getByRole('group', { name: /Mật khẩu tạm/ }).locator('input').fill('StaffPass!2026');
     await userDialog.getByRole('button', { name: 'Tạo nhân sự' }).click();
     await expect(userDialog).toBeHidden();
     await expect(page.getByText(newStaffName).first()).toBeVisible();

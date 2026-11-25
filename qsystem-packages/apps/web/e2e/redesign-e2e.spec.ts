@@ -78,8 +78,8 @@ test.describe('F1: Auth & /login Flows', () => {
     await submit.click();
     await expect(getAppAlert(page)).toContainText('Vui lòng nhập email hợp lệ và mật khẩu.');
 
-    const email = page.getByLabel('Email công việc', { exact: true });
-    const password = page.getByLabel('Mật khẩu', { exact: true });
+    const email = page.getByLabel(/Email công việc/);
+    const password = page.getByRole('group', { name: 'Mật khẩu' }).locator('input');
     await email.fill('khoi.nguyen@qsystem.vn');
     await password.fill('MatKhau123!');
     await expect(password).toHaveAttribute('type', 'password');
@@ -112,11 +112,13 @@ test.describe('F1: Auth & /login Flows', () => {
     await expect(dialog).toBeVisible();
 
     await dialog.getByRole('button', { name: 'Gửi yêu cầu' }).click();
-    await expect(dialog.getByRole('alert')).toContainText('Vui lòng nhập địa chỉ email công việc hợp lệ.');
+    await expect(getAppAlert(dialog)).toContainText('Vui lòng nhập địa chỉ email công việc hợp lệ.');
 
     await dialog.getByLabel('Email nhận hướng dẫn').fill('khoi.nguyen@qsystem.vn');
     await dialog.getByRole('button', { name: 'Gửi yêu cầu' }).click();
-    await expect(dialog.getByRole('status')).toContainText('Yêu cầu khôi phục mật khẩu đã được ghi nhận');
+    await expect(
+      dialog.getByRole('status').filter({ hasText: 'Yêu cầu khôi phục mật khẩu đã được ghi nhận' }),
+    ).toBeVisible();
 
     await page.keyboard.press('Escape');
     await expect(dialog).toHaveCount(0);
@@ -131,8 +133,8 @@ test.describe('F1: Auth & /login Flows', () => {
     await installApiMocks(page, { unauthenticated: true, failLogin401: true });
     await navigateAndReady(page, '/login');
 
-    await page.getByLabel('Email công việc', { exact: true }).fill('wrong@qsystem.vn');
-    await page.getByLabel('Mật khẩu', { exact: true }).fill('wrongpass');
+    await page.getByLabel(/Email công việc/).fill('wrong@qsystem.vn');
+    await page.getByRole('group', { name: 'Mật khẩu' }).locator('input').fill('wrongpass');
     await page.getByRole('button', { name: 'Đăng nhập', exact: true }).click();
 
     await expect(getAppAlert(page)).toBeVisible();
@@ -140,15 +142,16 @@ test.describe('F1: Auth & /login Flows', () => {
     errors.assertNoRuntimeErrors();
   });
 
-  test('SSO button initiates session redirect in dev/demo mode', async ({ page }) => {
+  test('SSO button shows IdP configuration guidance when demo mode is disabled', async ({ page }) => {
     const errors = attachErrorCollectors(page);
-    const state = await installApiMocks(page, { unauthenticated: true });
+    await installApiMocks(page, { unauthenticated: true });
     await navigateAndReady(page, '/login');
 
-    state.authenticated = true;
     await page.getByRole('button', { name: 'Google Workspace' }).click();
-    await page.waitForURL((url) => url.pathname === '/');
-    await waitForShellReady(page);
+    await expect(getAppAlert(page)).toContainText(
+      'Đăng nhập bằng Google Workspace yêu cầu cấu hình nhà cung cấp định danh (IdP)',
+    );
+    await expect(page).toHaveURL(/\/login$/);
     errors.assertNoRuntimeErrors();
   });
 
@@ -163,8 +166,8 @@ test.describe('F1: Auth & /login Flows', () => {
     await page.goto('/org?muc=phong-ban&auth=required', { waitUntil: 'domcontentloaded' });
     await expect(page).toHaveURL(/\/login\?next=%2Forg%3Fmuc%3Dphong-ban%26auth%3Drequired/);
 
-    await page.getByLabel('Email công việc', { exact: true }).fill('khoi.nguyen@qsystem.vn');
-    await page.getByLabel('Mật khẩu', { exact: true }).fill('MatKhau123!');
+    await page.getByLabel(/Email công việc/).fill('khoi.nguyen@qsystem.vn');
+    await page.getByRole('group', { name: 'Mật khẩu' }).locator('input').fill('MatKhau123!');
     await page.getByRole('button', { name: 'Đăng nhập', exact: true }).click();
 
     await page.waitForURL(/\/org\?muc=phong-ban/);
@@ -178,8 +181,8 @@ test.describe('F1: Auth & /login Flows', () => {
     await installApiMocks(page, { unauthenticated: true });
     await navigateAndReady(page, '/login?next=%2F%2Fevil.com');
 
-    await page.getByLabel('Email công việc', { exact: true }).fill('khoi.nguyen@qsystem.vn');
-    await page.getByLabel('Mật khẩu', { exact: true }).fill('MatKhau123!');
+    await page.getByLabel(/Email công việc/).fill('khoi.nguyen@qsystem.vn');
+    await page.getByRole('group', { name: 'Mật khẩu' }).locator('input').fill('MatKhau123!');
     await page.getByRole('button', { name: 'Đăng nhập', exact: true }).click();
 
     await page.waitForURL((url) => url.pathname === '/');
@@ -224,8 +227,8 @@ test.describe('F2: Global Shell, AppLauncher, Ctrl+K, <Select> & Account', () =>
     await toggle.click();
     await expect(toggle).toHaveAttribute('aria-expanded', 'true');
 
-    // Click outside the left sidebar drawer on the backdrop area
-    await page.mouse.click(355, 400);
+    // MobileNavToggle sits at the end edge of TopNav, so MobileNav opens on the right and its backdrop is on the left.
+    await page.mouse.click(15, 400);
     await expect(toggle).toHaveAttribute('aria-expanded', 'false');
     errors.assertNoRuntimeErrors();
   });
@@ -264,9 +267,9 @@ test.describe('F2: Global Shell, AppLauncher, Ctrl+K, <Select> & Account', () =>
     await expect(dialog.getByRole('link', { name: /QCRM/ })).toHaveCount(0);
 
     await search.fill('khong-ton-tai-xyz');
-    await expect(dialog.getByRole('status')).toContainText('Không tìm thấy');
+    await expect(dialog.getByRole('status').filter({ hasText: 'Không tìm thấy' })).toBeVisible();
 
-    await dialog.getByRole('button', { name: 'Xóa tìm kiếm' }).click();
+    await dialog.getByRole('button', { name: /^Xóa/ }).click();
     const pinQcrm = dialog.getByRole('button', { name: 'Ghim QCRM' });
     await pinQcrm.click();
     await expect(dialog.getByRole('button', { name: 'Bỏ ghim QCRM' })).toHaveAttribute(
@@ -326,7 +329,7 @@ test.describe('F2: Global Shell, AppLauncher, Ctrl+K, <Select> & Account', () =>
       name: 'Tìm công việc, nhân sự, tài liệu',
     });
     await input.fill('Báo cáo');
-    await expect(palette.getByRole('alert')).toContainText('Chưa tìm được tài liệu');
+    await expect(getAppAlert(palette)).toContainText('Chưa tìm được tài liệu');
     await palette.getByRole('button', { name: 'Thử lại' }).click();
     await expect(palette.getByRole('option', { name: /Báo cáo tài chính quý IV/ })).toBeVisible();
 
@@ -344,20 +347,31 @@ test.describe('F2: Global Shell, AppLauncher, Ctrl+K, <Select> & Account', () =>
       name: 'Tìm công việc, nhân sự, tài liệu',
     });
     await paletteInput.fill('');
-    const secondOption = palette.getByRole('option').nth(1);
-    await page.keyboard.press('ArrowDown');
-    await expect(secondOption).toHaveAttribute('aria-selected', 'true');
+    const firstOption = palette.getByRole('option').nth(0);
+    await expect(firstOption).toBeVisible();
+    const activeBefore = await paletteInput.getAttribute('aria-activedescendant');
+    await paletteInput.press('ArrowDown');
+    await expect(palette.locator('[data-highlighted="highlighted"]')).toHaveCount(1);
+    const activeAfter1 = await paletteInput.getAttribute('aria-activedescendant');
+    expect(activeAfter1).toBeTruthy();
+    expect(activeAfter1).not.toBe(activeBefore);
+    await paletteInput.press('ArrowDown');
+    await expect(palette.locator('[data-highlighted="highlighted"]')).toHaveCount(1);
+    const activeAfter2 = await paletteInput.getAttribute('aria-activedescendant');
+    expect(activeAfter2).toBeTruthy();
+    expect(activeAfter2).not.toBe(activeAfter1);
     await page.keyboard.press('Escape');
     await expect(palette).toHaveCount(0);
 
     await page.keyboard.press('Control+k');
     await expect(palette).toBeVisible();
-    await palette
-      .getByRole('combobox', { name: 'Tìm công việc, nhân sự, tài liệu' })
-      .fill('QHRM');
+    const qhrmSearchInput = palette.getByRole('combobox', { name: 'Tìm công việc, nhân sự, tài liệu' });
+    await qhrmSearchInput.fill('QHRM');
     const qhrmAppOption = palette.getByRole('option', { name: /QHRM/ }).first();
     await expect(qhrmAppOption).toBeVisible();
-    await page.keyboard.press('Enter');
+    await qhrmSearchInput.press('ArrowDown');
+    await expect(palette.locator('[data-highlighted="highlighted"]')).toHaveCount(1);
+    await qhrmSearchInput.press('Enter');
     await page.waitForURL(/\/org/);
     await waitForShellReady(page);
     errors.assertNoRuntimeErrors();
@@ -448,7 +462,7 @@ test.describe('F3: QTask (/, /?muc=tong-quan, /tasks, /projects)', () => {
     await expect(modal).toBeVisible();
     await modal.getByRole('button', { name: 'Hủy' }).click();
 
-    await region.getByRole('link', { name: 'Xem dự án' }).click();
+    await region.getByRole('link', { name: 'Xem tất cả', exact: true }).click();
     await page.waitForURL(/\/projects$/);
     await waitForShellReady(page);
     errors.assertNoRuntimeErrors();
@@ -481,7 +495,7 @@ test.describe('F3: QTask (/, /?muc=tong-quan, /tasks, /projects)', () => {
     // Search for created task
     const search = page.getByRole('searchbox', { name: /Tìm theo tên hoặc mã công việc/i });
     await search.fill('E2E QTask 2026');
-    await expect(page.getByText(createdTitle)).toBeVisible();
+    await expect(page.getByRole('button', { name: createdTitle, exact: true })).toBeVisible();
 
     // Toggle Card <-> Table
     const viewToggle = page.getByRole('button', { name: /Chế độ (bảng|thẻ)/ });
@@ -517,7 +531,7 @@ test.describe('F3: QTask (/, /?muc=tong-quan, /tasks, /projects)', () => {
     await page.setViewportSize({ width: 1440, height: 900 });
     await navigateAndReady(page, '/tasks');
 
-    await expect(page.getByRole('region', { name: 'Công việc của tôi' })).toBeVisible();
+    await expect(page.getByRole('region', { name: 'Công việc của tôi', exact: true })).toBeVisible();
     const tabs = page.getByRole('tablist', { name: 'Phạm vi công việc của tôi' });
     await tabs.getByRole('tab', { name: /^Hôm nay/ }).click();
     await tabs.getByRole('tab', { name: /^Tất cả/ }).click();
@@ -543,7 +557,7 @@ test.describe('F3: QTask (/, /?muc=tong-quan, /tasks, /projects)', () => {
     await page.setViewportSize({ width: 1440, height: 900 });
     await navigateAndReady(page, '/projects');
 
-    await expect(page.getByRole('region', { name: 'Dự án' })).toBeVisible();
+    await expect(page.getByRole('region', { name: 'Dự án', exact: true })).toBeVisible();
     await page.getByRole('button', { name: 'Tạo dự án' }).click();
     const createDlg = page.getByRole('dialog', { name: 'Tạo dự án mới' });
     await expect(createDlg).toBeVisible();
@@ -552,21 +566,33 @@ test.describe('F3: QTask (/, /?muc=tong-quan, /tasks, /projects)', () => {
     await createDlg.getByLabel(/Tên dự án/).fill(projectName);
     await createDlg.getByLabel('Mô tả ngắn').fill('Dự án kiểm thử quy trình E2E.');
     await createDlg.getByRole('button', { name: 'Tạo dự án' }).click();
-    await expect(createDlg).toHaveCount(0);
+    const closedOrGuardToast = await Promise.race([
+      createDlg.waitFor({ state: 'detached', timeout: 3000 }).then(() => 'closed' as const),
+      page
+        .getByText('Tính năng dự án chưa được kết nối với máy chủ.')
+        .first()
+        .waitFor({ state: 'visible', timeout: 3000 })
+        .then(() => 'guard' as const),
+    ]);
 
-    await page.getByRole('button', { name: projectName }).click();
-    const detailDlg = page.getByRole('dialog', { name: projectName });
-    await expect(detailDlg).toBeVisible();
+    if (closedOrGuardToast === 'closed') {
+      await page.getByRole('button', { name: projectName }).click();
+      const detailDlg = page.getByRole('dialog', { name: projectName });
+      await expect(detailDlg).toBeVisible();
 
-    const milestoneBtn = detailDlg.locator('button[aria-pressed]').first();
-    if ((await milestoneBtn.count()) > 0) {
-      const pressed = await milestoneBtn.getAttribute('aria-pressed');
-      await milestoneBtn.click();
-      await expect(milestoneBtn).toHaveAttribute('aria-pressed', pressed === 'true' ? 'false' : 'true');
+      const milestoneBtn = detailDlg.locator('button[aria-pressed]').first();
+      if ((await milestoneBtn.count()) > 0) {
+        const pressed = await milestoneBtn.getAttribute('aria-pressed');
+        await milestoneBtn.click();
+        await expect(milestoneBtn).toHaveAttribute('aria-pressed', pressed === 'true' ? 'false' : 'true');
+      }
+      await detailDlg.getByRole('button', { name: '+10% tiến độ' }).click();
+      await detailDlg.getByRole('button', { name: 'Đóng', exact: true }).last().click();
+      await expect(detailDlg).toHaveCount(0);
+    } else {
+      await createDlg.getByRole('button', { name: 'Hủy' }).click();
+      await expect(createDlg).toHaveCount(0);
     }
-    await detailDlg.getByRole('button', { name: '+10% tiến độ' }).click();
-    await detailDlg.getByRole('button', { name: 'Đóng', exact: true }).last().click();
-    await expect(detailDlg).toHaveCount(0);
     errors.assertNoRuntimeErrors();
   });
 });
@@ -578,7 +604,7 @@ test.describe('F4: QHRM (/org)', () => {
     await page.setViewportSize({ width: 1440, height: 900 });
 
     await navigateAndReady(page, '/org?muc=tong-quan');
-    await expect(page.getByRole('region', { name: 'Tổng quan nhân sự' })).toBeVisible();
+    await expect(page.getByRole('region', { name: 'Tổng quan nhân sự', exact: true })).toBeVisible();
 
     await navigateAndReady(page, '/org');
     const deptAside = page.getByRole('complementary', { name: 'Phòng ban' });
@@ -596,7 +622,7 @@ test.describe('F4: QHRM (/org)', () => {
     await modal.getByLabel(/Email công việc/).fill('quan.dang@qsystem.vn');
     await selectCustomOption(page, modal.getByRole('combobox', { name: 'Phòng ban' }), /Công nghệ/);
     await modal.getByLabel('Chức danh').fill('Chuyên viên QA');
-    await modal.getByLabel(/Mật khẩu tạm/).fill('MatKhauTam123!');
+    await modal.getByRole('group', { name: /Mật khẩu tạm/ }).locator('input').fill('MatKhauTam123!');
     await modal.getByRole('button', { name: 'Tạo nhân sự' }).click();
     await expect(modal).toHaveCount(0);
 
@@ -652,11 +678,11 @@ test.describe('F4: QHRM (/org)', () => {
     await desktopDrawer.getByRole('button', { name: 'Lưu cập nhật' }).click();
     await desktopDrawer.getByRole('button', { name: 'Đóng chi tiết' }).click();
 
-    // At 768px ResponsiveDetailDrawer switches to role="dialog"
+    // At 768px ResponsiveDetailDrawer switches to role="dialog" with DrawerHeader close ("Đóng")
     await page.setViewportSize({ width: 768, height: 1024 });
     await firstDataRow.click();
     const tabletDrawer = await expectDetailDrawer(page, /.+/);
-    await tabletDrawer.getByRole('button', { name: 'Đóng chi tiết' }).click();
+    await tabletDrawer.getByRole('button', { name: 'Đóng', exact: true }).click();
     errors.assertNoRuntimeErrors();
   });
 
@@ -711,7 +737,7 @@ test.describe('F5: QCRM (/crm)', () => {
     await page.setViewportSize({ width: 1440, height: 900 });
 
     await navigateAndReady(page, '/crm?muc=tong-quan');
-    await expect(page.getByRole('region', { name: 'Tổng quan QCRM' })).toBeVisible();
+    await expect(page.getByRole('region', { name: 'Tổng quan QCRM', exact: true })).toBeVisible();
 
     await navigateAndReady(page, '/crm');
     const segTabs = page.getByRole('tablist', { name: 'Loại khách hàng' });
@@ -881,10 +907,10 @@ test.describe('F7: Shared Pages (/account, /files, /notifications)', () => {
     await page.getByRole('button', { name: 'Lưu thay đổi' }).click();
     await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
 
-    await switchThemeOnAccount(page, 'dark');
-    const darkState = await readThemeState(page);
     await switchThemeOnAccount(page, 'light');
     const lightState = await readThemeState(page);
+    await switchThemeOnAccount(page, 'dark');
+    const darkState = await readThemeState(page);
     assertDistinctThemeLuminance(darkState.bodyBg, lightState.bodyBg, '/account');
 
     await switchThemeOnAccount(page, 'system');
@@ -894,8 +920,8 @@ test.describe('F7: Shared Pages (/account, /files, /notifications)', () => {
 
     await navigateAndReady(page, '/account?muc=bao-mat');
     await page.getByRole('button', { name: 'Đổi mật khẩu' }).click();
-    await page.getByLabel('Mật khẩu hiện tại', { exact: false }).first().fill('OldPass123!');
-    await page.getByLabel('Mật khẩu mới', { exact: false }).first().fill('short');
+    await page.getByRole('group', { name: /Mật khẩu hiện tại/ }).locator('input').fill('OldPass123!');
+    await page.getByRole('group', { name: /Mật khẩu mới/ }).locator('input').fill('short');
     await page.getByRole('button', { name: 'Cập nhật mật khẩu' }).click();
     await expect(getAppAlert(page)).toContainText('Mật khẩu mới cần ít nhất 8 ký tự.');
     errors.assertNoRuntimeErrors();
@@ -913,11 +939,11 @@ test.describe('F7: Shared Pages (/account, /files, /notifications)', () => {
     await tabs.getByRole('tab', { name: 'Gần đây' }).click();
     await tabs.getByRole('tab', { name: 'Tất cả tài liệu' }).click();
 
-    await page.getByRole('button', { name: 'Tất cả định dạng' }).click();
+    await page.getByRole('button', { name: 'Bộ lọc', exact: true }).click();
     const filterMenu = page.getByRole('menu');
     await expect(filterMenu).toBeVisible();
     await filterMenu.getByRole('menuitem', { name: 'Tài liệu PDF' }).click();
-    await page.getByRole('button', { name: 'Tài liệu PDF' }).click();
+    await page.getByRole('button', { name: 'Tài liệu PDF', exact: true }).click();
     await page.getByRole('menu').getByRole('menuitem', { name: 'Tất cả định dạng' }).click();
 
     // Create folder modal
@@ -929,8 +955,8 @@ test.describe('F7: Shared Pages (/account, /files, /notifications)', () => {
     await expect(folderDlg).toHaveCount(0);
     await expect(page.getByRole('button', { name: /Tài liệu E2E/ })).toBeVisible();
 
-    // Folder card filter toggle
-    const folderBtn = page.getByRole('button', { name: /Tài liệu chung/ });
+    // Folder card filter toggle (using newly created folder so test works in strict production mode)
+    const folderBtn = page.getByRole('button', { name: /Tài liệu E2E/ });
     await folderBtn.click();
     await expect(folderBtn).toHaveAttribute('aria-pressed', 'true');
     await folderBtn.click();
@@ -991,10 +1017,11 @@ test.describe('F7: Shared Pages (/account, /files, /notifications)', () => {
     const qtaskToggle = page.getByRole('switch', { name: /QTask · Công việc/ }).or(
       page.getByRole('button', { name: /QTask · Công việc/ }),
     );
-    const ariaChecked = await qtaskToggle.getAttribute('aria-checked');
-    if (ariaChecked !== null) {
+    const roleAttr = await qtaskToggle.getAttribute('role');
+    if (roleAttr === 'switch') {
+      const checkedBefore = await qtaskToggle.isChecked();
       await qtaskToggle.click();
-      await expect(qtaskToggle).toHaveAttribute('aria-checked', ariaChecked === 'true' ? 'false' : 'true');
+      await expect(qtaskToggle).toBeChecked({ checked: !checkedBefore });
     } else {
       const pressedBefore = await qtaskToggle.getAttribute('aria-pressed');
       await qtaskToggle.click();

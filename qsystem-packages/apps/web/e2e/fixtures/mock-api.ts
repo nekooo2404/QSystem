@@ -109,11 +109,30 @@ export interface MockSearchHit {
   [k: string]: unknown;
 }
 
+export interface MockLeaveRow {
+  id: string;
+  code: string;
+  userId: string;
+  fromDate: string;
+  toDate: string;
+  days: number;
+  reason: string;
+  type: string;
+  status: 'PENDING' | 'APPROVED' | 'REJECTED';
+  reviewerId: string | null;
+  rejectionReason: string | null;
+  createdAt: string;
+  reviewedAt: string | null;
+  user?: { id: string; name: string; email: string; departmentId: string | null };
+  reviewer?: { id: string; name: string } | null;
+}
+
 export interface MockApiState {
   authenticated: boolean;
   me: MeResponse;
   departments: MockDepartment[];
   users: MockOrgUser[];
+  leaves: MockLeaveRow[];
   tasks: MockTaskRow[];
   customers: MockCustomerRow[];
   posts: MockSocialPost[];
@@ -532,11 +551,59 @@ export function createMockApiState(options?: { role?: Role; unauthenticated?: bo
     { id: 'doc-3', title: 'Kế hoạch triển khai khách hàng doanh nghiệp', kind: 'Kinh doanh', href: '/crm' },
   ];
 
+  const leaves: MockLeaveRow[] = [
+    {
+      id: 'leave-seed-1',
+      code: 'NP-101',
+      userId: 'u-emp-01',
+      fromDate: tomorrow,
+      toDate: tomorrow,
+      days: 1,
+      reason: 'Khám sức khỏe định kỳ.',
+      type: 'Phép năm',
+      status: 'PENDING',
+      reviewerId: null,
+      rejectionReason: null,
+      createdAt: '2026-11-18T08:00:00Z',
+      reviewedAt: null,
+      user: {
+        id: 'u-emp-01',
+        name: 'Lê Hoàng Nam',
+        email: 'nam.le@qsystem.vn',
+        departmentId: 'dept-tech',
+      },
+      reviewer: null,
+    },
+    {
+      id: 'leave-seed-2',
+      code: 'NP-102',
+      userId: 'u-mgr-01',
+      fromDate: nextWeek,
+      toDate: nextWeek,
+      days: 1,
+      reason: 'Giải quyết việc gia đình.',
+      type: 'Phép năm',
+      status: 'PENDING',
+      reviewerId: null,
+      rejectionReason: null,
+      createdAt: '2026-11-18T09:00:00Z',
+      reviewedAt: null,
+      user: {
+        id: 'u-mgr-01',
+        name: 'Trần Lan Anh',
+        email: 'anh.tran@qsystem.vn',
+        departmentId: 'dept-tech',
+      },
+      reviewer: null,
+    },
+  ];
+
   return {
     authenticated: !options?.unauthenticated,
     me,
     departments,
     users,
+    leaves,
     tasks,
     customers,
     posts,
@@ -700,6 +767,136 @@ export async function installApiMocks(page: Page, options: MockApiOptions = {}):
       return;
     }
 
+    if (pathname === '/api/org/work-packages' && method === 'GET') {
+      await route.fulfill({ status: 200, json: [] });
+      return;
+    }
+
+    if (pathname === '/api/org/projects' && method === 'GET') {
+      await route.fulfill({ status: 200, json: [] });
+      return;
+    }
+
+    if (pathname === '/api/org/projects' && method === 'POST') {
+      const body = await readJsonBody<{ name?: string; description?: string }>(route);
+      await route.fulfill({
+        status: 201,
+        json: {
+          id: `proj-${state.nextId++}`,
+          name: String(body.name || 'Dự án mới'),
+          description: body.description ?? null,
+          workPackages: [],
+        },
+      });
+      return;
+    }
+
+    if (pathname === '/api/org/events' && method === 'GET') {
+      await route.fulfill({ status: 200, json: [] });
+      return;
+    }
+
+    if (pathname === '/api/org/events' && method === 'POST') {
+      const body = await readJsonBody<{ title?: string; startsAt?: string; color?: string }>(route);
+      await route.fulfill({
+        status: 201,
+        json: {
+          id: `evt-${state.nextId++}`,
+          title: String(body.title || 'Sự kiện'),
+          startsAt: body.startsAt || new Date().toISOString(),
+          color: body.color || 'blue',
+        },
+      });
+      return;
+    }
+
+    if (pathname.startsWith('/api/org/events/') && method === 'DELETE') {
+      await route.fulfill({ status: 200, json: { ok: true } });
+      return;
+    }
+
+    if (pathname === '/api/org/analytics/overview' && method === 'GET') {
+      await route.fulfill({
+        status: 200,
+        json: { totalTasks: state.tasks.length, completedTasks: 1, overdueTasks: 1, members: state.users.length },
+      });
+      return;
+    }
+
+    if (/^\/api\/org\/tasks\/[^/]+\/(comments|history|attachments)$/.test(pathname)) {
+      if (method === 'GET') {
+        await route.fulfill({ status: 200, json: [] });
+        return;
+      }
+      if (method === 'POST') {
+        const body = await readJsonBody<Record<string, unknown>>(route);
+        await route.fulfill({
+          status: 201,
+          json: {
+            id: `sub-${state.nextId++}`,
+            ...body,
+            createdAt: new Date().toISOString(),
+            author: { name: state.me.name },
+            actor: { name: state.me.name },
+          },
+        });
+        return;
+      }
+    }
+
+    if (pathname === '/api/org/leaves' && method === 'GET') {
+      await route.fulfill({ status: 200, json: state.leaves });
+      return;
+    }
+
+    if (pathname === '/api/org/leaves' && method === 'POST') {
+      const body = await readJsonBody<Record<string, unknown>>(route);
+      const created: MockLeaveRow = {
+        id: `leave-${state.nextId++}`,
+        code: `NP-${100 + state.nextId}`,
+        userId: state.me.id,
+        fromDate: String(body.fromDate ?? isoDateOffset(1)),
+        toDate: String(body.toDate ?? isoDateOffset(1)),
+        days: Number(body.days ?? 1),
+        reason: String(body.reason ?? ''),
+        type: String(body.type ?? 'Phép năm'),
+        status: 'PENDING',
+        reviewerId: null,
+        rejectionReason: null,
+        createdAt: new Date().toISOString(),
+        reviewedAt: null,
+        user: {
+          id: state.me.id,
+          name: state.me.name,
+          email: state.me.email,
+          departmentId: state.me.departmentId,
+        },
+        reviewer: null,
+      };
+      state.leaves = [created, ...state.leaves];
+      await route.fulfill({ status: 201, json: created });
+      return;
+    }
+
+    if (pathname.startsWith('/api/org/leaves/') && method === 'PATCH') {
+      const id = pathname.replace('/api/org/leaves/', '');
+      const body = await readJsonBody<{ status?: 'APPROVED' | 'REJECTED'; rejectionReason?: string }>(route);
+      state.leaves = state.leaves.map((item) =>
+        item.id === id
+          ? {
+              ...item,
+              status: body.status ?? item.status,
+              rejectionReason: body.rejectionReason ?? item.rejectionReason,
+              reviewerId: state.me.id,
+              reviewer: { id: state.me.id, name: state.me.name },
+              reviewedAt: new Date().toISOString(),
+            }
+          : item,
+      );
+      await route.fulfill({ status: 200, json: { ok: true } });
+      return;
+    }
+
     if (pathname === '/api/org/tasks' && method === 'GET') {
       const status = url.searchParams.get('status');
       const departmentId = url.searchParams.get('departmentId');
@@ -855,6 +1052,21 @@ export async function installApiMocks(page: Page, options: MockApiOptions = {}):
     if (pathname.startsWith('/api/org/crm/customers/') && method === 'DELETE') {
       const id = decodeURIComponent(pathname.slice('/api/org/crm/customers/'.length));
       state.customers = state.customers.filter((c) => c.id !== id);
+      await route.fulfill({ status: 200, json: { ok: true } });
+      return;
+    }
+
+    if (pathname === '/api/social/saved' && method === 'GET') {
+      await route.fulfill({ status: 200, json: [] });
+      return;
+    }
+
+    if (pathname === '/api/social/hidden' && method === 'GET') {
+      await route.fulfill({ status: 200, json: [] });
+      return;
+    }
+
+    if (pathname.startsWith('/api/social/posts/') && (pathname.endsWith('/save') || pathname.endsWith('/hide')) && method === 'POST') {
       await route.fulfill({ status: 200, json: { ok: true } });
       return;
     }

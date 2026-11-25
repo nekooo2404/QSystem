@@ -11,7 +11,7 @@ export const FORBIDDEN_RAW_ENUMS =
   /\b(DIRECTOR|MANAGER|EMPLOYEE|4W|PENDING|ANNOUNCEMENT|SHARING|KUDOS|QUESTION)\b/;
 
 export const FORBIDDEN_ENGLISH_CHROME =
-  /\b(Skip to content|Open navigation|Close navigation|Close dialog|Select\.\.\.|No options|Previous page|Next page|Clear selection)\b/;
+  /(?:\b(?:Skip to content|Open navigation|Close navigation|Close dialog|No options|Previous page|Next page|Clear selection)\b|\bSelect\.\.\.(?!\w))/;
 
 export interface ErrorCollectorOptions {
   allowConsolePatterns?: RegExp[];
@@ -183,14 +183,19 @@ export async function switchThemeOnAccount(page: Page, preference: ThemePreferen
   const radioName =
     preference === 'light' ? 'Sáng' : preference === 'dark' ? 'Tối' : 'Theo hệ thống';
   const radio = colorGroup.getByRole('radio', { name: radioName, exact: true });
-  await radio.click();
-  await expect(radio).toHaveAttribute('aria-checked', 'true');
+  const wasChecked = (await radio.getAttribute('aria-checked')) === 'true';
+  if (!wasChecked) {
+    await radio.click();
+    await expect(radio).toHaveAttribute('aria-checked', 'true');
+  }
 
   if (preference !== 'system') {
     await expect(page.locator('html')).toHaveAttribute('data-theme', preference);
   }
-  const stored = await page.evaluate((k) => window.localStorage.getItem(k), THEME_STORAGE_KEY);
-  expect(stored).toBe(preference);
+  if (!wasChecked) {
+    const stored = await page.evaluate((k) => window.localStorage.getItem(k), THEME_STORAGE_KEY);
+    expect(stored).toBe(preference);
+  }
 }
 
 export async function switchPresetOnAccount(page: Page, preset: ThemePreset): Promise<void> {
@@ -225,25 +230,27 @@ export async function selectCustomOption(
   const selectedText = ((await option.first().textContent()) ?? '').trim();
   await option.first().click();
 
-  await expect(listbox).toHaveCount(0);
-  if (typeof optionName === 'string') {
-    await expect(comboboxLocator).toContainText(optionName);
-  } else if (selectedText) {
-    await expect(comboboxLocator).toContainText(selectedText);
+  await expect(listbox).toBeHidden();
+  await expect(comboboxLocator).toContainText(optionName);
+  if (typeof optionName !== 'string' && !selectedText) {
+    await expect(comboboxLocator).not.toBeEmpty();
   }
 }
 
 export async function expectDetailDrawer(page: Page, title: string | RegExp): Promise<Locator> {
   const width = page.viewportSize()?.width ?? 1440;
   const expectedRole = width >= 1280 ? 'region' : 'dialog';
+  const closeName = width >= 1280 ? 'Đóng chi tiết' : 'Đóng';
   const drawer = page
     .getByRole(expectedRole, { name: title })
-    .filter({ has: page.getByRole('button', { name: 'Đóng chi tiết' }) })
+    .filter({ has: page.getByRole('button', { name: closeName, exact: true }) })
     .last();
   await expect(drawer).toBeVisible();
   return drawer;
 }
 
-export function getAppAlert(page: Page): Locator {
-  return page.locator('[role="alert"]:not(#__next-route-announcer__)');
+export function getAppAlert(root: Page | Locator): Locator {
+  return root.locator(
+    '[role="alert"]:not(#__next-route-announcer__):not([data-astryx-live-region]):not([data-astryx-modal-live-region])',
+  );
 }

@@ -33,6 +33,24 @@ test('diagnose horizontal overflow across responsive viewports', async ({ page }
         text: string;
       }> = [];
 
+      const hasScrollAncestorFittingViewport = (el: HTMLElement): boolean => {
+        let cur = el.parentElement;
+        while (cur && cur !== body && cur !== html) {
+          const curStyle = window.getComputedStyle(cur);
+          if (
+            (curStyle.overflowX === 'auto' || curStyle.overflowX === 'scroll') &&
+            cur.scrollWidth > cur.clientWidth + 1
+          ) {
+            const curRect = cur.getBoundingClientRect();
+            if (curRect.left >= -1 && curRect.right <= vw + 1) {
+              return true;
+            }
+          }
+          cur = cur.parentElement;
+        }
+        return false;
+      };
+
       const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_ELEMENT);
       let node: Node | null = null;
       while ((node = walker.nextNode()) !== null) {
@@ -44,6 +62,7 @@ test('diagnose horizontal overflow across responsive viewports', async ({ page }
         const rect = node.getBoundingClientRect();
         if (rect.width === 0 || rect.height === 0) continue;
         if (rect.width > vw + 1 || rect.left < -1 || rect.right > vw + 1) {
+          if (hasScrollAncestorFittingViewport(node)) continue;
           elements.push({
             tag: node.tagName,
             role: node.getAttribute('role'),
