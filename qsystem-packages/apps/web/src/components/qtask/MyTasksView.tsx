@@ -66,6 +66,7 @@ import {
   getPriorityBadgeVariant,
   getStatusBadgeVariant,
   TaskDetailDrawer,
+  type TaskStatsPatch,
   type TaskViewItem,
 } from './TaskDetailContent';
 
@@ -555,7 +556,10 @@ export function MyTasksView() {
     });
   }, [myTasks, tab, statusFilter, usingSample, expanded]);
 
-  const selectedTask = myTasks.find((t) => t.id === selectedId) ?? null;
+  const selectedTask =
+    myTasks.find((t) => t.id === selectedId) ??
+    tasks.find((t) => t.id === selectedId) ??
+    null;
 
   const departmentName = React.useCallback(
     (id?: string, fallback?: string) =>
@@ -578,6 +582,49 @@ export function MyTasksView() {
         customMine: [updated, ...prev.customMine.filter((entry) => entry.id !== updated.id)],
       };
     });
+  }
+
+  function applyMineTaskStatsPatch(targetId: string, patch: TaskStatsPatch) {
+    setTasks((prev) =>
+      prev.map((item) => {
+        if (item.id !== targetId) return item;
+        const updated = { ...item, ...patch };
+        if (item.isSample) persistMinePatch(updated);
+        return updated;
+      }),
+    );
+  }
+
+  function handleMineSubtaskCreated(sub: TaskViewItem) {
+    const diff = diffCalendarDays(sub.dueDate);
+    const enrichedSub: TaskViewItem = {
+      ...sub,
+      dueLabel: formatRelativeViDate(sub.dueDate),
+      bucket: sub.status === 'Hoàn thành' ? 'done' : diff <= 0 ? 'today' : 'upcoming',
+    };
+    setTasks((prev) => {
+      const alreadyExists = prev.some((entry) => entry.id === enrichedSub.id);
+      const withSub = [enrichedSub, ...prev.filter((entry) => entry.id !== enrichedSub.id)];
+      if (!enrichedSub.parentTaskId) return withSub;
+      return withSub.map((entry) => {
+        if (entry.id !== enrichedSub.parentTaskId) return entry;
+        const directChildrenCount = withSub.filter((t) => t.parentTaskId === entry.id).length;
+        const nextSubtaskCount = alreadyExists
+          ? Math.max(entry.subtaskCount ?? 0, directChildrenCount)
+          : Math.max((entry.subtaskCount ?? 0) + 1, directChildrenCount);
+        const nextSubtaskDoneCount = alreadyExists
+          ? (entry.subtaskDoneCount ?? 0)
+          : (entry.subtaskDoneCount ?? 0) + (enrichedSub.status === 'Hoàn thành' ? 1 : 0);
+        return {
+          ...entry,
+          subtaskCount: nextSubtaskCount,
+          subtaskDoneCount: nextSubtaskDoneCount,
+        };
+      });
+    });
+    if (enrichedSub.isSample) {
+      recordCreatedTaskInStorage(enrichedSub, 'mine');
+    }
   }
 
   async function handleStatusChange(task: TaskViewItem, nextStatus: TaskStatus) {
@@ -1166,6 +1213,14 @@ export function MyTasksView() {
             if (selectedTask) void handleStatusChange(selectedTask, 'Hoàn thành');
           }}
           currentUserName={me.name ?? 'Minh Khôi'}
+          allTasks={tasks}
+          people={people}
+          onSelectTask={(id) => setSelectedId(id)}
+          onTaskUpdated={(patch, taskId) => {
+            const targetId = taskId ?? selectedTask?.id;
+            if (targetId) applyMineTaskStatsPatch(targetId, patch);
+          }}
+          onSubtaskCreated={handleMineSubtaskCreated}
         />
       </div>
 

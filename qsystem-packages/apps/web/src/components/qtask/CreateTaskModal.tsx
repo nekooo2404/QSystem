@@ -15,6 +15,7 @@ import { Calendar, FileText, Paperclip, Plus, Users, X } from 'lucide-react';
 import {
   createTask,
   listWorkPackages,
+  type TaskStatus,
   type WorkPackageRow,
 } from '../../lib/adapters/tasks.adapter';
 import { ApiError } from '../../lib/api/client';
@@ -29,6 +30,7 @@ import { qtaskStyles } from './qtask.styles';
 import {
   SAMPLE_PEOPLE,
   SAMPLE_PROJECTS,
+  TASK_STATUS_OPTIONS,
 } from './TaskDetailContent';
 
 type TaskPriorityOption = 'Ưu tiên cao' | 'Trung bình' | 'Thấp';
@@ -93,6 +95,7 @@ export function CreateTaskModal({ open, onOpenChange, people, onCreated }: Creat
   const [workPackageId, setWorkPackageId] = React.useState<string>('');
   const [workPackageLocked, setWorkPackageLocked] = React.useState(false);
   const [dueDate, setDueDate] = React.useState(() => getDefaultDue());
+  const [status, setStatus] = React.useState<TaskStatus>('Cần làm');
   const [priority, setPriority] = React.useState<TaskPriorityOption>('Ưu tiên cao');
   const [attachmentName, setAttachmentName] = React.useState<string | null>(null);
   const [attachmentSize, setAttachmentSize] = React.useState<string>('');
@@ -112,6 +115,7 @@ export function CreateTaskModal({ open, onOpenChange, people, onCreated }: Creat
     setWorkPackageId('');
     setWorkPackageLocked(false);
     setDueDate(getDefaultDue());
+    setStatus('Cần làm');
     setPriority('Ưu tiên cao');
     setAttachmentName(null);
     setAttachmentSize('');
@@ -191,6 +195,7 @@ export function CreateTaskModal({ open, onOpenChange, people, onCreated }: Creat
         assigneeId,
         assigneeName: selectedPerson?.name ?? assigneeId,
         dueDate: iso,
+        status,
         project,
         workPackageId: workPackageId || undefined,
         priority,
@@ -221,8 +226,8 @@ export function CreateTaskModal({ open, onOpenChange, people, onCreated }: Creat
         assigneeId,
         assigneeName: selectedPerson?.name ?? assigneeId,
         dueDate: iso,
-        status: 'Đang làm',
-        displayStatus: 'Đang làm',
+        status,
+        displayStatus: status,
         project,
         ...(workPackageId ? { workPackageId } : {}),
         priority,
@@ -368,6 +373,16 @@ export function CreateTaskModal({ open, onOpenChange, people, onCreated }: Creat
                     placeholder="dd/mm/yyyy"
                     startIcon={<Calendar size={16} strokeWidth={1.5} aria-hidden="true" />}
                     status={errors.due ? { type: 'error', message: errors.due } : undefined}
+                  />
+                </div>
+
+                <div {...stylex.props(qtaskStyles.modalField)}>
+                  <Selector
+                    label="Trạng thái ban đầu"
+                    width="100%"
+                    value={status}
+                    onChange={(val) => setStatus(val as TaskStatus)}
+                    options={TASK_STATUS_OPTIONS}
                   />
                 </div>
 

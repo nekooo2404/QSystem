@@ -306,7 +306,20 @@ export function QTaskOverview({
                             {task.title}
                           </Text>
                           <Text type="supporting" color="secondary" hasTabularNumbers>
-                            {`${task.code} · Hạn ${formatDueDate(task.dueDate)}`}
+                            {[
+                              task.code,
+                              `Hạn ${formatDueDate(task.dueDate)}`,
+                              (task.checklistTotal ?? 0) > 0
+                                ? `${task.checklistDone ?? 0}/${task.checklistTotal} mục`
+                                : null,
+                              (task.subtaskCount ?? 0) > 0
+                                ? `${task.subtaskDoneCount ?? 0}/${task.subtaskCount} việc con`
+                                : task.parentTaskId
+                                  ? 'Việc con'
+                                  : null,
+                            ]
+                              .filter(Boolean)
+                              .join(' · ')}
                           </Text>
                         </VStack>
                         <Badge

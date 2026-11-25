@@ -15,11 +15,16 @@ import { Text } from '@astryxdesign/core/Text';
 import { TextInput } from '@astryxdesign/core/TextInput';
 import { VStack } from '@astryxdesign/core/VStack';
 import * as stylex from '@stylexjs/stylex';
-import { Check, FileText, Paperclip, Plus, Send } from 'lucide-react';
-import { TASK_STATUSES, type TaskStatus } from '../../lib/adapters/tasks.adapter';
+import { Check, CornerUpLeft, FileText, Paperclip, Plus, Send } from 'lucide-react';
+import {
+  computeTaskOverdue,
+  TASK_STATUSES,
+  type TaskStatus,
+} from '../../lib/adapters/tasks.adapter';
 import { apiFetch } from '../../lib/api/client';
 import { addLocalDaysIso, formatDdMmYyyy, formatLocalTimeHm } from '../../lib/date';
 import { DetailDrawer } from '../ui';
+import type { AssigneeOption } from './CreateTaskModal';
 import {
   loadTaskExtras,
   saveTaskExtras,
@@ -29,10 +34,20 @@ import {
   type TaskViewItem,
 } from './qtask.storage';
 import { qtaskStyles } from './qtask.styles';
+import { TaskChecklistSection } from './TaskChecklistSection';
+import { TaskSubtasksSection } from './TaskSubtasksSection';
 
 export type { TaskComment, TaskViewItem };
 
-const TASK_STATUS_OPTIONS = TASK_STATUSES.map((status) => ({
+export interface TaskStatsPatch {
+  checklistDone?: number;
+  checklistTotal?: number;
+  progress?: number;
+  subtaskCount?: number;
+  subtaskDoneCount?: number;
+}
+
+export const TASK_STATUS_OPTIONS = TASK_STATUSES.map((status) => ({
   value: status,
   label: status,
 }));
@@ -224,12 +239,23 @@ interface TaskDetailContentProps {
   pending: boolean;
   onStatusChange: (status: TaskStatus) => void;
   currentUserName?: string;
+  allTasks?: TaskViewItem[];
+  people?: AssigneeOption[];
+  onSelectTask?: (taskId: string) => void;
+  onTaskUpdated?: (patch: TaskStatsPatch, taskId?: string) => void;
+  onSubtaskCreated?: (subtask: TaskViewItem) => void;
 }
 
 export function TaskDetailContent({
   task,
   departmentName,
+  pending,
   currentUserName = 'Minh Khôi',
+  allTasks,
+  people,
+  onSelectTask,
+  onTaskUpdated,
+  onSubtaskCreated,
 }: TaskDetailContentProps) {
   const [tab, setTab] = React.useState<(typeof PANEL_TABS)[number]>('trao-doi');
   const [commentsByTask, setCommentsByTask] = React.useState<Record<string, TaskComment[]>>(
@@ -490,6 +516,29 @@ export function TaskDetailContent({
         </Text>
       </section>
 
+      <Divider />
+
+      <TaskChecklistSection
+        task={task}
+        disabled={pending}
+        onTaskStatsChange={(patch) => onTaskUpdated?.(patch, task.id)}
+        onSubtaskConverted={onSubtaskCreated}
+        onSelectTask={onSelectTask}
+      />
+
+      <Divider />
+
+      <TaskSubtasksSection
+        task={task}
+        allTasks={allTasks}
+        people={people}
+        disabled={pending}
+        onSubtaskCreated={onSubtaskCreated}
+        onSelectTask={onSelectTask}
+      />
+
+      <Divider />
+
       <TabList
         value={tab}
         onChange={(nextTab) => setTab(nextTab as (typeof PANEL_TABS)[number])}
@@ -649,6 +698,11 @@ export interface TaskDetailDrawerProps {
   onStatusChange: (status: TaskStatus) => void;
   onComplete: () => void;
   currentUserName?: string;
+  allTasks?: TaskViewItem[];
+  people?: AssigneeOption[];
+  onSelectTask?: (taskId: string) => void;
+  onTaskUpdated?: (patch: TaskStatsPatch, taskId?: string) => void;
+  onSubtaskCreated?: (subtask: TaskViewItem) => void;
 }
 
 export function TaskDetailDrawer({
@@ -659,7 +713,18 @@ export function TaskDetailDrawer({
   onStatusChange,
   onComplete,
   currentUserName,
+  allTasks,
+  people,
+  onSelectTask,
+  onTaskUpdated,
+  onSubtaskCreated,
 }: TaskDetailDrawerProps) {
+  const taskOverdue = task ? computeTaskOverdue(task.dueDate, task.status, task.isOverdue) : false;
+  const parentTask =
+    task?.parentTaskId && allTasks
+      ? (allTasks.find((candidate) => candidate.id === task.parentTaskId) ?? null)
+      : null;
+
   return (
     <DetailDrawer
       open={task !== null}
@@ -672,16 +737,34 @@ export function TaskDetailDrawer({
     >
       {task ? (
         <VStack gap={4}>
+          {task.parentTaskId ? (
+            <div>
+              <button
+                type="button"
+                {...stylex.props(qtaskStyles.parentNavBtn)}
+                onClick={() => onSelectTask?.(task.parentTaskId!)}
+              >
+                <CornerUpLeft size={14} strokeWidth={1.5} aria-hidden="true" />
+                <span>
+                  {`Công việc cha: ${parentTask ? `${parentTask.code} · ${parentTask.title}` : task.parentTaskId}`}
+                </span>
+              </button>
+            </div>
+          ) : null}
+
           <div {...stylex.props(qtaskStyles.drawerStatusRow)}>
-            <Selector
-              label="Trạng thái"
-              isLabelHidden
-              size="sm"
-              value={task.status}
-              isDisabled={pending}
-              options={TASK_STATUS_OPTIONS}
-              onChange={(nextStatus) => onStatusChange(nextStatus as TaskStatus)}
-            />
+            <HStack gap={2} vAlign="center" wrap="wrap">
+              <Selector
+                label="Trạng thái"
+                isLabelHidden
+                size="sm"
+                value={task.status}
+                isDisabled={pending}
+                options={TASK_STATUS_OPTIONS}
+                onChange={(nextStatus) => onStatusChange(nextStatus as TaskStatus)}
+              />
+              {taskOverdue ? <Badge variant="error" label="Quá hạn" /> : null}
+            </HStack>
             <Badge
               variant={getPriorityBadgeVariant(task.priority)}
               label={task.priority ?? 'Ưu tiên cao'}
@@ -696,6 +779,11 @@ export function TaskDetailDrawer({
             pending={pending}
             onStatusChange={onStatusChange}
             currentUserName={currentUserName}
+            allTasks={allTasks}
+            people={people}
+            onSelectTask={onSelectTask}
+            onTaskUpdated={onTaskUpdated}
+            onSubtaskCreated={onSubtaskCreated}
           />
         </VStack>
       ) : null}

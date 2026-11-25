@@ -36,6 +36,7 @@ import {
   ChevronLeft,
   ChevronRight,
   Columns3,
+  CornerDownRight,
   Download,
   Eye,
   Flag,
@@ -88,6 +89,7 @@ import {
   getSampleTasks,
   getStatusBadgeVariant,
   TaskDetailDrawer,
+  type TaskStatsPatch,
   type TaskViewItem,
 } from './TaskDetailContent';
 
@@ -482,11 +484,90 @@ function AllTasksWorkspace({ initialView }: { initialView?: ViewId }) {
     toast.success(`Đã chuyển mức ưu tiên ${task.code} sang ${nextPriority}`);
   }
 
+  function applyTaskStatsPatch(targetId: string, patch: TaskStatsPatch) {
+    setTasks((current) =>
+      current.map((entry) => (entry.id === targetId ? { ...entry, ...patch } : entry)),
+    );
+    if (targetId.startsWith('sample-page-')) {
+      setEditedSampleMap((prev) =>
+        prev[targetId] ? { ...prev, [targetId]: { ...prev[targetId]!, ...patch } } : prev,
+      );
+    }
+    if (canUseDevPersistence() && (usingSample || targetId.startsWith('sample-'))) {
+      const targetTask = tasks.find((entry) => entry.id === targetId);
+      if (targetTask) {
+        const updatedTask = { ...targetTask, ...patch };
+        saveStoredTasks((prev) => {
+          if (targetId.startsWith('sample-')) {
+            return {
+              ...prev,
+              editedAll: { ...prev.editedAll, [targetId]: updatedTask },
+            };
+          }
+          return {
+            ...prev,
+            customAll: prev.customAll.map((entry) =>
+              entry.id === targetId ? updatedTask : entry,
+            ),
+          };
+        });
+      }
+    }
+  }
+
+  function handleSubtaskCreated(sub: TaskViewItem) {
+    setTasks((current) => {
+      const alreadyExists = current.some((entry) => entry.id === sub.id);
+      const withSub = [sub, ...current.filter((entry) => entry.id !== sub.id)];
+      if (!sub.parentTaskId) return withSub;
+      return withSub.map((entry) => {
+        if (entry.id !== sub.parentTaskId) return entry;
+        const directChildrenCount = withSub.filter((t) => t.parentTaskId === entry.id).length;
+        const nextSubtaskCount = alreadyExists
+          ? Math.max(entry.subtaskCount ?? 0, directChildrenCount)
+          : Math.max((entry.subtaskCount ?? 0) + 1, directChildrenCount);
+        const nextSubtaskDoneCount = alreadyExists
+          ? (entry.subtaskDoneCount ?? 0)
+          : (entry.subtaskDoneCount ?? 0) + (sub.status === 'Hoàn thành' ? 1 : 0);
+        return {
+          ...entry,
+          subtaskCount: nextSubtaskCount,
+          subtaskDoneCount: nextSubtaskDoneCount,
+        };
+      });
+    });
+    if (canUseDevPersistence() && (usingSample || sub.isSample)) {
+      saveStoredTasks((prev) => ({
+        ...prev,
+        customAll: [sub, ...prev.customAll.filter((entry) => entry.id !== sub.id)],
+      }));
+    }
+  }
+
+  function syncParentSubtaskDoneDelta(parentTaskId: string | null | undefined, prevStatus: TaskStatus, nextStatus: TaskStatus) {
+    if (!parentTaskId || prevStatus === nextStatus) return;
+    const wasDone = prevStatus === 'Hoàn thành';
+    const isNowDone = nextStatus === 'Hoàn thành';
+    if (wasDone === isNowDone) return;
+    const delta = isNowDone ? 1 : -1;
+    setTasks((current) =>
+      current.map((entry) =>
+        entry.id === parentTaskId
+          ? {
+              ...entry,
+              subtaskDoneCount: Math.max(0, (entry.subtaskDoneCount ?? 0) + delta),
+            }
+          : entry,
+      ),
+    );
+  }
+
   async function changeStatus(task: TaskViewItem, status: TaskStatus) {
     if (writes.current.has(task.id) || task.status === status) return;
 
     if (task.isSample) {
       upsert(applyStatusPatch(task, status, true));
+      syncParentSubtaskDoneDelta(task.parentTaskId, task.status, status);
       toast.success(
         status === 'Hoàn thành'
           ? `Đã hoàn thành việc ${task.code}`
@@ -504,6 +585,7 @@ function AllTasksWorkspace({ initialView }: { initialView?: ViewId }) {
           : await updateTaskStatus(task.id, status, task.version);
       if (!mounted.current) return;
       upsert({ ...task, ...updated, displayStatus: updated.status });
+      syncParentSubtaskDoneDelta(task.parentTaskId, task.status, updated.status);
       toast.success(
         status === 'Hoàn thành'
           ? `Đã hoàn thành việc ${task.code}`
@@ -516,6 +598,7 @@ function AllTasksWorkspace({ initialView }: { initialView?: ViewId }) {
         return;
       }
       upsert(applyStatusPatch(task, status, true));
+      syncParentSubtaskDoneDelta(task.parentTaskId, task.status, status);
       toast.success(
         status === 'Hoàn thành'
           ? `Đã hoàn thành việc ${task.code}`
@@ -679,6 +762,14 @@ function AllTasksWorkspace({ initialView }: { initialView?: ViewId }) {
               if (selected) void changeStatus(selected, 'Hoàn thành');
             }}
             currentUserName={me.name ?? 'Minh Khôi'}
+            allTasks={tasks}
+            people={people}
+            onSelectTask={(id) => setSelectedId(id)}
+            onTaskUpdated={(patch, taskId) => {
+              const targetId = taskId ?? selected?.id;
+              if (targetId) applyTaskStatsPatch(targetId, patch);
+            }}
+            onSubtaskCreated={handleSubtaskCreated}
           />
         </div>
 
@@ -967,6 +1058,9 @@ function AllTasksWorkspace({ initialView }: { initialView?: ViewId }) {
                         const taskOverdue = isOverdue(task);
                         const checklistTotal = task.checklistTotal ?? 0;
                         const subtaskCount = task.subtaskCount ?? 0;
+                        const parentTask = task.parentTaskId
+                          ? (tasks.find((entry) => entry.id === task.parentTaskId) ?? null)
+                          : null;
                         const workPackage =
                           workPackages.find((row) => row.id === task.workPackageId) ?? null;
                         const isSelected = selected?.id === task.id;
@@ -987,17 +1081,28 @@ function AllTasksWorkspace({ initialView }: { initialView?: ViewId }) {
                               </Text>
                             </TableCell>
                             <TableCell xstyle={qtaskStyles.tableTitleCell}>
-                              <button
-                                type="button"
-                                {...stylex.props(qtaskStyles.tableTitleBtn)}
-                                aria-current={isSelected ? 'true' : undefined}
-                                onClick={(event) => {
-                                  event.stopPropagation();
-                                  setSelectedId(task.id);
-                                }}
-                              >
-                                {task.title}
-                              </button>
+                              <div {...stylex.props(qtaskStyles.tableTitleRow)}>
+                                {task.parentTaskId ? (
+                                  <span
+                                    {...stylex.props(qtaskStyles.subtaskHierarchyPrefix)}
+                                    data-subtask-indicator="true"
+                                  >
+                                    <CornerDownRight size={13} strokeWidth={1.5} aria-hidden="true" />
+                                    <span>{parentTask ? `Việc con · ${parentTask.code}` : 'Việc con'}</span>
+                                  </span>
+                                ) : null}
+                                <button
+                                  type="button"
+                                  {...stylex.props(qtaskStyles.tableTitleBtn)}
+                                  aria-current={isSelected ? 'true' : undefined}
+                                  onClick={(event) => {
+                                    event.stopPropagation();
+                                    setSelectedId(task.id);
+                                  }}
+                                >
+                                  {task.title}
+                                </button>
+                              </div>
                               {checklistTotal > 0 || subtaskCount > 0 ? (
                                 <div {...stylex.props(qtaskStyles.metaChipsRow)}>
                                   {checklistTotal > 0 ? (
@@ -1237,6 +1342,14 @@ function AllTasksWorkspace({ initialView }: { initialView?: ViewId }) {
             if (selected) void changeStatus(selected, 'Hoàn thành');
           }}
           currentUserName={me.name ?? 'Minh Khôi'}
+          allTasks={tasks}
+          people={people}
+          onSelectTask={(id) => setSelectedId(id)}
+          onTaskUpdated={(patch, taskId) => {
+            const targetId = taskId ?? selected?.id;
+            if (targetId) applyTaskStatsPatch(targetId, patch);
+          }}
+          onSubtaskCreated={handleSubtaskCreated}
         />
       </div>
 
