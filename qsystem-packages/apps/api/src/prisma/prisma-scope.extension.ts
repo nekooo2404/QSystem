@@ -30,6 +30,10 @@ type ModelName =
   | 'taskComment'
   | 'taskHistory'
   | 'taskAttachment'
+  | 'taskChecklistItem'
+  | 'taskDependency'
+  | 'tag'
+  | 'taskTag'
   | 'leaveRequest'
   | 'calendarEvent'
   | 'attendanceRecord';
@@ -105,9 +109,19 @@ export function scopeFor(model: ModelName, viewer: ScopeViewer): Where | undefin
           ? { OR: [{ ownerId: viewer.id }, { assigneeId: viewer.id }, { departmentId: managed }] }
           : { OR: [{ ownerId: viewer.id }, { assigneeId: viewer.id }] } };
     case 'taskAttachment':
+    case 'taskChecklistItem':
+    case 'taskTag':
       return { task: viewer.role === 'MANAGER'
           ? { OR: [{ ownerId: viewer.id }, { assigneeId: viewer.id }, { departmentId: managed }] }
           : { OR: [{ ownerId: viewer.id }, { assigneeId: viewer.id }] } };
+    case 'taskDependency': {
+      const taskScope = viewer.role === 'MANAGER'
+        ? { OR: [{ ownerId: viewer.id }, { assigneeId: viewer.id }, { departmentId: managed }] }
+        : { OR: [{ ownerId: viewer.id }, { assigneeId: viewer.id }] };
+      return { OR: [{ task: taskScope }, { dependsOnTask: taskScope }] };
+    }
+    case 'tag':
+      return undefined;
     case 'leaveRequest':
       return viewer.role === 'MANAGER'
           ? { OR: [{ userId: viewer.id }, { user: { departmentId: managed } }, { reviewerId: viewer.id }] }
@@ -181,10 +195,19 @@ export function isAllowed(model: ModelName, viewer: ScopeViewer, row: Row): bool
       return row.managerId === viewer.id || row.assignedById === viewer.id;
     case 'taskComment':
     case 'taskHistory':
-    case 'taskAttachment': {
+    case 'taskAttachment':
+    case 'taskChecklistItem':
+    case 'taskTag': {
       const task = row.task as Row | undefined;
       return !!task && isAllowed('task', viewer, task);
     }
+    case 'taskDependency': {
+      const task = row.task as Row | undefined;
+      const dep = row.dependsOnTask as Row | undefined;
+      return (!!task && isAllowed('task', viewer, task)) || (!!dep && isAllowed('task', viewer, dep));
+    }
+    case 'tag':
+      return true;
     case 'leaveRequest':
       return row.userId === viewer.id || row.reviewerId === viewer.id || viewer.role === 'MANAGER';
     case 'calendarEvent':
@@ -277,6 +300,10 @@ export function withScope(viewer: ScopeViewer) {
     'taskComment',
     'taskHistory',
     'taskAttachment',
+    'taskChecklistItem',
+    'taskDependency',
+    'tag',
+    'taskTag',
     'leaveRequest',
     'calendarEvent',
     'attendanceRecord',
@@ -297,6 +324,10 @@ export function withScope(viewer: ScopeViewer) {
   taskComment: ReaderDelegate;
   taskHistory: ReaderDelegate;
   taskAttachment: ReaderDelegate;
+  taskChecklistItem: ReaderDelegate;
+  taskDependency: ReaderDelegate;
+  tag: ReaderDelegate;
+  taskTag: ReaderDelegate;
   leaveRequest: ReaderDelegate;
   calendarEvent: ReaderDelegate;
   attendanceRecord: ReaderDelegate;

@@ -42,8 +42,24 @@ export const CreateUserSchema = z.object({
 });
 export type CreateUserInput = z.infer<typeof CreateUserSchema>;
 
-export const TaskStatusSchema = z.enum(['Đang làm', 'Chờ duyệt', 'Hoàn thành', 'Quá hạn']);
+export const TaskStatusSchema = z.enum(['Cần làm', 'Đang làm', 'Chờ duyệt', 'Hoàn thành']);
 export type TaskStatusDto = z.infer<typeof TaskStatusSchema>;
+
+/** Query filter schema retaining legacy 'Quá hạn' alias for dynamic overdue filtering. */
+export const TaskStatusFilterSchema = z.enum([
+  'Cần làm',
+  'Đang làm',
+  'Chờ duyệt',
+  'Hoàn thành',
+  'Quá hạn',
+]);
+export type TaskStatusFilterDto = z.infer<typeof TaskStatusFilterSchema>;
+
+export const TaskRecurrenceRuleSchema = z.enum(['DAILY', 'WEEKLY', 'MONTHLY']);
+export type TaskRecurrenceRule = z.infer<typeof TaskRecurrenceRuleSchema>;
+
+export const TagColorSchema = z.enum(['blue', 'green', 'amber', 'red', 'purple', 'neutral']);
+export type TagColor = z.infer<typeof TagColorSchema>;
 
 export const TaskPrioritySchema = z.enum(['LOW', 'NORMAL', 'HIGH', 'URGENT']);
 export type TaskPriorityDto = z.infer<typeof TaskPrioritySchema>;
@@ -84,6 +100,10 @@ export const CreateTaskSchema = TaskPayload4WSchema.extend({
   workPackageId: z.string().min(1).optional(),
   assignmentMode: TaskAssignmentModeSchema.optional(),
   progress: z.number().int().min(0).max(100).optional(),
+  parentTaskId: z.string().min(1).nullable().optional(),
+  recurrenceRule: TaskRecurrenceRuleSchema.nullable().optional(),
+  recurrenceEndDate: z.string().min(1).nullable().optional(),
+  tagIds: z.array(z.string().min(1)).max(20).optional(),
 });
 export type CreateTaskInput = z.infer<typeof CreateTaskSchema>;
 
@@ -100,26 +120,86 @@ export const UpdateTaskSchema = z
     assigneeId: z.string().nullable().optional(),
     assigneeName: z.string().min(1).optional(),
     departmentId: z.string().nullable().optional(),
-    projectId: z.string().min(1).optional(),
+    projectId: z.string().min(1).nullable().optional(),
     workPackageId: z.string().min(1).nullable().optional(),
     assignmentMode: TaskAssignmentModeSchema.optional(),
     progress: z.number().int().min(0).max(100).optional(),
+    parentTaskId: z.string().min(1).nullable().optional(),
+    recurrenceRule: TaskRecurrenceRuleSchema.nullable().optional(),
+    recurrenceEndDate: z.string().min(1).nullable().optional(),
+    tagIds: z.array(z.string().min(1)).max(20).optional(),
     flow: z.string().optional(),
     action: z.string().optional(),
   })
   .passthrough();
 export type UpdateTaskInput = z.infer<typeof UpdateTaskSchema>;
 
+function optionalBooleanParam() {
+  return z
+    .union([z.boolean(), z.enum(['true', 'false', '1', '0'])])
+    .transform((v) => v === true || v === 'true' || v === '1')
+    .optional();
+}
+
 export const TaskQuerySchema = z.object({
-  status: TaskStatusSchema.optional(),
+  status: TaskStatusFilterSchema.optional(),
+  overdue: optionalBooleanParam(),
+  blocked: optionalBooleanParam(),
   departmentId: z.string().min(1).optional(),
   ownerId: z.string().min(1).optional(),
   assigneeId: z.string().min(1).optional(),
+  projectId: z.string().min(1).optional(),
+  workPackageId: z.string().min(1).optional(),
+  parentTaskId: z.string().min(1).optional(),
+  tagId: z.string().min(1).optional(),
   q: z.string().optional(),
   page: z.coerce.number().int().min(1).default(1),
   pageSize: z.coerce.number().int().min(1).max(100).default(20),
 });
 export type TaskQueryInput = z.infer<typeof TaskQuerySchema>;
+
+export const CreateChecklistItemSchema = z.object({
+  title: z.string().trim().min(1).max(300),
+  position: z.number().int().min(0).optional(),
+});
+export type CreateChecklistItemInput = z.infer<typeof CreateChecklistItemSchema>;
+
+export const UpdateChecklistItemSchema = z.object({
+  title: z.string().trim().min(1).max(300).optional(),
+  isDone: z.boolean().optional(),
+  position: z.number().int().min(0).optional(),
+});
+export type UpdateChecklistItemInput = z.infer<typeof UpdateChecklistItemSchema>;
+
+export const ConvertChecklistItemSchema = z.object({
+  assigneeId: z.string().min(1).optional(),
+  assigneeName: z.string().trim().min(1).optional(),
+  dueDate: z.string().min(1).optional(),
+  priority: TaskPrioritySchema.optional(),
+});
+export type ConvertChecklistItemInput = z.infer<typeof ConvertChecklistItemSchema>;
+
+export const AddTaskDependencySchema = z.object({
+  dependsOnTaskId: z.string().trim().min(1),
+});
+export type AddTaskDependencyInput = z.infer<typeof AddTaskDependencySchema>;
+
+export const CreateTagSchema = z.object({
+  name: z.string().trim().min(1).max(48),
+  color: TagColorSchema.default('blue'),
+});
+export type CreateTagInput = z.infer<typeof CreateTagSchema>;
+
+export const UpdateTagSchema = z.object({
+  name: z.string().trim().min(1).max(48).optional(),
+  color: TagColorSchema.optional(),
+});
+export type UpdateTagInput = z.infer<typeof UpdateTagSchema>;
+
+export const SetTaskTagsSchema = z.object({
+  tagIds: z.array(z.string().min(1)).max(20),
+});
+export type SetTaskTagsInput = z.infer<typeof SetTaskTagsSchema>;
 
 export const CreateWorkPackageSchema = z.object({
   projectId: z.string().min(1),

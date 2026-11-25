@@ -59,6 +59,10 @@ type BaseModelName =
   | 'taskComment'
   | 'taskHistory'
   | 'taskAttachment'
+  | 'taskChecklistItem'
+  | 'taskDependency'
+  | 'tag'
+  | 'taskTag'
   | 'leaveRequest'
   | 'calendarEvent'
   | 'attendanceRecord';
@@ -72,13 +76,7 @@ type ModelName =
   | 'project'
   | 'workPackage'
   | 'crmCustomer'
-  | 'crmDeal'
-  | 'taskComment'
-  | 'taskHistory'
-  | 'taskAttachment'
-  | 'leaveRequest'
-  | 'calendarEvent'
-  | 'attendanceRecord';
+  | 'crmDeal';
 
 const BASE_MODELS = new Set<string>([
   'user',
@@ -95,9 +93,21 @@ const BASE_MODELS = new Set<string>([
   'taskComment',
   'taskHistory',
   'taskAttachment',
+  'taskChecklistItem',
+  'taskDependency',
+  'tag',
+  'taskTag',
   'leaveRequest',
   'calendarEvent',
   'attendanceRecord',
+]);
+
+const TASK_CHILD_PREIMAGE_MODELS = new Set<string>([
+  'taskComment',
+  'taskHistory',
+  'taskAttachment',
+  'taskChecklistItem',
+  'taskTag',
 ]);
 
 const MODELS: ModelName[] = [
@@ -119,7 +129,13 @@ const MODELS: ModelName[] = [
   'taskComment',
   'taskHistory',
   'taskAttachment',
+  'taskChecklistItem',
+  'taskDependency',
+  'tag',
+  'taskTag',
   'leaveRequest',
+  'calendarEvent',
+  'attendanceRecord',
 ];
 
 const LIST_OPS = new Set([
@@ -199,6 +215,14 @@ function resolvedIsAllowed(
   row: Record<string, unknown>,
   op: 'read' | 'write',
 ): boolean {
+  if (model === 'tag' && op === 'write') {
+    return viewer.role === 'DIRECTOR' || viewer.role === 'MANAGER';
+  }
+  if (model === 'taskDependency' && op === 'write') {
+    if (viewer.role === 'DIRECTOR') return true;
+    const task = row.task as Record<string, unknown> | undefined;
+    return !!task && isAllowed('task', viewer, task);
+  }
   if (BASE_MODELS.has(model)) {
     return isAllowed(model as BaseModelName, viewer, row);
   }
@@ -266,6 +290,26 @@ function scopedDelegate<T extends object>(delegate: T, model: ModelName, viewer:
       const bound = (args?: Record<string, unknown>) =>
         invoke.call(dTarget, args);
 
+      if (
+        model === 'tag' &&
+        viewer.role === 'EMPLOYEE' &&
+        (dProp === 'create' ||
+          dProp === 'createMany' ||
+          dProp === 'update' ||
+          dProp === 'updateMany' ||
+          dProp === 'delete' ||
+          dProp === 'deleteMany' ||
+          dProp === 'upsert')
+      ) {
+        return () => Promise.reject(new Error(SCOPED_ACCESS_DENIED));
+      }
+
+      const preImageInclude = TASK_CHILD_PREIMAGE_MODELS.has(model)
+        ? { include: { task: true } }
+        : model === 'taskDependency'
+          ? { include: { task: true, dependsOnTask: true } }
+          : {};
+
       if (LIST_OPS.has(dProp)) {
         return (args?: Record<string, unknown>) =>
           bound({ ...(args ?? {}), where: andWhere(args?.where as Where | undefined, resolvedScopeFor(model, viewer)) });
@@ -292,7 +336,7 @@ function scopedDelegate<T extends object>(delegate: T, model: ModelName, viewer:
             const finder = (
               dTarget as unknown as { findUnique: (a: unknown) => Promise<unknown> }
             ).findUnique;
-            const pre = await finder.call(dTarget, { where: args?.where });
+            const pre = await finder.call(dTarget, { where: args?.where, ...preImageInclude });
             if (!pre || !resolvedIsAllowed(model, viewer, pre as Record<string, unknown>, 'write')) {
               throw new Error(SCOPED_ACCESS_DENIED);
             }
@@ -305,7 +349,7 @@ function scopedDelegate<T extends object>(delegate: T, model: ModelName, viewer:
           const finder = (
             dTarget as unknown as { findUnique: (a: unknown) => Promise<unknown> }
           ).findUnique;
-          const pre = await finder.call(dTarget, { where: args?.where });
+          const pre = await finder.call(dTarget, { where: args?.where, ...preImageInclude });
           if (pre) {
             if (!resolvedIsAllowed(model, viewer, pre as Record<string, unknown>, 'write')) {
               throw new Error(SCOPED_ACCESS_DENIED);
@@ -442,6 +486,10 @@ export class PrismaService extends PrismaClient implements OnModuleDestroy {
       taskComment: ops('taskComment'),
       taskHistory: ops('taskHistory'),
       taskAttachment: ops('taskAttachment'),
+      taskChecklistItem: ops('taskChecklistItem'),
+      taskDependency: ops('taskDependency'),
+      tag: ops('tag'),
+      taskTag: ops('taskTag'),
       leaveRequest: ops('leaveRequest'),
       calendarEvent: ops('calendarEvent'),
       attendanceRecord: ops('attendanceRecord'),

@@ -1,16 +1,30 @@
 import { describe, expect, it } from 'vitest';
 import {
+  AddTaskDependencySchema,
   ChangePasswordSchema,
   ApiErrorSchema,
+  ConvertChecklistItemSchema,
+  CreateChecklistItemSchema,
   CreateSocialCommentSchema,
   CreateSocialPostSchema,
+  CreateTagSchema,
+  CreateTaskSchema,
   LoginSchema,
   MeResponseSchema,
   NotifyPayloadSchema,
   NotifyStatusSchema,
   SearchQuerySchema,
+  SetTaskTagsSchema,
   SocialFeedQuerySchema,
+  TagColorSchema,
   TaskPayload4WSchema,
+  TaskQuerySchema,
+  TaskRecurrenceRuleSchema,
+  TaskStatusFilterSchema,
+  TaskStatusSchema,
+  UpdateChecklistItemSchema,
+  UpdateTagSchema,
+  UpdateTaskSchema,
   openApiComponents,
 } from '../src/index';
 
@@ -153,5 +167,72 @@ describe('contracts', () => {
     expect(feedQuery.pinnedOnly).toBe(true);
     expect(feedQuery.page).toBe(2);
     expect(feedQuery.pageSize).toBe(20);
+  });
+
+  it('QTask Phase 1 schemas validate 4-state workflow, checklists, dependencies, tags, and recurrence', () => {
+    for (const status of ['Cần làm', 'Đang làm', 'Chờ duyệt', 'Hoàn thành']) {
+      expect(TaskStatusSchema.safeParse(status).success).toBe(true);
+    }
+    expect(TaskStatusSchema.safeParse('Quá hạn').success).toBe(false);
+    expect(TaskStatusFilterSchema.safeParse('Quá hạn').success).toBe(true);
+
+    for (const rule of ['DAILY', 'WEEKLY', 'MONTHLY']) {
+      expect(TaskRecurrenceRuleSchema.safeParse(rule).success).toBe(true);
+    }
+    expect(TaskRecurrenceRuleSchema.safeParse('YEARLY').success).toBe(false);
+
+    for (const color of ['blue', 'green', 'amber', 'red', 'purple', 'neutral']) {
+      expect(TagColorSchema.safeParse(color).success).toBe(true);
+    }
+
+    const createdTask = CreateTaskSchema.parse({
+      what: 'Báo cáo tuần',
+      who: 'u1',
+      when: '2026-11-30',
+      where: 'QTask',
+      status: 'Cần làm',
+      parentTaskId: 'parent-1',
+      recurrenceRule: 'WEEKLY',
+      recurrenceEndDate: '2026-12-31',
+      tagIds: ['tag-1', 'tag-2'],
+    });
+    expect(createdTask.status).toBe('Cần làm');
+    expect(createdTask.parentTaskId).toBe('parent-1');
+    expect(createdTask.recurrenceRule).toBe('WEEKLY');
+
+    const updatedTask = UpdateTaskSchema.parse({
+      status: 'Cần làm',
+      parentTaskId: null,
+      recurrenceRule: null,
+      recurrenceEndDate: null,
+      tagIds: [],
+    });
+    expect(updatedTask.parentTaskId).toBeNull();
+
+    const query = TaskQuerySchema.parse({
+      status: 'Quá hạn',
+      overdue: 'true',
+      blocked: 'true',
+      tagId: 'tag-1',
+      parentTaskId: 'root',
+    });
+    expect(query.overdue).toBe(true);
+    expect(query.blocked).toBe(true);
+    expect(query.tagId).toBe('tag-1');
+
+    expect(CreateChecklistItemSchema.safeParse({ title: '   ' }).success).toBe(false);
+    expect(CreateChecklistItemSchema.parse({ title: 'Kiểm tra chứng từ' }).title).toBe('Kiểm tra chứng từ');
+    expect(UpdateChecklistItemSchema.parse({ isDone: true, position: 2 }).isDone).toBe(true);
+    expect(ConvertChecklistItemSchema.parse({ assigneeId: 'u2', dueDate: '2026-12-01' }).dueDate).toBe('2026-12-01');
+
+    expect(AddTaskDependencySchema.safeParse({ dependsOnTaskId: '' }).success).toBe(false);
+    expect(AddTaskDependencySchema.parse({ dependsOnTaskId: 'task-a' }).dependsOnTaskId).toBe('task-a');
+
+    expect(CreateTagSchema.safeParse({ name: '   ' }).success).toBe(false);
+    const createdTag = CreateTagSchema.parse({ name: '  Khẩn cấp  ' });
+    expect(createdTag.name).toBe('Khẩn cấp');
+    expect(createdTag.color).toBe('blue');
+    expect(UpdateTagSchema.parse({ color: 'red' }).color).toBe('red');
+    expect(SetTaskTagsSchema.parse({ tagIds: ['t1', 't2'] }).tagIds).toEqual(['t1', 't2']);
   });
 });

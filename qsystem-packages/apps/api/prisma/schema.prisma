@@ -92,6 +92,7 @@ model User {
   reviewedLeaves        LeaveRequest[]      @relation("LeaveReviewer")
   calendarEvents        CalendarEvent[]     @relation("CalendarEventOwner")
   attendanceRecords     AttendanceRecord[]  @relation("AttendanceUser")
+  createdTags           Tag[]               @relation("TagCreator")
 
   @@map("users")
 }
@@ -201,31 +202,44 @@ model Task {
   who            String
   when           String
   where          String
-  status         String      @default("Đang làm")
-  priority       String      @default("NORMAL")
-  flow           String?
-  dueDate        String      @map("due_date")
-  assigneeId     String?     @map("assignee_id")
-  assigneeName   String      @map("assignee_name")
-  ownerId        String      @map("owner_id")
-  owner          User        @relation("TaskOwner", fields: [ownerId], references: [id])
-  assignee       User?       @relation("TaskAssignee", fields: [assigneeId], references: [id], onDelete: SetNull)
-  departmentId   String?     @map("department_id")
-  department     Department? @relation(fields: [departmentId], references: [id], onDelete: SetNull)
-  tenantId       String?     @map("tenant_id")
-  createdAt      DateTime    @default(now()) @map("created_at")
-  updatedAt      DateTime    @updatedAt @map("updated_at")
-  version        Int         @default(1)
-  projectId      String?     @map("project_id")
-  workPackageId  String?     @map("work_package_id")
-  assignmentMode String      @default("TASK_TO_EMPLOYEE") @map("assignment_mode")
-  progress       Int         @default(0)
+  status             String      @default("Cần làm")
+  priority           String      @default("NORMAL")
+  flow               String?
+  dueDate            String      @map("due_date")
+  assigneeId         String?     @map("assignee_id")
+  assigneeName       String      @map("assignee_name")
+  ownerId            String      @map("owner_id")
+  owner              User        @relation("TaskOwner", fields: [ownerId], references: [id])
+  assignee           User?       @relation("TaskAssignee", fields: [assigneeId], references: [id], onDelete: SetNull)
+  departmentId       String?     @map("department_id")
+  department         Department? @relation(fields: [departmentId], references: [id], onDelete: SetNull)
+  tenantId           String?     @map("tenant_id")
+  createdAt          DateTime    @default(now()) @map("created_at")
+  updatedAt          DateTime    @updatedAt @map("updated_at")
+  version            Int         @default(1)
+  projectId          String?     @map("project_id")
+  workPackageId      String?     @map("work_package_id")
+  assignmentMode     String      @default("TASK_TO_EMPLOYEE") @map("assignment_mode")
+  progress           Int         @default(0)
+  parentTaskId       String?     @map("parent_task_id")
+  recurrenceRule     String?     @map("recurrence_rule")
+  recurrenceEndDate  String?     @map("recurrence_end_date")
+  recurrenceSourceId String?     @map("recurrence_source_id")
+  nextSpawnedTaskId  String?     @unique @map("next_spawned_task_id")
 
-  project     Project?     @relation(fields: [projectId], references: [id], onDelete: SetNull)
-  workPackage WorkPackage? @relation(fields: [workPackageId], references: [id], onDelete: SetNull)
-  comments    TaskComment[]
-  history     TaskHistory[]
-  attachments TaskAttachment[]
+  project          Project?            @relation(fields: [projectId], references: [id], onDelete: SetNull)
+  workPackage      WorkPackage?        @relation(fields: [workPackageId], references: [id], onDelete: SetNull)
+  parentTask       Task?               @relation("TaskHierarchy", fields: [parentTaskId], references: [id], onDelete: SetNull)
+  subtasks         Task[]              @relation("TaskHierarchy")
+  nextSpawnedTask  Task?               @relation("TaskRecurrenceChain", fields: [nextSpawnedTaskId], references: [id], onDelete: SetNull)
+  spawnedFromTask  Task?               @relation("TaskRecurrenceChain")
+  comments         TaskComment[]
+  history          TaskHistory[]
+  attachments      TaskAttachment[]
+  checklistItems   TaskChecklistItem[]
+  blockedBy        TaskDependency[]    @relation("BlockedTask")
+  blocking         TaskDependency[]    @relation("BlockingTask")
+  taskTags         TaskTag[]
 
   @@index([ownerId])
   @@index([departmentId])
@@ -233,7 +247,66 @@ model Task {
   @@index([assigneeId])
   @@index([projectId])
   @@index([workPackageId])
+  @@index([parentTaskId])
   @@map("tasks")
+}
+
+model TaskChecklistItem {
+  id              String   @id @default(cuid())
+  taskId          String   @map("task_id")
+  title           String
+  isDone          Boolean  @default(false) @map("is_done")
+  position        Int      @default(0)
+  convertedTaskId String?  @map("converted_task_id")
+  createdAt       DateTime @default(now()) @map("created_at")
+  updatedAt       DateTime @updatedAt @map("updated_at")
+
+  task Task @relation(fields: [taskId], references: [id], onDelete: Cascade)
+
+  @@index([taskId, position])
+  @@map("task_checklist_items")
+}
+
+model TaskDependency {
+  id              String   @id @default(cuid())
+  taskId          String   @map("task_id")
+  dependsOnTaskId String   @map("depends_on_task_id")
+  createdAt       DateTime @default(now()) @map("created_at")
+
+  task          Task @relation("BlockedTask", fields: [taskId], references: [id], onDelete: Cascade)
+  dependsOnTask Task @relation("BlockingTask", fields: [dependsOnTaskId], references: [id], onDelete: Cascade)
+
+  @@unique([taskId, dependsOnTaskId])
+  @@index([dependsOnTaskId])
+  @@map("task_dependencies")
+}
+
+model Tag {
+  id          String    @id @default(cuid())
+  name        String    @unique
+  color       String    @default("blue")
+  createdById String    @map("created_by_id")
+  tenantId    String?   @map("tenant_id")
+  createdAt   DateTime  @default(now()) @map("created_at")
+  updatedAt   DateTime  @updatedAt @map("updated_at")
+
+  createdBy User      @relation("TagCreator", fields: [createdById], references: [id], onDelete: Cascade)
+  taskTags  TaskTag[]
+
+  @@map("tags")
+}
+
+model TaskTag {
+  taskId     String   @map("task_id")
+  tagId      String   @map("tag_id")
+  assignedAt DateTime @default(now()) @map("assigned_at")
+
+  task Task @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  tag  Tag  @relation(fields: [tagId], references: [id], onDelete: Cascade)
+
+  @@id([taskId, tagId])
+  @@index([tagId])
+  @@map("task_tags")
 }
 
 model TaskComment {
