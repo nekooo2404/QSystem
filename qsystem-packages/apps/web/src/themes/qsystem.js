@@ -116,10 +116,10 @@ export const qsystemTheme = {
     "--color-syntax-removed-marker": "light-dark(#603c37, #f7dbd7)",
     "--color-accent": "light-dark(#2c568f, #79adf6)",
     "--color-accent-muted": "light-dark(#ccd5e2, #134585)",
-    "--color-neutral": "light-dark(#191B221A, #DEE3EC33)",
+    "--color-neutral": "light-dark(#25252a0f, #f0f0f91a)",
     "--color-background-surface": "light-dark(#ffffff, #1e2632)",
     "--color-background-body": "light-dark(#eef1f5, #151c26)",
-    "--color-overlay": "light-dark(#191B2266, #181C2299)",
+    "--color-overlay": "light-dark(#25252a80, #25252acc)",
     "--color-overlay-hover": "light-dark(#0000000d, #ffffff0d)",
     "--color-overlay-pressed": "light-dark(#0000001a, #ffffff1a)",
     "--color-background-muted": "light-dark(#eef1f5, #151c26)",
@@ -160,8 +160,8 @@ export const qsystemTheme = {
     "--color-border": "light-dark(#00000014, #ffffff1a)",
     "--color-border-emphasized": "light-dark(#ced5df, #455265)",
     "--color-skeleton": "light-dark(#ced5df, #455265)",
-    "--color-shadow": "light-dark(#0000001A, #0000004D)",
-    "--color-tint-hover": "light-dark(black, white)",
+    "--color-shadow": "light-dark(#25252a1a, #0000004d)",
+    "--color-tint-hover": "light-dark(#000000, #ffffff)",
     "--color-background-blue": "light-dark(#d3e4fc, #445469)",
     "--color-border-blue": "light-dark(#c2d6f1, #2c3c52)",
     "--color-icon-blue": "light-dark(#344861, #d5e4f8)",
@@ -217,7 +217,6 @@ export const qsystemTheme = {
     "--shadow-inset-success": "inset 0 0 0 2px #84848930",
     "--shadow-inset-warning": "inset 0 0 0 2px #84848930",
     "--shadow-inset-error": "inset 0 0 0 2px #84848930",
-    "--color-track": "light-dark(#A6ABB9, #414753)",
     "--ease-entrance": "cubic-bezier(0, 0, 0.2, 1)",
     "--ease-move": "cubic-bezier(0, 0, 0.2, 1)",
     "--focus-outline-color": "light-dark(#2c568f, #79adf6)",
@@ -228,7 +227,8 @@ export const qsystemTheme = {
     "--color-icon-error": "light-dark(#a90610, #f4b4ac)",
     "--color-border-error": "light-dark(#e8bab4, #ec7569)",
     "--color-icon-info": "light-dark(#2c568f, #b7c8e0)",
-    "--color-border-info": "light-dark(#bcc8d8, #69a0ea)"
+    "--color-border-info": "light-dark(#bcc8d8, #69a0ea)",
+    "--color-track": "var(--color-skeleton)"
   },
   components: {
     "heading": {
@@ -790,6 +790,21 @@ export const qsystemTheme = {
             }
           }
         }
+      },
+      {
+        "when": {
+          "pointer": "coarse",
+          "width": {
+            "below": "lg"
+          }
+        },
+        "value": {
+          "tokens": {
+            "--font-family-heading": "var(--qs-font-display, \"Be Vietnam Pro\", system-ui, sans-serif)",
+            "--font-family-body": "var(--qs-font-sans, \"IBM Plex Sans\", system-ui, sans-serif)",
+            "--font-family-code": "var(--qs-font-mono, \"IBM Plex Mono\", ui-monospace, monospace)"
+          }
+        }
       }
     ]
   },
@@ -800,12 +815,12 @@ export const qsystemTheme = {
         "ratio": 1.2
       },
       "body": {
-        "family": "Figtree",
-        "fallbacks": "-apple-system, BlinkMacSystemFont, \"Segoe UI\", Roboto, Helvetica, Arial, sans-serif"
+        "family": "IBM Plex Sans",
+        "fallbacks": "system-ui, sans-serif"
       },
       "heading": {
-        "family": "Montserrat",
-        "fallbacks": "\"Figtree\", -apple-system, BlinkMacSystemFont, \"Segoe UI\", Roboto, Helvetica, Arial, sans-serif",
+        "family": "Be Vietnam Pro",
+        "fallbacks": "\"IBM Plex Sans\", system-ui, sans-serif",
         "weights": {
           "1": "semibold",
           "2": "semibold",
@@ -815,17 +830,9 @@ export const qsystemTheme = {
         "weight": "semibold"
       },
       "code": {
-        "family": "JetBrains Mono",
-        "fallbacks": "\"SF Mono\", Monaco, Consolas, monospace"
+        "family": "IBM Plex Mono",
+        "fallbacks": "ui-monospace, monospace"
       }
-    },
-    "color": {
-      "accent": [
-        "#2C568F",
-        "#618DC9"
-      ],
-      "neutralStyle": "cool",
-      "contrast": "standard"
     },
     "radius": {
       "base": 4,

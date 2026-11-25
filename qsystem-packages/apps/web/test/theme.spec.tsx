@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import * as React from 'react';
 import { act, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -208,5 +210,49 @@ describe('ThemeProvider', () => {
     for (const key of Object.keys(enMessages)) {
       expect(viMessages).toHaveProperty(key);
     }
+  });
+
+  it('reconciles stored light and stone preset before paint without AstryxTheme clobbering', () => {
+    localStorage.setItem(THEME_STORAGE_KEY, 'light');
+    localStorage.setItem(THEME_PRESET_STORAGE_KEY, 'stone');
+    document.documentElement.setAttribute('data-theme', 'light');
+    document.documentElement.setAttribute('data-astryx-theme', 'stone');
+
+    const observedAttributes: Array<{ theme?: string; preset?: string }> = [];
+    const observer = new MutationObserver(() => {
+      observedAttributes.push({
+        theme: document.documentElement.dataset.theme,
+        preset: document.documentElement.dataset.astryxTheme,
+      });
+    });
+    observer.observe(document.documentElement, {
+      attributes: true,
+      attributeFilter: ['data-theme', 'data-astryx-theme'],
+    });
+
+    const { container } = render(
+      <ThemeProvider>
+        <Probe />
+      </ThemeProvider>,
+    );
+    observer.disconnect();
+
+    expect(screen.getByTestId('pref')).toHaveTextContent('light');
+    expect(screen.getByTestId('preset')).toHaveTextContent('stone');
+    expect(document.documentElement.dataset.theme).toBe('light');
+    expect(document.documentElement.dataset.astryxTheme).toBe('stone');
+    expect(container.querySelector('[data-astryx-theme="stone"][data-theme="light"]')).toBeInTheDocument();
+  });
+
+  it('compiles built qsystem.css without stoneTheme legacy font overrides and with coherent palette tokens', () => {
+    const css = readFileSync(resolve(__dirname, '../src/themes/qsystem.css'), 'utf8');
+    expect(css).not.toMatch(/Figtree|Montserrat|JetBrains Mono/i);
+    expect(css).toContain('--font-family-heading: var(--qs-font-display, "Be Vietnam Pro"');
+    expect(css).toContain('--font-family-body: var(--qs-font-sans, "IBM Plex Sans"');
+    expect(css).toContain('--font-family-code: var(--qs-font-mono, "IBM Plex Mono"');
+    expect(css).toContain('--color-accent: light-dark(#2c568f, #79adf6);');
+    expect(css).toContain('--color-on-accent: light-dark(#ffffff, #0c1119);');
+    expect(css).toContain('--color-skeleton: light-dark(#ced5df, #455265);');
+    expect(css).toContain('--color-track: var(--color-skeleton);');
   });
 });

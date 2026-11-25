@@ -1,11 +1,17 @@
 'use client';
 
 import * as React from 'react';
-import { Toast } from '@astryxdesign/core/Toast';
+import { Button } from '@astryxdesign/core/Button';
 import { HStack } from '@astryxdesign/core/HStack';
+import {
+  ToastViewport,
+  useToast,
+  type ToastDismissFn,
+  type ToastPosition as AstryxToastPosition,
+} from '@astryxdesign/core/Toast';
 import { spacingVars } from '@astryxdesign/core/theme/tokens.stylex';
 import * as stylex from '@stylexjs/stylex';
-import { AlertCircle, AlertTriangle, CheckCircle2, Info } from 'lucide-react';
+import { AlertCircle, AlertTriangle, CheckCircle2, Info, X } from 'lucide-react';
 
 export type ToastVariant = 'info' | 'success' | 'warning' | 'error' | 'default';
 export type ToastPosition =
@@ -56,7 +62,7 @@ function push(message: React.ReactNode, variant: ToastVariant, options?: ToastOp
           priority: variant === 'error' || variant === 'warning' ? 'high' : 'normal',
         });
       } catch {
-        // Fallback to standard ARIA live roles on the toast wrapper.
+        // Fallback to Astryx live-region announcements inside ToastViewport.
       }
     }
   }
@@ -64,14 +70,25 @@ function push(message: React.ReactNode, variant: ToastVariant, options?: ToastOp
   return id;
 }
 
+function removeFromStore(id: number) {
+  const next = toasts.filter((item) => item.id !== id);
+  if (next.length !== toasts.length) {
+    toasts = next;
+    notify();
+  }
+}
+
 /**
  * Dismiss a single toast by id, or all active toasts when `id` is omitted.
  */
 export function dismissToast(id?: number) {
   if (id === undefined) {
+    if (toasts.length === 0) return;
     toasts = [];
   } else {
-    toasts = toasts.filter((item) => item.id !== id);
+    const next = toasts.filter((item) => item.id !== id);
+    if (next.length === toasts.length) return;
+    toasts = next;
   }
   notify();
 }
@@ -86,7 +103,7 @@ export interface ToastApi {
 }
 
 /**
- * Imperative toast API bridged onto Astryx `<Toast>` notifications.
+ * Imperative toast API bridged onto Astryx `<ToastViewport>` + `useToast()` notifications.
  */
 export const toast: ToastApi = Object.assign(
   (message: React.ReactNode, options?: ToastOptions) =>
@@ -130,65 +147,169 @@ function VariantIcon({ variant }: { variant: ToastVariant }) {
   }
 }
 
+const POSITION_MAP: Record<ToastPosition, AstryxToastPosition> = {
+  'top-left': 'topStart',
+  'top-center': 'topEnd',
+  'top-right': 'topEnd',
+  'bottom-left': 'bottomStart',
+  'bottom-center': 'bottomEnd',
+  'bottom-right': 'bottomEnd',
+};
+
 const styles = stylex.create({
-  region: {
-    position: 'fixed',
-    zIndex: 60,
+  toastRow: {
     display: 'flex',
-    flexDirection: 'column',
+    alignItems: 'center',
+    justifyContent: 'space-between',
     gap: spacingVars['--spacing-2'],
-    maxWidth: 'calc(100dvw - 32px)',
-    width: 380,
-    pointerEvents: 'none',
-  },
-  topLeft: {
-    top: spacingVars['--spacing-4'],
-    insetInlineStart: spacingVars['--spacing-4'],
-  },
-  topCenter: {
-    top: spacingVars['--spacing-4'],
-    left: '50%',
-    transform: 'translateX(-50%)',
-  },
-  topRight: {
-    top: spacingVars['--spacing-4'],
-    insetInlineEnd: spacingVars['--spacing-4'],
-  },
-  bottomLeft: {
-    bottom: spacingVars['--spacing-4'],
-    insetInlineStart: spacingVars['--spacing-4'],
-  },
-  bottomCenter: {
-    bottom: spacingVars['--spacing-4'],
-    left: '50%',
-    transform: 'translateX(-50%)',
-  },
-  bottomRight: {
-    bottom: spacingVars['--spacing-4'],
-    insetInlineEnd: spacingVars['--spacing-4'],
-  },
-  item: {
-    pointerEvents: 'auto',
     width: '100%',
   },
-  itemHidden: {
-    display: 'none',
+  bodyText: {
+    flexGrow: 1,
+    flexShrink: 1,
+    minWidth: 0,
   },
   iconWrap: {
     display: 'inline-flex',
     flexShrink: 0,
     alignItems: 'center',
   },
+  closeWrap: {
+    display: 'inline-flex',
+    flexShrink: 0,
+    alignItems: 'center',
+  },
 });
 
-const positionStyleMap: Record<ToastPosition, stylex.StyleXStyles> = {
-  'top-left': styles.topLeft,
-  'top-center': styles.topCenter,
-  'top-right': styles.topRight,
-  'bottom-left': styles.bottomLeft,
-  'bottom-center': styles.bottomCenter,
-  'bottom-right': styles.bottomRight,
-};
+function hasActiveRowTransition(row: Element): boolean {
+  if (typeof window === 'undefined' || typeof window.getComputedStyle !== 'function') {
+    return false;
+  }
+  const duration = window.getComputedStyle(row).transitionDuration;
+  if (!duration) return false;
+  return duration
+    .split(',')
+    .map((part) => Number.parseFloat(part))
+    .some((value) => Number.isFinite(value) && value > 0);
+}
+
+function ToastStoreBridge({ defaultDuration }: { defaultDuration: number }) {
+  const items = React.useSyncExternalStore(subscribe, getSnapshot, getSnapshot);
+  const showAstryxToast = useToast();
+  const activeToastsRef = React.useRef<Map<number, ToastDismissFn>>(new Map());
+  const hiddenByViewportRef = React.useRef<Set<number>>(new Set());
+  const exitingIdsRef = React.useRef<Set<number>>(new Set());
+  const [exitFlushTick, setExitFlushTick] = React.useState(0);
+
+  React.useEffect(() => {
+    const activeMap = activeToastsRef.current;
+    const itemIds = new Set(items.map((item) => item.id));
+    let queuedExit = false;
+
+    for (const [id, astryxDismiss] of [...activeMap.entries()]) {
+      if (itemIds.has(id)) continue;
+      activeMap.delete(id);
+      exitingIdsRef.current.add(id);
+      queuedExit = true;
+      if (hiddenByViewportRef.current.delete(id)) {
+        continue;
+      }
+      astryxDismiss();
+    }
+
+    for (const item of items) {
+      if (activeMap.has(item.id)) continue;
+      const resolvedDuration = item.duration ?? defaultDuration;
+      const astryxType = item.variant === 'error' ? 'error' : 'info';
+      const itemLabel = typeof item.message === 'string' ? item.message : undefined;
+      const icon = <VariantIcon variant={item.variant} />;
+
+      const dismissFn = showAstryxToast({
+        type: astryxType,
+        uniqueID: `qsystem-toast-${item.id}`,
+        isAutoHide: resolvedDuration > 0,
+        autoHideDuration: resolvedDuration,
+        body: item.message,
+        onHide: () => {
+          hiddenByViewportRef.current.add(item.id);
+          exitingIdsRef.current.add(item.id);
+          removeFromStore(item.id);
+          setExitFlushTick((tick) => tick + 1);
+        },
+        renderContent: ({ dismiss }) => (
+          <div
+            role={roleFor(item.variant)}
+            aria-label={itemLabel}
+            data-variant={item.variant}
+            data-qsystem-toast-id={item.id}
+            {...stylex.props(styles.toastRow)}
+          >
+            <div {...stylex.props(styles.bodyText)}>
+              {item.variant === 'default' ? (
+                item.message
+              ) : (
+                <HStack gap={2} vAlign="center">
+                  <span {...stylex.props(styles.iconWrap)}>{icon}</span>
+                  <span>{item.message}</span>
+                </HStack>
+              )}
+            </div>
+            <div {...stylex.props(styles.closeWrap)}>
+              <Button
+                variant="ghost"
+                size="sm"
+                isIconOnly
+                icon={<X size={14} strokeWidth={1.75} aria-hidden="true" />}
+                label="Bỏ qua thông báo"
+                onClick={dismiss}
+              />
+            </div>
+          </div>
+        ),
+      });
+
+      activeMap.set(item.id, dismissFn);
+    }
+
+    if (queuedExit) {
+      setExitFlushTick((tick) => tick + 1);
+    }
+  }, [items, defaultDuration, showAstryxToast]);
+
+  // `ToastViewport` waits for CSS `transitionend` (`grid-template-rows`) before
+  // unmounting an exiting row; in jsdom or reduced-motion 0s runs we complete it.
+  React.useEffect(() => {
+    if (exitingIdsRef.current.size === 0 || typeof document === 'undefined') {
+      return;
+    }
+    for (const id of [...exitingIdsRef.current]) {
+      const marker = document.querySelector(`[data-qsystem-toast-id="${id}"]`);
+      const row = marker?.closest('[data-toast-id]');
+      if (!row) {
+        exitingIdsRef.current.delete(id);
+        continue;
+      }
+      if (!hasActiveRowTransition(row)) {
+        const event = new Event('transitionend', { bubbles: true });
+        Object.defineProperty(event, 'propertyName', { value: 'grid-template-rows' });
+        row.dispatchEvent(event);
+        exitingIdsRef.current.delete(id);
+      }
+    }
+  }, [exitFlushTick]);
+
+  React.useEffect(() => {
+    const activeMap = activeToastsRef.current;
+    return () => {
+      for (const dismissFn of activeMap.values()) {
+        dismissFn();
+      }
+      activeMap.clear();
+    };
+  }, []);
+
+  return null;
+}
 
 export interface ToastRegionProps {
   position?: ToastPosition;
@@ -200,72 +321,24 @@ export interface ToastRegionProps {
   expand?: boolean;
   xstyle?: stylex.StyleXStyles;
   className?: string;
+  children?: React.ReactNode;
 }
 
 /**
- * Accessible notification region rendering imperative `toast.*` items with Astryx `<Toast>`.
+ * Accessible top-layer notification region bridging `toast.*` onto Astryx
+ * `<ToastViewport>`, promoting into active modal outlets so toasts stay
+ * visible and operable above `<AlertDialog>`, `<Dialog>`, and `<Drawer>`.
  */
 export function ToastRegion({
   position = 'bottom-right',
-  theme = 'system',
   visibleToasts = 3,
   duration = 4000,
-  richColors,
-  closeButton,
-  expand,
-  xstyle,
-  className,
+  children,
 }: ToastRegionProps) {
-  const items = React.useSyncExternalStore(subscribe, getSnapshot, getSnapshot);
-  const maxVisible = Math.max(1, visibleToasts);
-  const hiddenCount = Math.max(0, items.length - maxVisible);
-  const regionProps = stylex.props(styles.region, positionStyleMap[position], xstyle);
-
   return (
-    <div
-      role="region"
-      aria-label="Thông báo"
-      data-position={position}
-      data-theme={theme}
-      data-rich-colors={richColors ? 'true' : undefined}
-      data-close-button={closeButton ? 'true' : undefined}
-      data-expand={expand ? 'true' : undefined}
-      className={[regionProps.className, className].filter(Boolean).join(' ') || undefined}
-      style={regionProps.style}
-    >
-      {items.map((item, index) => {
-        const isHidden = index < hiddenCount;
-        const resolvedDuration = item.duration ?? duration;
-        const icon = <VariantIcon variant={item.variant} />;
-
-        return (
-          <div
-            key={item.id}
-            role={roleFor(item.variant)}
-            aria-label={typeof item.message === 'string' ? item.message : undefined}
-            data-variant={item.variant}
-            hidden={isHidden}
-            {...stylex.props(styles.item, isHidden && styles.itemHidden)}
-          >
-            <Toast
-              type={item.variant === 'error' ? 'error' : 'info'}
-              body={
-                item.variant === 'default' ? (
-                  item.message
-                ) : (
-                  <HStack gap={2} vAlign="center">
-                    <span {...stylex.props(styles.iconWrap)}>{icon}</span>
-                    <span>{item.message}</span>
-                  </HStack>
-                )
-              }
-              isAutoHide={resolvedDuration > 0}
-              autoHideDuration={resolvedDuration}
-              onDismiss={() => dismissToast(item.id)}
-            />
-          </div>
-        );
-      })}
-    </div>
+    <ToastViewport position={POSITION_MAP[position]} maxVisible={Math.max(1, visibleToasts)}>
+      <ToastStoreBridge defaultDuration={duration} />
+      {children}
+    </ToastViewport>
   );
 }

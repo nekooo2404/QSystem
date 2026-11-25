@@ -83,6 +83,11 @@ if (typeof Element !== 'undefined' && typeof Element.prototype.scrollIntoView !=
 
 afterEach(() => {
   cleanup();
+  if (typeof document !== 'undefined') {
+    for (const node of document.querySelectorAll('[data-astryx-live-region]')) {
+      node.remove();
+    }
+  }
   clearApiCache();
   window.localStorage.clear();
   localStorage.clear();

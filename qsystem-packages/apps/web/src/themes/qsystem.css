@@ -194,10 +194,10 @@
     --color-syntax-removed-marker: light-dark(#603c37, #f7dbd7);
     --color-accent: light-dark(#2c568f, #79adf6);
     --color-accent-muted: light-dark(#ccd5e2, #134585);
-    --color-neutral: light-dark(#191B221A, #DEE3EC33);
+    --color-neutral: light-dark(#25252a0f, #f0f0f91a);
     --color-background-surface: light-dark(#ffffff, #1e2632);
     --color-background-body: light-dark(#eef1f5, #151c26);
-    --color-overlay: light-dark(#191B2266, #181C2299);
+    --color-overlay: light-dark(#25252a80, #25252acc);
     --color-overlay-hover: light-dark(#0000000d, #ffffff0d);
     --color-overlay-pressed: light-dark(#0000001a, #ffffff1a);
     --color-background-muted: light-dark(#eef1f5, #151c26);
@@ -238,8 +238,8 @@
     --color-border: light-dark(#00000014, #ffffff1a);
     --color-border-emphasized: light-dark(#ced5df, #455265);
     --color-skeleton: light-dark(#ced5df, #455265);
-    --color-shadow: light-dark(#0000001A, #0000004D);
-    --color-tint-hover: light-dark(black, white);
+    --color-shadow: light-dark(#25252a1a, #0000004d);
+    --color-tint-hover: light-dark(#000000, #ffffff);
     --color-background-blue: light-dark(#d3e4fc, #445469);
     --color-border-blue: light-dark(#c2d6f1, #2c3c52);
     --color-icon-blue: light-dark(#344861, #d5e4f8);
@@ -295,7 +295,6 @@
     --shadow-inset-success: inset 0 0 0 2px #84848930;
     --shadow-inset-warning: inset 0 0 0 2px #84848930;
     --shadow-inset-error: inset 0 0 0 2px #84848930;
-    --color-track: light-dark(#A6ABB9, #414753);
     --ease-entrance: cubic-bezier(0, 0, 0.2, 1);
     --ease-move: cubic-bezier(0, 0, 0.2, 1);
     --focus-outline-color: light-dark(#2c568f, #79adf6);
@@ -307,6 +306,7 @@
     --color-border-error: light-dark(#e8bab4, #ec7569);
     --color-icon-info: light-dark(#2c568f, #b7c8e0);
     --color-border-info: light-dark(#bcc8d8, #69a0ea);
+    --color-track: var(--color-skeleton);
     --duration-exit: var(--duration-fast);
   }
 
@@ -1831,9 +1831,19 @@
     --text-display-3-size: var(--font-size-3xl);
     --text-display-3-weight: var(--font-weight-normal);
     --text-display-3-leading: 1.2222;
-    --font-family-body: Figtree, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
-    --font-family-heading: Montserrat, "Figtree", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
-    --font-family-code: "JetBrains Mono", "SF Mono", Monaco, Consolas, monospace;
+    --font-family-body: "IBM Plex Sans", system-ui, sans-serif;
+    --font-family-heading: "Be Vietnam Pro", "IBM Plex Sans", system-ui, sans-serif;
+    --font-family-code: "IBM Plex Mono", ui-monospace, monospace;
+  }
+  }
+}
+
+@media (width < 1024px) and (pointer: coarse) {
+  @scope ([data-astryx-theme="qsystem"]) to ([data-astryx-theme]) {
+    :scope {
+    --font-family-heading: var(--qs-font-display, "Be Vietnam Pro", system-ui, sans-serif);
+    --font-family-body: var(--qs-font-sans, "IBM Plex Sans", system-ui, sans-serif);
+    --font-family-code: var(--qs-font-mono, "IBM Plex Mono", ui-monospace, monospace);
   }
   }
 }

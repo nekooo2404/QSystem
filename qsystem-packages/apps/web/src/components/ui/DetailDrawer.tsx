@@ -80,19 +80,24 @@ const styles = stylex.create({
   },
 });
 
+function subscribeToResize(onStoreChange: () => void): () => void {
+  window.addEventListener('resize', onStoreChange);
+  return () => {
+    window.removeEventListener('resize', onStoreChange);
+  };
+}
+
+function getServerDesktopSnapshot(): boolean {
+  return true;
+}
+
 function useDesktopViewport(breakpointPx: number): boolean {
-  const [isDesktop, setIsDesktop] = React.useState(
-    () => typeof window === 'undefined' || window.innerWidth >= breakpointPx,
+  const getSnapshot = React.useCallback(
+    () => (typeof window === 'undefined' ? true : window.innerWidth >= breakpointPx),
+    [breakpointPx],
   );
 
-  React.useEffect(() => {
-    const update = () => setIsDesktop(window.innerWidth >= breakpointPx);
-    update();
-    window.addEventListener('resize', update);
-    return () => window.removeEventListener('resize', update);
-  }, [breakpointPx]);
-
-  return isDesktop;
+  return React.useSyncExternalStore(subscribeToResize, getSnapshot, getServerDesktopSnapshot);
 }
 
 /**
@@ -125,7 +130,7 @@ export function DetailDrawer({
         role="region"
         aria-labelledby={titleId}
       >
-        <header {...stylex.props(styles.inlineHeader)}>
+        <div {...stylex.props(styles.inlineHeader)}>
           <div {...stylex.props(styles.inlineHeading)}>
             {subtitle ? (
               <Text as="p" type="supporting" color="secondary" xstyle={styles.inlineSubtitle}>
@@ -147,9 +152,9 @@ export function DetailDrawer({
               onClick={() => onOpenChange(false)}
             />
           </HStack>
-        </header>
+        </div>
         <div {...stylex.props(styles.inlineBody)}>{children}</div>
-        {footer ? <footer {...stylex.props(styles.inlineFooter)}>{footer}</footer> : null}
+        {footer ? <div {...stylex.props(styles.inlineFooter)}>{footer}</div> : null}
       </Card>
     );
   }

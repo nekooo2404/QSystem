@@ -118,7 +118,7 @@ export function PageHeader({
   return (
     <VStack gap={2} xstyle={[styles.wrapper, xstyle]}>
       {renderedBreadcrumbs}
-      <header {...stylex.props(styles.header)}>
+      <div {...stylex.props(styles.header)}>
         <VStack gap={1} xstyle={styles.headingCol}>
           <HStack gap={2} vAlign="center" wrap="wrap">
             <Heading level={1} xstyle={styles.title}>
@@ -137,7 +137,7 @@ export function PageHeader({
             {actions}
           </HStack>
         ) : null}
-      </header>
+      </div>
     </VStack>
   );
 }

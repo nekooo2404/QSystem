@@ -94,15 +94,17 @@ interface ThemeContextValue {
 
 const ThemeContext = React.createContext<ThemeContextValue | null>(null);
 
+const useIsomorphicLayoutEffect =
+  typeof window !== 'undefined' ? React.useLayoutEffect : React.useEffect;
+
 export function ThemeProvider({ children }: { children: React.ReactNode }) {
-  // localStorage is the source of truth, not `data-theme`: React regenerates
-  // the tree on a hydration mismatch and re-applies the SSR attribute, so
-  // reading it back would silently return the server's "dark".
+  // Initial SSR and hydration pass must match the server's default markup;
+  // `useIsomorphicLayoutEffect` reconciles `localStorage` synchronously before paint.
   const [preference, setPreferenceState] = React.useState<ThemePreference>('dark');
   const [theme, setThemeState] = React.useState<ThemeMode>('dark');
   const [preset, setPresetState] = React.useState<ThemePresetSlug>('qsystem');
 
-  React.useEffect(() => {
+  useIsomorphicLayoutEffect(() => {
     const pref = readStoredPreference();
     const resolved = pref === 'system' ? resolveSystemTheme() : pref;
     const storedPreset = readStoredPreset();
@@ -151,7 +153,7 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
 
   // <html> belongs to React, and a hydration mismatch makes it re-apply the
   // attributes it rendered on the server — silently undoing the saved theme.
-  React.useEffect(() => {
+  useIsomorphicLayoutEffect(() => {
     if (
       document.documentElement.dataset.theme !== theme ||
       document.documentElement.dataset.astryxTheme !== preset
@@ -225,7 +227,7 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
   return (
     <ThemeContext.Provider value={value}>
       <InternationalizationProvider locale="vi-VN" messages={ASTRYX_MESSAGES}>
-        <AstryxTheme theme={activeTheme} mode={preference}>
+        <AstryxTheme theme={activeTheme} mode={theme}>
           {children}
         </AstryxTheme>
       </InternationalizationProvider>
