@@ -15,15 +15,25 @@ import { Text } from '@astryxdesign/core/Text';
 import { TextInput } from '@astryxdesign/core/TextInput';
 import { VStack } from '@astryxdesign/core/VStack';
 import * as stylex from '@stylexjs/stylex';
-import { Check, CornerUpLeft, FileText, Paperclip, Plus, Send } from 'lucide-react';
+import { Check, CornerUpLeft, FileText, Paperclip, Plus, Repeat, Send, Tag } from 'lucide-react';
 import {
   computeTaskOverdue,
+  formatRecurrenceLabel,
+  getTagBadgeVariant,
+  RECURRENCE_OPTIONS,
+  setTaskTags,
   TASK_STATUSES,
+  updateTask,
+  type CompanyTag,
+  type TaskDependencyRef,
+  type TaskRecurrenceRule,
   type TaskStatus,
+  type TaskTagRef,
 } from '../../lib/adapters/tasks.adapter';
-import { apiFetch } from '../../lib/api/client';
-import { addLocalDaysIso, formatDdMmYyyy, formatLocalTimeHm } from '../../lib/date';
-import { DetailDrawer } from '../ui';
+import { apiFetch, ApiError } from '../../lib/api/client';
+import { addLocalDaysIso, formatDdMmYyyy, formatLocalTimeHm, parseCalendarDateDdMmYyyy } from '../../lib/date';
+import { humanizeApiError } from '../../lib/errors/humanize';
+import { DetailDrawer, toast } from '../ui';
 import type { AssigneeOption } from './CreateTaskModal';
 import {
   loadTaskExtras,
@@ -35,6 +45,7 @@ import {
 } from './qtask.storage';
 import { qtaskStyles } from './qtask.styles';
 import { TaskChecklistSection } from './TaskChecklistSection';
+import { TaskDependenciesSection } from './TaskDependenciesSection';
 import { TaskSubtasksSection } from './TaskSubtasksSection';
 
 export type { TaskComment, TaskViewItem };
@@ -45,6 +56,12 @@ export interface TaskStatsPatch {
   progress?: number;
   subtaskCount?: number;
   subtaskDoneCount?: number;
+  blockedByCount?: number;
+  dependencies?: TaskDependencyRef[];
+  tags?: TaskTagRef[];
+  recurrenceRule?: TaskRecurrenceRule | null;
+  recurrenceEndDate?: string | null;
+  version?: number;
 }
 
 export const TASK_STATUS_OPTIONS = TASK_STATUSES.map((status) => ({
@@ -241,6 +258,7 @@ interface TaskDetailContentProps {
   currentUserName?: string;
   allTasks?: TaskViewItem[];
   people?: AssigneeOption[];
+  tags?: CompanyTag[];
   onSelectTask?: (taskId: string) => void;
   onTaskUpdated?: (patch: TaskStatsPatch, taskId?: string) => void;
   onSubtaskCreated?: (subtask: TaskViewItem) => void;
@@ -253,11 +271,113 @@ export function TaskDetailContent({
   currentUserName = 'Minh Khôi',
   allTasks,
   people,
+  tags = [],
   onSelectTask,
   onTaskUpdated,
   onSubtaskCreated,
 }: TaskDetailContentProps) {
   const [tab, setTab] = React.useState<(typeof PANEL_TABS)[number]>('trao-doi');
+  const [savingTags, setSavingTags] = React.useState(false);
+  const [recRule, setRecRule] = React.useState<string>(() => task.recurrenceRule ?? '');
+  const [recEndDate, setRecEndDate] = React.useState<string>(() =>
+    task.recurrenceEndDate ? formatDdMmYyyy(task.recurrenceEndDate) : '',
+  );
+  const [recEndError, setRecEndError] = React.useState<string | undefined>(undefined);
+  const [savingRec, setSavingRec] = React.useState(false);
+  const recEndInputRef = React.useRef<HTMLInputElement>(null);
+
+  React.useEffect(() => {
+    setRecRule(task.recurrenceRule ?? '');
+    setRecEndDate(task.recurrenceEndDate ? formatDdMmYyyy(task.recurrenceEndDate) : '');
+    setRecEndError(undefined);
+  }, [task.id, task.recurrenceRule, task.recurrenceEndDate]);
+
+  const attachedTagIds = React.useMemo(
+    () => new Set((task.tags ?? []).map((t) => t.id)),
+    [task.tags],
+  );
+
+  async function handleToggleTag(tag: CompanyTag) {
+    if (pending || savingTags) return;
+    const nextIds = attachedTagIds.has(tag.id)
+      ? Array.from(attachedTagIds).filter((id) => id !== tag.id)
+      : [...Array.from(attachedTagIds), tag.id];
+
+    if (task.isSample || task.id.startsWith('sample-')) {
+      const nextTags = tags
+        .filter((t) => nextIds.includes(t.id))
+        .map(({ id, name, color }) => ({ id, name, color }));
+      onTaskUpdated?.({ tags: nextTags }, task.id);
+      return;
+    }
+
+    setSavingTags(true);
+    try {
+      const res = await setTaskTags(task.id, nextIds);
+      onTaskUpdated?.({ tags: res.task.tags ?? [], version: res.task.version }, task.id);
+    } catch (err) {
+      toast.error(
+        err instanceof ApiError
+          ? humanizeApiError(err.code, err.status)
+          : 'Không thể cập nhật nhãn công việc.',
+      );
+    } finally {
+      setSavingTags(false);
+    }
+  }
+
+  async function handleSaveRecurrence(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (pending || savingRec) return;
+    const nextRule = (recRule || null) as TaskRecurrenceRule | null;
+    let isoEnd: string | null = null;
+    if (nextRule && recEndDate.trim()) {
+      const parsed = parseCalendarDateDdMmYyyy(recEndDate);
+      if (!parsed) {
+        setRecEndError('Ngày kết thúc lặp không hợp lệ.');
+        recEndInputRef.current?.focus();
+        return;
+      }
+      isoEnd = parsed;
+    }
+    setRecEndError(undefined);
+
+    if (task.isSample || task.id.startsWith('sample-')) {
+      onTaskUpdated?.({ recurrenceRule: nextRule, recurrenceEndDate: isoEnd }, task.id);
+      toast.success(
+        nextRule ? `Đã cập nhật lịch ${formatRecurrenceLabel(nextRule)?.toLowerCase()}` : 'Đã tắt lặp lại định kỳ',
+      );
+      return;
+    }
+
+    setSavingRec(true);
+    try {
+      const updated = await updateTask(task.id, {
+        recurrenceRule: nextRule,
+        recurrenceEndDate: isoEnd,
+        ...(task.version !== undefined ? { version: task.version } : {}),
+      });
+      onTaskUpdated?.(
+        {
+          recurrenceRule: updated.recurrenceRule ?? null,
+          recurrenceEndDate: updated.recurrenceEndDate ?? null,
+          version: updated.version,
+        },
+        task.id,
+      );
+      toast.success(
+        nextRule ? `Đã cập nhật lịch ${formatRecurrenceLabel(nextRule)?.toLowerCase()}` : 'Đã tắt lặp lại định kỳ',
+      );
+    } catch (err) {
+      toast.error(
+        err instanceof ApiError
+          ? humanizeApiError(err.code, err.status)
+          : 'Không thể cập nhật cấu hình lặp lại.',
+      );
+    } finally {
+      setSavingRec(false);
+    }
+  }
   const [commentsByTask, setCommentsByTask] = React.useState<Record<string, TaskComment[]>>(
     () => loadTaskExtras().comments,
   );
@@ -539,6 +659,119 @@ export function TaskDetailContent({
 
       <Divider />
 
+      <TaskDependenciesSection
+        task={task}
+        allTasks={allTasks}
+        disabled={pending}
+        onSelectTask={onSelectTask}
+        onDependenciesChange={(patch) => onTaskUpdated?.(patch, task.id)}
+        getStatusBadgeVariant={(label) =>
+          getStatusBadgeVariant(label) as 'neutral' | 'info' | 'success' | 'warning' | 'error'
+        }
+      />
+
+      {tags.length > 0 || (task.tags && task.tags.length > 0) ? (
+        <>
+          <Divider />
+          <section aria-label="Nhãn phân loại" {...stylex.props(qtaskStyles.drawerSection)}>
+            <HStack gap={1.5} vAlign="center">
+              <Tag size={15} strokeWidth={1.5} aria-hidden="true" />
+              <Heading level={3}>Nhãn phân loại</Heading>
+            </HStack>
+            <div {...stylex.props(qtaskStyles.tagChipRow)} role="group" aria-label="Chọn nhãn cho công việc">
+              {tags.length > 0
+                ? tags.map((tag) => {
+                    const active = attachedTagIds.has(tag.id);
+                    return (
+                      <button
+                        key={tag.id}
+                        type="button"
+                        aria-pressed={active}
+                        disabled={pending || savingTags}
+                        {...stylex.props(
+                          qtaskStyles.tagToggleBtn,
+                          active && qtaskStyles.tagToggleBtnActive,
+                        )}
+                        onClick={() => void handleToggleTag(tag)}
+                      >
+                        <Badge variant={getTagBadgeVariant(tag.color)} label={tag.name} />
+                      </button>
+                    );
+                  })
+                : (task.tags ?? []).map((tag) => (
+                    <Badge key={tag.id} variant={getTagBadgeVariant(tag.color)} label={tag.name} />
+                  ))}
+            </div>
+          </section>
+        </>
+      ) : null}
+
+      <Divider />
+
+      <section aria-label="Lặp lại định kỳ" {...stylex.props(qtaskStyles.drawerSection)}>
+        <HStack gap={1.5} hAlign="between" vAlign="center" wrap="wrap">
+          <HStack gap={1.5} vAlign="center">
+            <Repeat size={15} strokeWidth={1.5} aria-hidden="true" />
+            <Heading level={3}>Lặp lại định kỳ</Heading>
+          </HStack>
+          {task.recurrenceRule ? (
+            <Badge variant="info" label={formatRecurrenceLabel(task.recurrenceRule) ?? ''} />
+          ) : null}
+        </HStack>
+        <form
+          aria-label="Cấu hình lặp lại công việc"
+          noValidate
+          onSubmit={(event) => void handleSaveRecurrence(event)}
+          {...stylex.props(qtaskStyles.recurrenceRow)}
+        >
+          <div {...stylex.props(qtaskStyles.flexGrowMinZero)}>
+            <Selector
+              label="Chu kỳ lặp lại"
+              size="sm"
+              width="100%"
+              value={recRule}
+              isDisabled={pending || savingRec}
+              options={RECURRENCE_OPTIONS.map((opt) => ({ value: opt.value, label: opt.label }))}
+              onChange={(val) => {
+                setRecRule(val);
+                if (!val) {
+                  setRecEndDate('');
+                  setRecEndError(undefined);
+                }
+              }}
+            />
+          </div>
+          {recRule ? (
+            <div {...stylex.props(qtaskStyles.flexGrowMinZero)}>
+              <TextInput
+                ref={recEndInputRef}
+                label="Ngày kết thúc lặp"
+                size="sm"
+                width="100%"
+                placeholder="dd/mm/yyyy"
+                value={recEndDate}
+                isDisabled={pending || savingRec}
+                onChange={(val) => {
+                  setRecEndDate(val);
+                  if (recEndError) setRecEndError(undefined);
+                }}
+                status={recEndError ? { type: 'error', message: recEndError } : undefined}
+              />
+            </div>
+          ) : null}
+          <Button
+            type="submit"
+            variant="secondary"
+            size="sm"
+            label="Lưu lặp lại"
+            isDisabled={pending || savingRec}
+            isLoading={savingRec}
+          />
+        </form>
+      </section>
+
+      <Divider />
+
       <TabList
         value={tab}
         onChange={(nextTab) => setTab(nextTab as (typeof PANEL_TABS)[number])}
@@ -700,6 +933,7 @@ export interface TaskDetailDrawerProps {
   currentUserName?: string;
   allTasks?: TaskViewItem[];
   people?: AssigneeOption[];
+  tags?: CompanyTag[];
   onSelectTask?: (taskId: string) => void;
   onTaskUpdated?: (patch: TaskStatsPatch, taskId?: string) => void;
   onSubtaskCreated?: (subtask: TaskViewItem) => void;
@@ -715,11 +949,13 @@ export function TaskDetailDrawer({
   currentUserName,
   allTasks,
   people,
+  tags,
   onSelectTask,
   onTaskUpdated,
   onSubtaskCreated,
 }: TaskDetailDrawerProps) {
   const taskOverdue = task ? computeTaskOverdue(task.dueDate, task.status, task.isOverdue) : false;
+  const blockedCount = task?.blockedByCount ?? 0;
   const parentTask =
     task?.parentTaskId && allTasks
       ? (allTasks.find((candidate) => candidate.id === task.parentTaskId) ?? null)
@@ -764,6 +1000,7 @@ export function TaskDetailDrawer({
                 onChange={(nextStatus) => onStatusChange(nextStatus as TaskStatus)}
               />
               {taskOverdue ? <Badge variant="error" label="Quá hạn" /> : null}
+              {blockedCount > 0 ? <Badge variant="warning" label={`Bị chặn (${blockedCount})`} /> : null}
             </HStack>
             <Badge
               variant={getPriorityBadgeVariant(task.priority)}
@@ -781,6 +1018,7 @@ export function TaskDetailDrawer({
             currentUserName={currentUserName}
             allTasks={allTasks}
             people={people}
+            tags={tags}
             onSelectTask={onSelectTask}
             onTaskUpdated={onTaskUpdated}
             onSubtaskCreated={onSubtaskCreated}

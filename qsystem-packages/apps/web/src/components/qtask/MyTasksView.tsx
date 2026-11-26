@@ -31,11 +31,16 @@ import {
   List,
   ListFilter,
   Plus,
+  Repeat,
 } from 'lucide-react';
 import {
   computeTaskOverdue,
+  formatRecurrenceLabel,
+  getTagBadgeVariant,
+  listTags,
   listTasks,
   updateTaskStatus,
+  type CompanyTag,
   type Task,
   type TaskStatus,
 } from '../../lib/adapters/tasks.adapter';
@@ -49,7 +54,7 @@ import {
   getLocalIsoWeekday,
 } from '../../lib/date';
 import { humanizeApiError } from '../../lib/errors/humanize';
-import { EmptyState, ErrorState, KpiGrid, PageHeader, toast } from '../ui';
+import { ConfirmDialog, EmptyState, ErrorState, KpiGrid, PageHeader, toast } from '../ui';
 import { CreateTaskModal, type AssigneeOption } from './CreateTaskModal';
 import { QTaskKanbanBoard } from './QTaskKanbanBoard';
 import {
@@ -419,6 +424,11 @@ export function MyTasksView() {
   const [creating, setCreating] = React.useState(false);
   const [people, setPeople] = React.useState<AssigneeOption[]>([]);
   const [departments, setDepartments] = React.useState<{ id: string; name: string }[]>([]);
+  const [tags, setTags] = React.useState<CompanyTag[]>([]);
+  const [softGuardPending, setSoftGuardPending] = React.useState<{
+    task: TaskViewItem;
+    nextStatus: TaskStatus;
+  } | null>(null);
   const { me: sessionMe } = useSession();
   const [me, setMe] = React.useState<{ id?: string; name?: string }>(() =>
     sessionMe ? { id: sessionMe.id, name: sessionMe.name } : {},
@@ -478,6 +488,11 @@ export function MyTasksView() {
     void apiFetch<{ id: string; name: string }[]>('/api/org/users')
       .then((items) => {
         if (active && Array.isArray(items)) setPeople(items);
+      })
+      .catch(() => {});
+    void listTags()
+      .then((items) => {
+        if (active && Array.isArray(items)) setTags(items);
       })
       .catch(() => {});
     void listTasks()
@@ -627,8 +642,20 @@ export function MyTasksView() {
     }
   }
 
-  async function handleStatusChange(task: TaskViewItem, nextStatus: TaskStatus) {
+  async function handleStatusChange(
+    task: TaskViewItem,
+    nextStatus: TaskStatus,
+    bypassSoftGuard = false,
+  ) {
     if (pendingIds.has(task.id) || task.status === nextStatus) return;
+    if (
+      !bypassSoftGuard &&
+      (nextStatus === 'Chờ duyệt' || nextStatus === 'Hoàn thành') &&
+      (task.blockedByCount ?? 0) > 0
+    ) {
+      setSoftGuardPending({ task, nextStatus });
+      return;
+    }
     if (task.isSample) {
       const updated = applyStatusPatch(task, nextStatus, true);
       setTasks((prev) => prev.map((item) => (item.id === task.id ? updated : item)));
@@ -930,6 +957,11 @@ export function MyTasksView() {
                     );
                     const checklistTotal = task.checklistTotal ?? 0;
                     const subtaskCount = task.subtaskCount ?? 0;
+                    const blockedByCount = task.blockedByCount ?? 0;
+                    const taskTags = task.tags ?? [];
+                    const recurrenceLabel = task.recurrenceRule
+                      ? formatRecurrenceLabel(task.recurrenceRule)
+                      : null;
                     const isSelected = selectedId === task.id;
                     return (
                       <Card
@@ -947,6 +979,9 @@ export function MyTasksView() {
                               <Badge variant={getStatusBadgeVariant(badgeLabel)} label={badgeLabel} />
                               {taskOverdue && badgeLabel !== 'Quá hạn' ? (
                                 <Badge variant="error" label="Quá hạn" />
+                              ) : null}
+                              {blockedByCount > 0 ? (
+                                <Badge variant="warning" label={`Bị chặn (${blockedByCount})`} />
                               ) : null}
                             </HStack>
                           </HStack>
@@ -975,7 +1010,10 @@ export function MyTasksView() {
                             />
                           </HStack>
 
-                          {checklistTotal > 0 || subtaskCount > 0 ? (
+                          {checklistTotal > 0 ||
+                          subtaskCount > 0 ||
+                          recurrenceLabel !== null ||
+                          taskTags.length > 0 ? (
                             <div {...stylex.props(qtaskStyles.metaChipsRow)}>
                               {checklistTotal > 0 ? (
                                 <span {...stylex.props(qtaskStyles.metaChip)}>
@@ -988,6 +1026,22 @@ export function MyTasksView() {
                                   <GitBranch size={12} strokeWidth={1.5} aria-hidden="true" />
                                   <span>{`${task.subtaskDoneCount ?? 0}/${subtaskCount} việc con`}</span>
                                 </span>
+                              ) : null}
+                              {recurrenceLabel ? (
+                                <span {...stylex.props(qtaskStyles.metaChip)}>
+                                  <Repeat size={12} strokeWidth={1.5} aria-hidden="true" />
+                                  <span>{recurrenceLabel}</span>
+                                </span>
+                              ) : null}
+                              {taskTags.slice(0, 2).map((tag) => (
+                                <Badge
+                                  key={tag.id}
+                                  variant={getTagBadgeVariant(tag.color)}
+                                  label={tag.name}
+                                />
+                              ))}
+                              {taskTags.length > 2 ? (
+                                <Badge variant="neutral" label={`+${taskTags.length - 2}`} />
                               ) : null}
                             </div>
                           ) : null}
@@ -1074,6 +1128,12 @@ export function MyTasksView() {
                         </VStack>
 
                         <div {...stylex.props(qtaskStyles.mineRight)}>
+                          {(task.blockedByCount ?? 0) > 0 ? (
+                            <Badge
+                              variant="warning"
+                              label={`Bị chặn (${task.blockedByCount ?? 0})`}
+                            />
+                          ) : null}
                           <Badge variant={getStatusBadgeVariant(badgeText)} label={badgeText} />
                           <Text
                             type="supporting"
@@ -1215,6 +1275,7 @@ export function MyTasksView() {
           currentUserName={me.name ?? 'Minh Khôi'}
           allTasks={tasks}
           people={people}
+          tags={tags}
           onSelectTask={(id) => setSelectedId(id)}
           onTaskUpdated={(patch, taskId) => {
             const targetId = taskId ?? selectedTask?.id;
@@ -1228,6 +1289,7 @@ export function MyTasksView() {
         open={creating}
         onOpenChange={closeModal}
         people={people}
+        tags={tags}
         onCreated={(created) => {
           const diff = diffCalendarDays(created.dueDate);
           const item: TaskViewItem = {
@@ -1238,6 +1300,31 @@ export function MyTasksView() {
           setTasks((prev) => [item, ...prev.filter((entry) => entry.id !== item.id)]);
           recordCreatedTaskInStorage(item, 'mine');
           toast.success(`Đã giao việc ${created.code} cho ${created.assigneeName}`);
+        }}
+      />
+
+      <ConfirmDialog
+        open={softGuardPending !== null}
+        onOpenChange={(nextOpen) => {
+          if (!nextOpen) setSoftGuardPending(null);
+        }}
+        title="Công việc đang bị chặn bởi đầu việc tiên quyết"
+        description={
+          softGuardPending
+            ? `Công việc ${softGuardPending.task.code} vẫn còn ${softGuardPending.task.blockedByCount ?? 0} đầu việc tiên quyết chưa hoàn thành. Bạn có chắc muốn chuyển sang "${softGuardPending.nextStatus}" không?`
+            : ''
+        }
+        confirmLabel={
+          softGuardPending ? `Vẫn chuyển sang ${softGuardPending.nextStatus}` : 'Tiếp tục'
+        }
+        cancelLabel="Hủy"
+        destructive={false}
+        onConfirm={() => {
+          const pending = softGuardPending;
+          setSoftGuardPending(null);
+          if (pending) {
+            void handleStatusChange(pending.task, pending.nextStatus, true);
+          }
         }}
       />
     </section>

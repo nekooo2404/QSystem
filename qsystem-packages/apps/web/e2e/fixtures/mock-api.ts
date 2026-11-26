@@ -24,6 +24,27 @@ export interface MockOrgUser {
   employeeCode?: string;
 }
 
+export interface MockTagRow {
+  id: string;
+  name: string;
+  color: 'blue' | 'green' | 'amber' | 'red' | 'purple' | 'neutral';
+}
+
+export interface MockChecklistRow {
+  id: string;
+  taskId: string;
+  title: string;
+  isDone: boolean;
+  position: number;
+  convertedTaskId?: string | null;
+}
+
+export interface MockDependencyEdge {
+  id: string;
+  taskId: string;
+  dependsOnTaskId: string;
+}
+
 export interface MockTaskRow {
   id: string;
   code: string;
@@ -32,11 +53,21 @@ export interface MockTaskRow {
   assigneeName: string;
   dueDate: string;
   departmentId?: string | null;
-  status: 'Đang làm' | 'Chờ duyệt' | 'Hoàn thành' | 'Quá hạn';
+  status: 'Cần làm' | 'Đang làm' | 'Chờ duyệt' | 'Hoàn thành' | 'Quá hạn';
   version?: number;
   priority?: 'URGENT' | 'HIGH' | 'NORMAL' | 'LOW';
   project?: string | null;
   description?: string | null;
+  parentTaskId?: string | null;
+  progress?: number;
+  checklistDone?: number;
+  checklistTotal?: number;
+  subtaskCount?: number;
+  subtaskDoneCount?: number;
+  blockedByCount?: number;
+  tags?: MockTagRow[];
+  recurrenceRule?: 'DAILY' | 'WEEKLY' | 'MONTHLY' | null;
+  recurrenceEndDate?: string | null;
 }
 
 export interface MockCustomerRow {
@@ -134,6 +165,9 @@ export interface MockApiState {
   users: MockOrgUser[];
   leaves: MockLeaveRow[];
   tasks: MockTaskRow[];
+  tags: MockTagRow[];
+  checklists: Record<string, MockChecklistRow[]>;
+  dependencies: MockDependencyEdge[];
   customers: MockCustomerRow[];
   posts: MockSocialPost[];
   files: MockFileRow[];
@@ -598,6 +632,22 @@ export function createMockApiState(options?: { role?: Role; unauthenticated?: bo
     },
   ];
 
+  const tags: MockTagRow[] = [
+    { id: 'tag-urgent', name: 'Khẩn', color: 'red' },
+    { id: 'tag-client', name: 'Khách hàng', color: 'blue' },
+  ];
+
+  const checklists: Record<string, MockChecklistRow[]> = {
+    't-101': [
+      { id: 'chk-1', taskId: 't-101', title: 'Kiểm tra biểu mẫu bàn giao', isDone: true, position: 0, convertedTaskId: null },
+      { id: 'chk-2', taskId: 't-101', title: 'Đối chiếu số liệu khối vận hành', isDone: false, position: 1, convertedTaskId: null },
+    ],
+  };
+
+  const dependencies: MockDependencyEdge[] = [
+    { id: 'dep-seed-1', taskId: 't-101', dependsOnTaskId: 't-102' },
+  ];
+
   return {
     authenticated: !options?.unauthenticated,
     me,
@@ -605,6 +655,9 @@ export function createMockApiState(options?: { role?: Role; unauthenticated?: bo
     users,
     leaves,
     tasks,
+    tags,
+    checklists,
+    dependencies,
     customers,
     posts,
     files,
@@ -897,18 +950,286 @@ export async function installApiMocks(page: Page, options: MockApiOptions = {}):
       return;
     }
 
+    const enrichTask = (task: MockTaskRow): MockTaskRow => {
+      const items = state.checklists[task.id] ?? [];
+      const checklistTotal = items.length;
+      const checklistDone = items.filter((i) => i.isDone).length;
+      const children = state.tasks.filter((t) => t.parentTaskId === task.id);
+      const subtaskCount = children.length;
+      const subtaskDoneCount = children.filter((t) => t.status === 'Hoàn thành').length;
+      const blockedByEdges = state.dependencies.filter((d) => d.taskId === task.id);
+      const blockedByCount = blockedByEdges.filter((d) => {
+        const pre = state.tasks.find((t) => t.id === d.dependsOnTaskId);
+        return pre && pre.status !== 'Hoàn thành';
+      }).length;
+      return {
+        ...task,
+        checklistTotal,
+        checklistDone,
+        progress: checklistTotal > 0 ? Math.round((checklistDone / checklistTotal) * 100) : (task.progress ?? 0),
+        subtaskCount,
+        subtaskDoneCount,
+        blockedByCount,
+        tags: task.tags ?? [],
+      };
+    };
+
+    if (pathname === '/api/org/tags' && method === 'GET') {
+      await route.fulfill({ status: 200, json: state.tags });
+      return;
+    }
+
+    if (pathname === '/api/org/tags' && method === 'POST') {
+      const body = await readJsonBody<{ name?: string; color?: MockTagRow['color'] }>(route);
+      const tag: MockTagRow = {
+        id: `tag-${state.nextId++}`,
+        name: String(body.name ?? 'Nhãn mới').trim(),
+        color: body.color ?? 'blue',
+      };
+      state.tags.push(tag);
+      await route.fulfill({ status: 201, json: { ok: true, tag } });
+      return;
+    }
+
+    const tagIdMatch = pathname.match(/^\/api\/org\/tags\/([^/]+)$/);
+    if (tagIdMatch) {
+      const tagId = decodeURIComponent(tagIdMatch[1]!);
+      if (method === 'PATCH') {
+        const body = await readJsonBody<{ name?: string; color?: MockTagRow['color'] }>(route);
+        const found = state.tags.find((t) => t.id === tagId);
+        if (!found) {
+          await route.fulfill({ status: 404, json: { code: 'NOT_FOUND' } });
+          return;
+        }
+        if (body.name) found.name = body.name.trim();
+        if (body.color) found.color = body.color;
+        await route.fulfill({ status: 200, json: { ok: true, tag: found } });
+        return;
+      }
+      if (method === 'DELETE') {
+        state.tags = state.tags.filter((t) => t.id !== tagId);
+        state.tasks = state.tasks.map((t) => ({
+          ...t,
+          tags: (t.tags ?? []).filter((tg) => tg.id !== tagId),
+        }));
+        await route.fulfill({ status: 200, json: { ok: true, id: tagId } });
+        return;
+      }
+    }
+
+    const checklistBaseMatch = pathname.match(/^\/api\/org\/tasks\/([^/]+)\/checklist$/);
+    if (checklistBaseMatch) {
+      const taskId = decodeURIComponent(checklistBaseMatch[1]!);
+      if (method === 'GET') {
+        await route.fulfill({ status: 200, json: state.checklists[taskId] ?? [] });
+        return;
+      }
+      if (method === 'POST') {
+        const body = await readJsonBody<{ title?: string; position?: number }>(route);
+        const list = state.checklists[taskId] ?? [];
+        const item: MockChecklistRow = {
+          id: `chk-${state.nextId++}`,
+          taskId,
+          title: String(body.title ?? '').trim(),
+          isDone: false,
+          position: body.position ?? list.length,
+          convertedTaskId: null,
+        };
+        state.checklists[taskId] = [...list, item];
+        const done = state.checklists[taskId].filter((i) => i.isDone).length;
+        const total = state.checklists[taskId].length;
+        await route.fulfill({
+          status: 201,
+          json: { ok: true, item, checklistDone: done, checklistTotal: total, progress: Math.round((done / total) * 100) },
+        });
+        return;
+      }
+    }
+
+    const checklistConvertMatch = pathname.match(/^\/api\/org\/tasks\/([^/]+)\/checklist\/([^/]+)\/convert$/);
+    if (checklistConvertMatch && method === 'POST') {
+      const taskId = decodeURIComponent(checklistConvertMatch[1]!);
+      const itemId = decodeURIComponent(checklistConvertMatch[2]!);
+      const body = await readJsonBody<{ assigneeId?: string; assigneeName?: string; dueDate?: string; priority?: MockTaskRow['priority'] }>(route);
+      const list = state.checklists[taskId] ?? [];
+      const item = list.find((i) => i.id === itemId);
+      if (!item) {
+        await route.fulfill({ status: 404, json: { code: 'NOT_FOUND' } });
+        return;
+      }
+      const seq = 2000 + state.nextId++;
+      const subtask: MockTaskRow = {
+        id: `t-sub-${seq}`,
+        code: `CV-${seq}`,
+        title: item.title,
+        assigneeId: body.assigneeId ?? state.me.id,
+        assigneeName: body.assigneeName ?? state.me.name,
+        dueDate: body.dueDate ?? isoDateOffset(2),
+        departmentId: state.me.departmentId,
+        status: 'Cần làm',
+        version: 1,
+        priority: body.priority ?? 'NORMAL',
+        parentTaskId: taskId,
+      };
+      state.tasks.unshift(subtask);
+      item.convertedTaskId = subtask.id;
+      item.isDone = true;
+      const done = list.filter((i) => i.isDone).length;
+      const total = list.length;
+      await route.fulfill({
+        status: 201,
+        json: {
+          ok: true,
+          item,
+          subtask: enrichTask(subtask),
+          checklistDone: done,
+          checklistTotal: total,
+          progress: total > 0 ? Math.round((done / total) * 100) : 0,
+        },
+      });
+      return;
+    }
+
+    const checklistItemMatch = pathname.match(/^\/api\/org\/tasks\/([^/]+)\/checklist\/([^/]+)$/);
+    if (checklistItemMatch) {
+      const taskId = decodeURIComponent(checklistItemMatch[1]!);
+      const itemId = decodeURIComponent(checklistItemMatch[2]!);
+      const list = state.checklists[taskId] ?? [];
+      if (method === 'PATCH') {
+        const body = await readJsonBody<{ isDone?: boolean; title?: string }>(route);
+        const item = list.find((i) => i.id === itemId);
+        if (!item) {
+          await route.fulfill({ status: 404, json: { code: 'NOT_FOUND' } });
+          return;
+        }
+        if (typeof body.isDone === 'boolean') item.isDone = body.isDone;
+        if (typeof body.title === 'string') item.title = body.title;
+        const done = list.filter((i) => i.isDone).length;
+        const total = list.length;
+        await route.fulfill({
+          status: 200,
+          json: { ok: true, item, checklistDone: done, checklistTotal: total, progress: total > 0 ? Math.round((done / total) * 100) : 0 },
+        });
+        return;
+      }
+      if (method === 'DELETE') {
+        state.checklists[taskId] = list.filter((i) => i.id !== itemId);
+        const nextList = state.checklists[taskId];
+        const done = nextList.filter((i) => i.isDone).length;
+        const total = nextList.length;
+        await route.fulfill({
+          status: 200,
+          json: { ok: true, id: itemId, checklistDone: done, checklistTotal: total, progress: total > 0 ? Math.round((done / total) * 100) : 0 },
+        });
+        return;
+      }
+    }
+
+    const subtasksMatch = pathname.match(/^\/api\/org\/tasks\/([^/]+)\/subtasks$/);
+    if (subtasksMatch && method === 'GET') {
+      const taskId = decodeURIComponent(subtasksMatch[1]!);
+      const subs = state.tasks.filter((t) => t.parentTaskId === taskId).map(enrichTask);
+      await route.fulfill({ status: 200, json: subs });
+      return;
+    }
+
+    const depsBaseMatch = pathname.match(/^\/api\/org\/tasks\/([^/]+)\/dependencies$/);
+    if (depsBaseMatch) {
+      const taskId = decodeURIComponent(depsBaseMatch[1]!);
+      if (method === 'GET') {
+        const blockedBy = state.dependencies
+          .filter((d) => d.taskId === taskId)
+          .map((d) => {
+            const pre = state.tasks.find((t) => t.id === d.dependsOnTaskId);
+            return {
+              ...d,
+              dependsOnTask: pre ? { id: pre.id, code: pre.code, title: pre.title, status: pre.status } : undefined,
+            };
+          });
+        const blocking = state.dependencies
+          .filter((d) => d.dependsOnTaskId === taskId)
+          .map((d) => {
+            const target = state.tasks.find((t) => t.id === d.taskId);
+            return {
+              ...d,
+              task: target ? { id: target.id, code: target.code, title: target.title, status: target.status } : undefined,
+            };
+          });
+        const activeBlockerCount = blockedBy.filter(
+          (d) => d.dependsOnTask && d.dependsOnTask.status !== 'Hoàn thành',
+        ).length;
+        await route.fulfill({ status: 200, json: { blockedBy, blocking, activeBlockerCount } });
+        return;
+      }
+      if (method === 'POST') {
+        const body = await readJsonBody<{ dependsOnTaskId?: string }>(route);
+        const dependsOnTaskId = String(body.dependsOnTaskId ?? '');
+        const reverseExists = state.dependencies.some(
+          (d) => d.taskId === dependsOnTaskId && d.dependsOnTaskId === taskId,
+        );
+        if (dependsOnTaskId === taskId || reverseExists) {
+          await route.fulfill({ status: 409, json: { code: 'DEPENDENCY_CYCLE', message: 'Cycle' } });
+          return;
+        }
+        const edge: MockDependencyEdge = { id: `dep-${state.nextId++}`, taskId, dependsOnTaskId };
+        state.dependencies.push(edge);
+        const pre = state.tasks.find((t) => t.id === dependsOnTaskId);
+        await route.fulfill({
+          status: 201,
+          json: {
+            ok: true,
+            dependency: {
+              ...edge,
+              dependsOnTask: pre ? { id: pre.id, code: pre.code, title: pre.title, status: pre.status } : undefined,
+            },
+          },
+        });
+        return;
+      }
+    }
+
+    const depDeleteMatch = pathname.match(/^\/api\/org\/tasks\/([^/]+)\/dependencies\/([^/]+)$/);
+    if (depDeleteMatch && method === 'DELETE') {
+      const taskId = decodeURIComponent(depDeleteMatch[1]!);
+      const dependsOnTaskId = decodeURIComponent(depDeleteMatch[2]!);
+      state.dependencies = state.dependencies.filter(
+        (d) => !(d.taskId === taskId && d.dependsOnTaskId === dependsOnTaskId),
+      );
+      await route.fulfill({ status: 200, json: { ok: true, taskId, dependsOnTaskId } });
+      return;
+    }
+
+    const taskTagsMatch = pathname.match(/^\/api\/org\/tasks\/([^/]+)\/tags$/);
+    if (taskTagsMatch && method === 'PUT') {
+      const taskId = decodeURIComponent(taskTagsMatch[1]!);
+      const body = await readJsonBody<{ tagIds?: string[] }>(route);
+      const found = state.tasks.find((t) => t.id === taskId);
+      if (!found) {
+        await route.fulfill({ status: 404, json: { code: 'NOT_FOUND' } });
+        return;
+      }
+      const ids = new Set(body.tagIds ?? []);
+      found.tags = state.tags.filter((t) => ids.has(t.id));
+      await route.fulfill({ status: 200, json: { ok: true, task: enrichTask(found) } });
+      return;
+    }
+
     if (pathname === '/api/org/tasks' && method === 'GET') {
       const status = url.searchParams.get('status');
       const departmentId = url.searchParams.get('departmentId');
       const assigneeId = url.searchParams.get('assigneeId');
+      const tagId = url.searchParams.get('tagId');
+      const blocked = url.searchParams.get('blocked');
       const q = (url.searchParams.get('q') || '').trim().toLowerCase();
       const pageNum = Math.max(1, Number(url.searchParams.get('page') || 1));
       const pageSize = Math.max(1, Number(url.searchParams.get('pageSize') || 50));
 
-      let items = [...state.tasks];
+      let items = state.tasks.map(enrichTask);
       if (status) items = items.filter((t) => t.status === status);
       if (departmentId) items = items.filter((t) => t.departmentId === departmentId);
       if (assigneeId) items = items.filter((t) => t.assigneeId === assigneeId);
+      if (tagId) items = items.filter((t) => (t.tags ?? []).some((tg) => tg.id === tagId));
+      if (blocked === 'true') items = items.filter((t) => (t.blockedByCount ?? 0) > 0);
       if (q) {
         items = items.filter(
           (t) =>
@@ -934,6 +1255,7 @@ export async function installApiMocks(page: Page, options: MockApiOptions = {}):
     if (pathname === '/api/org/tasks' && method === 'POST') {
       const body = await readJsonBody<Record<string, unknown>>(route);
       const seq = 1050 + state.nextId++;
+      const tagIds = Array.isArray(body.tagIds) ? (body.tagIds as string[]) : [];
       const newTask: MockTaskRow = {
         id: `t-${seq}`,
         code: `CV-${seq}`,
@@ -942,28 +1264,39 @@ export async function installApiMocks(page: Page, options: MockApiOptions = {}):
         assigneeName: String(body.assigneeName || body.who || state.me.name),
         dueDate: String(body.dueDate || body.when || isoDateOffset(2)),
         departmentId: typeof body.departmentId === 'string' ? body.departmentId : state.me.departmentId,
-        status: 'Đang làm',
+        status: (body.status as MockTaskRow['status']) || 'Đang làm',
         version: 1,
         priority: (body.priority as MockTaskRow['priority']) || 'NORMAL',
         project: typeof body.project === 'string' ? body.project : null,
         description: typeof body.description === 'string' ? body.description : null,
+        parentTaskId: typeof body.parentTaskId === 'string' ? body.parentTaskId : null,
+        tags: state.tags.filter((t) => tagIds.includes(t.id)),
+        recurrenceRule: (body.recurrenceRule as MockTaskRow['recurrenceRule']) ?? null,
+        recurrenceEndDate: typeof body.recurrenceEndDate === 'string' ? body.recurrenceEndDate : null,
       };
       state.tasks.unshift(newTask);
-      await route.fulfill({ status: 201, json: { ok: true, task: newTask } });
+      await route.fulfill({ status: 201, json: { ok: true, task: enrichTask(newTask) } });
       return;
     }
 
     if (pathname.startsWith('/api/org/tasks/') && method === 'PATCH') {
       const id = decodeURIComponent(pathname.slice('/api/org/tasks/'.length));
-      const body = await readJsonBody<{ status?: MockTaskRow['status']; version?: number }>(route);
+      const body = await readJsonBody<{
+        status?: MockTaskRow['status'];
+        version?: number;
+        recurrenceRule?: MockTaskRow['recurrenceRule'];
+        recurrenceEndDate?: string | null;
+      }>(route);
       const found = state.tasks.find((t) => t.id === id);
       if (!found) {
         await route.fulfill({ status: 404, json: { code: 'NOT_FOUND', message: 'Không tìm thấy công việc.' } });
         return;
       }
       if (body.status) found.status = body.status;
+      if (body.recurrenceRule !== undefined) found.recurrenceRule = body.recurrenceRule;
+      if (body.recurrenceEndDate !== undefined) found.recurrenceEndDate = body.recurrenceEndDate;
       found.version = (found.version ?? 1) + 1;
-      await route.fulfill({ status: 200, json: { ok: true, task: found } });
+      await route.fulfill({ status: 200, json: { ok: true, task: enrichTask(found) } });
       return;
     }
 

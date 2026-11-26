@@ -1,6 +1,7 @@
 'use client';
 
 import * as React from 'react';
+import { Badge } from '@astryxdesign/core/Badge';
 import { Banner } from '@astryxdesign/core/Banner';
 import { Button } from '@astryxdesign/core/Button';
 import { Dialog, DialogHeader } from '@astryxdesign/core/Dialog';
@@ -11,10 +12,14 @@ import { Text } from '@astryxdesign/core/Text';
 import { TextArea } from '@astryxdesign/core/TextArea';
 import { TextInput } from '@astryxdesign/core/TextInput';
 import * as stylex from '@stylexjs/stylex';
-import { Calendar, FileText, Paperclip, Plus, Users, X } from 'lucide-react';
+import { Calendar, FileText, Paperclip, Plus, Repeat, Users, X } from 'lucide-react';
 import {
   createTask,
+  getTagBadgeVariant,
   listWorkPackages,
+  RECURRENCE_OPTIONS,
+  type CompanyTag,
+  type TaskRecurrenceRule,
   type TaskStatus,
   type WorkPackageRow,
 } from '../../lib/adapters/tasks.adapter';
@@ -57,6 +62,7 @@ interface CreateTaskModalProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   people: AssigneeOption[];
+  tags?: CompanyTag[];
   /** The adapter created it; the workspace prepends it to the table. */
   onCreated: (task: TaskViewItem) => void;
 }
@@ -76,10 +82,17 @@ const VISIBILITY_OPTIONS = [
   { value: 'assignee', label: 'Chỉ người phụ trách' },
 ];
 
-export function CreateTaskModal({ open, onOpenChange, people, onCreated }: CreateTaskModalProps) {
+export function CreateTaskModal({
+  open,
+  onOpenChange,
+  people,
+  tags = [],
+  onCreated,
+}: CreateTaskModalProps) {
   const titleInputRef = React.useRef<HTMLInputElement>(null);
   const assigneeRef = React.useRef<HTMLButtonElement>(null);
   const dueInputRef = React.useRef<HTMLInputElement>(null);
+  const recurrenceEndRef = React.useRef<HTMLInputElement>(null);
   const fileInputRef = React.useRef<HTMLInputElement>(null);
 
   const effectivePeople = React.useMemo(
@@ -97,10 +110,18 @@ export function CreateTaskModal({ open, onOpenChange, people, onCreated }: Creat
   const [dueDate, setDueDate] = React.useState(() => getDefaultDue());
   const [status, setStatus] = React.useState<TaskStatus>('Cần làm');
   const [priority, setPriority] = React.useState<TaskPriorityOption>('Ưu tiên cao');
+  const [selectedTagIds, setSelectedTagIds] = React.useState<string[]>([]);
+  const [recurrenceRule, setRecurrenceRule] = React.useState<string>('');
+  const [recurrenceEndDate, setRecurrenceEndDate] = React.useState<string>('');
   const [attachmentName, setAttachmentName] = React.useState<string | null>(null);
   const [attachmentSize, setAttachmentSize] = React.useState<string>('');
   const [visibility, setVisibility] = React.useState<string>(VISIBILITY_OPTIONS[0].value);
-  const [errors, setErrors] = React.useState<{ title?: string; assignee?: string; due?: string }>({});
+  const [errors, setErrors] = React.useState<{
+    title?: string;
+    assignee?: string;
+    due?: string;
+    recurrenceEnd?: string;
+  }>({});
   const [submitError, setSubmitError] = React.useState<string | null>(null);
   const [saving, setSaving] = React.useState(false);
 
@@ -117,6 +138,9 @@ export function CreateTaskModal({ open, onOpenChange, people, onCreated }: Creat
     setDueDate(getDefaultDue());
     setStatus('Cần làm');
     setPriority('Ưu tiên cao');
+    setSelectedTagIds([]);
+    setRecurrenceRule('');
+    setRecurrenceEndDate('');
     setAttachmentName(null);
     setAttachmentSize('');
     setVisibility(VISIBILITY_OPTIONS[0].value);
@@ -171,6 +195,12 @@ export function CreateTaskModal({ open, onOpenChange, people, onCreated }: Creat
     if (!assigneeId) nextErrors.assignee = 'Vui lòng chọn người phụ trách.';
     const iso = parseCalendarDateDdMmYyyy(dueDate);
     if (!iso) nextErrors.due = 'Ngày hạn chót không hợp lệ.';
+    let isoRecEnd: string | undefined;
+    if (recurrenceRule && recurrenceEndDate.trim()) {
+      const parsedEnd = parseCalendarDateDdMmYyyy(recurrenceEndDate);
+      if (!parsedEnd) nextErrors.recurrenceEnd = 'Ngày kết thúc lặp không hợp lệ.';
+      else isoRecEnd = parsedEnd;
+    }
     setErrors(nextErrors);
     setSubmitError(null);
 
@@ -179,8 +209,10 @@ export function CreateTaskModal({ open, onOpenChange, people, onCreated }: Creat
         titleInputRef.current?.focus();
       } else if (nextErrors.assignee) {
         assigneeRef.current?.focus();
-      } else {
+      } else if (nextErrors.due) {
         dueInputRef.current?.focus();
+      } else {
+        recurrenceEndRef.current?.focus();
       }
       return;
     }
@@ -189,6 +221,7 @@ export function CreateTaskModal({ open, onOpenChange, people, onCreated }: Creat
     const resolvedDesc =
       description.trim() ||
       'Hoàn thiện nội dung báo cáo, rà soát hạng mục đã hoàn thành và tổng hợp các vấn đề cần xử lý.';
+    const resolvedRule = (recurrenceRule || undefined) as TaskRecurrenceRule | undefined;
     try {
       const created = await createTask({
         title: trimmed,
@@ -199,6 +232,9 @@ export function CreateTaskModal({ open, onOpenChange, people, onCreated }: Creat
         project,
         workPackageId: workPackageId || undefined,
         priority,
+        ...(selectedTagIds.length > 0 ? { tagIds: selectedTagIds } : {}),
+        ...(resolvedRule ? { recurrenceRule: resolvedRule } : {}),
+        ...(isoRecEnd ? { recurrenceEndDate: isoRecEnd } : {}),
         description: resolvedDesc,
       });
       onCreated({
@@ -406,6 +442,85 @@ export function CreateTaskModal({ open, onOpenChange, people, onCreated }: Creat
                     startIcon={<Users size={15} strokeWidth={1.5} aria-hidden="true" />}
                   />
                 </div>
+
+                <div {...stylex.props(qtaskStyles.modalField)}>
+                  <Selector
+                    label="Chu kỳ lặp lại"
+                    width="100%"
+                    value={recurrenceRule}
+                    onChange={(val) => {
+                      setRecurrenceRule(val);
+                      if (!val) {
+                        setRecurrenceEndDate('');
+                        setErrors((prev) => ({ ...prev, recurrenceEnd: undefined }));
+                      }
+                    }}
+                    options={RECURRENCE_OPTIONS.map((opt) => ({
+                      value: opt.value,
+                      label: opt.label,
+                    }))}
+                    startIcon={<Repeat size={15} strokeWidth={1.5} aria-hidden="true" />}
+                  />
+                </div>
+
+                {recurrenceRule ? (
+                  <div {...stylex.props(qtaskStyles.modalField)}>
+                    <TextInput
+                      ref={recurrenceEndRef}
+                      label="Ngày kết thúc lặp"
+                      width="100%"
+                      value={recurrenceEndDate}
+                      onChange={(val) => {
+                        setRecurrenceEndDate(val);
+                        if (errors.recurrenceEnd) {
+                          setErrors((prev) => ({ ...prev, recurrenceEnd: undefined }));
+                        }
+                      }}
+                      placeholder="dd/mm/yyyy"
+                      startIcon={<Calendar size={16} strokeWidth={1.5} aria-hidden="true" />}
+                      status={
+                        errors.recurrenceEnd
+                          ? { type: 'error', message: errors.recurrenceEnd }
+                          : undefined
+                      }
+                    />
+                  </div>
+                ) : null}
+
+                {tags.length > 0 ? (
+                  <div {...stylex.props(qtaskStyles.modalFullSpan, qtaskStyles.modalField)}>
+                    <span {...stylex.props(qtaskStyles.fieldLabel)}>Nhãn phân loại</span>
+                    <div
+                      {...stylex.props(qtaskStyles.tagChipRow)}
+                      role="group"
+                      aria-label="Chọn nhãn phân loại"
+                    >
+                      {tags.map((tag) => {
+                        const active = selectedTagIds.includes(tag.id);
+                        return (
+                          <button
+                            key={tag.id}
+                            type="button"
+                            aria-pressed={active}
+                            {...stylex.props(
+                              qtaskStyles.tagToggleBtn,
+                              active && qtaskStyles.tagToggleBtnActive,
+                            )}
+                            onClick={() =>
+                              setSelectedTagIds((prev) =>
+                                prev.includes(tag.id)
+                                  ? prev.filter((id) => id !== tag.id)
+                                  : [...prev, tag.id],
+                              )
+                            }
+                          >
+                            <Badge variant={getTagBadgeVariant(tag.color)} label={tag.name} />
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                ) : null}
 
                 <div {...stylex.props(qtaskStyles.modalFullSpan, qtaskStyles.modalField)}>
                   <span {...stylex.props(qtaskStyles.fieldLabel)}>Tệp đính kèm</span>

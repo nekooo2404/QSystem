@@ -45,16 +45,22 @@ import {
   List,
   ListFilter,
   Plus,
+  Repeat,
   Search,
+  Tag,
   Trash2,
 } from 'lucide-react';
 import {
   computeTaskOverdue,
+  formatRecurrenceLabel,
+  getTagBadgeVariant,
+  listTags,
   listTasks,
   listTasksPage,
   listWorkPackages,
   TASK_FILTER_STATUSES,
   updateTaskStatus,
+  type CompanyTag,
   type Task,
   type TaskStatus,
   type WorkPackageRow,
@@ -63,6 +69,7 @@ import { apiFetch, ApiError } from '../../lib/api/client';
 import { useSession } from '../../lib/auth/session-context';
 import { humanizeApiError } from '../../lib/errors/humanize';
 import {
+  ConfirmDialog,
   EmptyState,
   ErrorState,
   KpiGrid,
@@ -74,6 +81,7 @@ import { CreateTaskModal, type AssigneeOption } from './CreateTaskModal';
 import { MyTasksView } from './MyTasksView';
 import { QTaskKanbanBoard } from './QTaskKanbanBoard';
 import { QTaskOverview } from './QTaskOverview';
+import { TagManagementDialog } from './TagManagementDialog';
 import {
   applyStatusPatch,
   canUseDevPersistence,
@@ -113,6 +121,8 @@ interface Filters {
   status?: string;
   project?: string;
   assigneeId?: string;
+  tagId?: string;
+  blocked?: boolean;
 }
 
 export interface QTaskWorkspaceProps {
@@ -172,6 +182,8 @@ function AllTasksWorkspace({ initialView }: { initialView?: ViewId }) {
     status: searchParams.get('status') || undefined,
     project: searchParams.get('project') || undefined,
     assigneeId: searchParams.get('assigneeId') || undefined,
+    tagId: searchParams.get('tagId') || undefined,
+    blocked: searchParams.get('blocked') === 'true' ? true : undefined,
   };
 
   const [tasks, setTasks] = React.useState<TaskViewItem[]>(() =>
@@ -186,6 +198,12 @@ function AllTasksWorkspace({ initialView }: { initialView?: ViewId }) {
   const [departments, setDepartments] = React.useState<Department[]>([]);
   const [people, setPeople] = React.useState<AssigneeOption[]>([]);
   const [workPackages, setWorkPackages] = React.useState<WorkPackageRow[]>([]);
+  const [tags, setTags] = React.useState<CompanyTag[]>([]);
+  const [tagDialogOpen, setTagDialogOpen] = React.useState(false);
+  const [softGuardPending, setSoftGuardPending] = React.useState<{
+    task: TaskViewItem;
+    nextStatus: TaskStatus;
+  } | null>(null);
   const [filters, setFilters] = React.useState<Filters>(initialFilters);
   const [filterOpen, setFilterOpen] = React.useState(false);
   const [viewMode, setViewMode] = React.useState<'table' | 'cards' | 'kanban'>('table');
@@ -197,9 +215,11 @@ function AllTasksWorkspace({ initialView }: { initialView?: ViewId }) {
   const [selectedId, setSelectedId] = React.useState<string | null>(null);
   const [creating, setCreating] = React.useState(false);
   const { me: sessionMe } = useSession();
-  const [me, setMe] = React.useState<{ id?: string; name?: string }>(() =>
-    sessionMe ? { id: sessionMe.id, name: sessionMe.name } : {},
-  );
+  const [me, setMe] = React.useState<{
+    id?: string;
+    name?: string;
+    role?: 'DIRECTOR' | 'MANAGER' | 'EMPLOYEE';
+  }>(() => (sessionMe ? { id: sessionMe.id, name: sessionMe.name, role: sessionMe.role } : {}));
   const writes = React.useRef(new Set<string>());
   const [pendingIds, setPendingIds] = React.useState(new Set<string>());
   const mounted = React.useRef(true);
@@ -247,34 +267,43 @@ function AllTasksWorkspace({ initialView }: { initialView?: ViewId }) {
 
     const tasksPromise = (
       serverFetchPageSize === 0
-        ? listTasks().then((items) => ({ items, total: items.length, page: 1, pageSize: items.length }))
+        ? (filters.tagId || filters.blocked
+            ? listTasks({ tagId: filters.tagId, blocked: filters.blocked })
+            : listTasks()
+          ).then((items) => ({ items, total: items.length, page: 1, pageSize: items.length }))
         : listTasksPage({
             page: serverFetchPageSize === 50 ? 1 : page,
             pageSize: serverFetchPageSize,
             q: query || undefined,
             status: filters.status,
             assigneeId: filters.assigneeId,
+            tagId: filters.tagId,
+            blocked: filters.blocked,
           })
     )
       .then((result) => ({ ok: true as const, result }))
       .catch((err: unknown) => ({ ok: false as const, err }));
 
     const mePromise = sessionMe
-      ? Promise.resolve({ id: sessionMe.id, name: sessionMe.name })
-      : apiFetch<{ id: string; name: string }>('/api/me').catch(() => ({}));
+      ? Promise.resolve({ id: sessionMe.id, name: sessionMe.name, role: sessionMe.role })
+      : apiFetch<{ id: string; name: string; role?: 'DIRECTOR' | 'MANAGER' | 'EMPLOYEE' }>('/api/me').catch(() => ({}));
 
     Promise.all([
       apiFetch<Department[]>('/api/org/departments').catch(() => []),
       apiFetch<AssigneeOption[]>('/api/org/users').catch(() => []),
       listWorkPackages().catch(() => [] as WorkPackageRow[]),
+      listTags().catch(() => [] as CompanyTag[]),
       mePromise,
       tasksPromise,
-    ]).then(([depts, users, packages, meRes, tasksResult]) => {
+    ]).then(([depts, users, packages, tagList, meRes, tasksResult]) => {
       if (!active) return;
       if (Array.isArray(depts)) setDepartments(depts);
       if (Array.isArray(users)) setPeople(users);
       if (Array.isArray(packages)) setWorkPackages(packages);
-      if (meRes && typeof meRes === 'object') setMe(meRes as { id?: string; name?: string });
+      if (Array.isArray(tagList)) setTags(tagList);
+      if (meRes && typeof meRes === 'object') {
+        setMe(meRes as { id?: string; name?: string; role?: 'DIRECTOR' | 'MANAGER' | 'EMPLOYEE' });
+      }
 
       if (tasksResult.ok) {
         setInitialLoading(false);
@@ -304,7 +333,17 @@ function AllTasksWorkspace({ initialView }: { initialView?: ViewId }) {
     return () => {
       active = false;
     };
-  }, [reloadTick, page, query, filters.status, filters.assigneeId, sessionMe, serverFetchPageSize]);
+  }, [
+    reloadTick,
+    page,
+    query,
+    filters.status,
+    filters.assigneeId,
+    filters.tagId,
+    filters.blocked,
+    sessionMe,
+    serverFetchPageSize,
+  ]);
 
   // Keep the task surface live without forcing a reload while the user is
   // actively editing a drawer or modal.
@@ -359,6 +398,12 @@ function AllTasksWorkspace({ initialView }: { initialView?: ViewId }) {
       ) {
         return false;
       }
+      if (filters.tagId && !(task.tags ?? []).some((tag) => tag.id === filters.tagId)) {
+        return false;
+      }
+      if (filters.blocked && (task.blockedByCount ?? 0) <= 0) {
+        return false;
+      }
       if (needle) {
         const hay = `${task.code} ${task.title} ${task.project ?? ''} ${task.assigneeName}`.toLowerCase();
         if (!hay.includes(needle)) return false;
@@ -402,6 +447,12 @@ function AllTasksWorkspace({ initialView }: { initialView?: ViewId }) {
 
       if (targetFilters.assigneeId) params.set('assigneeId', targetFilters.assigneeId);
       else params.delete('assigneeId');
+
+      if (targetFilters.tagId) params.set('tagId', targetFilters.tagId);
+      else params.delete('tagId');
+
+      if (targetFilters.blocked) params.set('blocked', 'true');
+      else params.delete('blocked');
 
       if (targetPage > 1) params.set('page', String(targetPage));
       else params.delete('page');
@@ -562,8 +613,16 @@ function AllTasksWorkspace({ initialView }: { initialView?: ViewId }) {
     );
   }
 
-  async function changeStatus(task: TaskViewItem, status: TaskStatus) {
+  async function changeStatus(task: TaskViewItem, status: TaskStatus, bypassSoftGuard = false) {
     if (writes.current.has(task.id) || task.status === status) return;
+    if (
+      !bypassSoftGuard &&
+      (status === 'Chờ duyệt' || status === 'Hoàn thành') &&
+      (task.blockedByCount ?? 0) > 0
+    ) {
+      setSoftGuardPending({ task, nextStatus: status });
+      return;
+    }
 
     if (task.isSample) {
       upsert(applyStatusPatch(task, status, true));
@@ -729,6 +788,43 @@ function AllTasksWorkspace({ initialView }: { initialView?: ViewId }) {
           label: name,
         }))),
   ];
+  const tagSelectOptions = [
+    { value: FILTER_ALL, label: 'Tất cả nhãn' },
+    ...tags.map((tag) => ({ value: tag.id, label: tag.name })),
+  ];
+  const blockedSelectOptions = [
+    { value: FILTER_ALL, label: 'Tất cả' },
+    { value: 'blocked', label: 'Đang bị chặn' },
+  ];
+  const effectiveRole = sessionMe?.role ?? me.role;
+  const canManageTags = effectiveRole === 'DIRECTOR' || effectiveRole === 'MANAGER';
+
+  const softGuardDialog = (
+    <ConfirmDialog
+      open={softGuardPending !== null}
+      onOpenChange={(nextOpen) => {
+        if (!nextOpen) setSoftGuardPending(null);
+      }}
+      title="Công việc đang bị chặn bởi đầu việc tiên quyết"
+      description={
+        softGuardPending
+          ? `Công việc ${softGuardPending.task.code} vẫn còn ${softGuardPending.task.blockedByCount ?? 0} đầu việc tiên quyết chưa hoàn thành. Bạn có chắc muốn chuyển sang "${softGuardPending.nextStatus}" không?`
+          : ''
+      }
+      confirmLabel={
+        softGuardPending ? `Vẫn chuyển sang ${softGuardPending.nextStatus}` : 'Tiếp tục'
+      }
+      cancelLabel="Hủy"
+      destructive={false}
+      onConfirm={() => {
+        const pending = softGuardPending;
+        setSoftGuardPending(null);
+        if (pending) {
+          void changeStatus(pending.task, pending.nextStatus, true);
+        }
+      }}
+    />
+  );
 
   const isOverview = searchParams?.get('muc') === 'tong-quan';
 
@@ -764,6 +860,7 @@ function AllTasksWorkspace({ initialView }: { initialView?: ViewId }) {
             currentUserName={me.name ?? 'Minh Khôi'}
             allTasks={tasks}
             people={people}
+            tags={tags}
             onSelectTask={(id) => setSelectedId(id)}
             onTaskUpdated={(patch, taskId) => {
               const targetId = taskId ?? selected?.id;
@@ -777,11 +874,13 @@ function AllTasksWorkspace({ initialView }: { initialView?: ViewId }) {
           open={creating}
           onOpenChange={closeModal}
           people={people}
+          tags={tags}
           onCreated={(task) => {
             upsert(task);
             toast.success(`Đã giao việc ${task.code} cho ${task.assigneeName}`);
           }}
         />
+        {softGuardDialog}
       </>
     );
   }
@@ -832,6 +931,34 @@ function AllTasksWorkspace({ initialView }: { initialView?: ViewId }) {
         options={assigneeSelectOptions}
         onChange={(value) => {
           const nextFilters = { ...filters, assigneeId: value === FILTER_ALL ? undefined : value };
+          setPage(1);
+          setFilters(nextFilters);
+          syncUrl({ filters: nextFilters, page: 1 });
+        }}
+      />
+
+      <Selector
+        label="Nhãn phân loại"
+        size="sm"
+        width="100%"
+        value={filters.tagId ?? FILTER_ALL}
+        options={tagSelectOptions}
+        onChange={(value) => {
+          const nextFilters = { ...filters, tagId: value === FILTER_ALL ? undefined : value };
+          setPage(1);
+          setFilters(nextFilters);
+          syncUrl({ filters: nextFilters, page: 1 });
+        }}
+      />
+
+      <Selector
+        label="Trạng thái chặn"
+        size="sm"
+        width="100%"
+        value={filters.blocked ? 'blocked' : FILTER_ALL}
+        options={blockedSelectOptions}
+        onChange={(value) => {
+          const nextFilters = { ...filters, blocked: value === 'blocked' ? true : undefined };
           setPage(1);
           setFilters(nextFilters);
           syncUrl({ filters: nextFilters, page: 1 });
@@ -958,6 +1085,19 @@ function AllTasksWorkspace({ initialView }: { initialView?: ViewId }) {
                   />
                 </SegmentedControl>
 
+                {canManageTags ? (
+                  <Button
+                    variant="secondary"
+                    size="sm"
+                    label="Quản lý nhãn"
+                    icon={<Tag size={15} strokeWidth={1.5} aria-hidden="true" />}
+                    onClick={() => {
+                      setFilterOpen(false);
+                      setTagDialogOpen(true);
+                    }}
+                  />
+                ) : null}
+
                 <Popover
                   isOpen={filterOpen}
                   onOpenChange={setFilterOpen}
@@ -1058,6 +1198,11 @@ function AllTasksWorkspace({ initialView }: { initialView?: ViewId }) {
                         const taskOverdue = isOverdue(task);
                         const checklistTotal = task.checklistTotal ?? 0;
                         const subtaskCount = task.subtaskCount ?? 0;
+                        const blockedByCount = task.blockedByCount ?? 0;
+                        const taskTags = task.tags ?? [];
+                        const recurrenceLabel = task.recurrenceRule
+                          ? formatRecurrenceLabel(task.recurrenceRule)
+                          : null;
                         const parentTask = task.parentTaskId
                           ? (tasks.find((entry) => entry.id === task.parentTaskId) ?? null)
                           : null;
@@ -1103,7 +1248,10 @@ function AllTasksWorkspace({ initialView }: { initialView?: ViewId }) {
                                   {task.title}
                                 </button>
                               </div>
-                              {checklistTotal > 0 || subtaskCount > 0 ? (
+                              {checklistTotal > 0 ||
+                              subtaskCount > 0 ||
+                              recurrenceLabel !== null ||
+                              taskTags.length > 0 ? (
                                 <div {...stylex.props(qtaskStyles.metaChipsRow)}>
                                   {checklistTotal > 0 ? (
                                     <span {...stylex.props(qtaskStyles.metaChip)}>
@@ -1116,6 +1264,22 @@ function AllTasksWorkspace({ initialView }: { initialView?: ViewId }) {
                                       <GitBranch size={12} strokeWidth={1.5} aria-hidden="true" />
                                       <span>{`${task.subtaskDoneCount ?? 0}/${subtaskCount} việc con`}</span>
                                     </span>
+                                  ) : null}
+                                  {recurrenceLabel ? (
+                                    <span {...stylex.props(qtaskStyles.metaChip)}>
+                                      <Repeat size={12} strokeWidth={1.5} aria-hidden="true" />
+                                      <span>{recurrenceLabel}</span>
+                                    </span>
+                                  ) : null}
+                                  {taskTags.slice(0, 2).map((tag) => (
+                                    <Badge
+                                      key={tag.id}
+                                      variant={getTagBadgeVariant(tag.color)}
+                                      label={tag.name}
+                                    />
+                                  ))}
+                                  {taskTags.length > 2 ? (
+                                    <Badge variant="neutral" label={`+${taskTags.length - 2}`} />
                                   ) : null}
                                 </div>
                               ) : null}
@@ -1152,6 +1316,9 @@ function AllTasksWorkspace({ initialView }: { initialView?: ViewId }) {
                                 <Badge variant={getStatusBadgeVariant(badgeLabel)} label={badgeLabel} />
                                 {taskOverdue && badgeLabel !== 'Quá hạn' ? (
                                   <Badge variant="error" label="Quá hạn" />
+                                ) : null}
+                                {blockedByCount > 0 ? (
+                                  <Badge variant="warning" label={`Bị chặn (${blockedByCount})`} />
                                 ) : null}
                               </HStack>
                             </TableCell>
@@ -1191,6 +1358,11 @@ function AllTasksWorkspace({ initialView }: { initialView?: ViewId }) {
                   const taskOverdue = isOverdue(task);
                   const checklistTotal = task.checklistTotal ?? 0;
                   const subtaskCount = task.subtaskCount ?? 0;
+                  const blockedByCount = task.blockedByCount ?? 0;
+                  const taskTags = task.tags ?? [];
+                  const recurrenceLabel = task.recurrenceRule
+                    ? formatRecurrenceLabel(task.recurrenceRule)
+                    : null;
                   const isSelected = selected?.id === task.id;
                   return (
                     <Card
@@ -1208,6 +1380,9 @@ function AllTasksWorkspace({ initialView }: { initialView?: ViewId }) {
                             <Badge variant={getStatusBadgeVariant(badgeLabel)} label={badgeLabel} />
                             {taskOverdue && badgeLabel !== 'Quá hạn' ? (
                               <Badge variant="error" label="Quá hạn" />
+                            ) : null}
+                            {blockedByCount > 0 ? (
+                              <Badge variant="warning" label={`Bị chặn (${blockedByCount})`} />
                             ) : null}
                             <div
                               {...stylex.props(qtaskStyles.interactiveSlot)}
@@ -1249,7 +1424,10 @@ function AllTasksWorkspace({ initialView }: { initialView?: ViewId }) {
                           />
                         </HStack>
 
-                        {checklistTotal > 0 || subtaskCount > 0 ? (
+                        {checklistTotal > 0 ||
+                        subtaskCount > 0 ||
+                        recurrenceLabel !== null ||
+                        taskTags.length > 0 ? (
                           <div {...stylex.props(qtaskStyles.metaChipsRow)}>
                             {checklistTotal > 0 ? (
                               <span {...stylex.props(qtaskStyles.metaChip)}>
@@ -1262,6 +1440,22 @@ function AllTasksWorkspace({ initialView }: { initialView?: ViewId }) {
                                 <GitBranch size={12} strokeWidth={1.5} aria-hidden="true" />
                                 <span>{`${task.subtaskDoneCount ?? 0}/${subtaskCount} việc con`}</span>
                               </span>
+                            ) : null}
+                            {recurrenceLabel ? (
+                              <span {...stylex.props(qtaskStyles.metaChip)}>
+                                <Repeat size={12} strokeWidth={1.5} aria-hidden="true" />
+                                <span>{recurrenceLabel}</span>
+                              </span>
+                            ) : null}
+                            {taskTags.slice(0, 2).map((tag) => (
+                              <Badge
+                                key={tag.id}
+                                variant={getTagBadgeVariant(tag.color)}
+                                label={tag.name}
+                              />
+                            ))}
+                            {taskTags.length > 2 ? (
+                              <Badge variant="neutral" label={`+${taskTags.length - 2}`} />
                             ) : null}
                           </div>
                         ) : null}
@@ -1344,6 +1538,7 @@ function AllTasksWorkspace({ initialView }: { initialView?: ViewId }) {
           currentUserName={me.name ?? 'Minh Khôi'}
           allTasks={tasks}
           people={people}
+          tags={tags}
           onSelectTask={(id) => setSelectedId(id)}
           onTaskUpdated={(patch, taskId) => {
             const targetId = taskId ?? selected?.id;
@@ -1357,11 +1552,23 @@ function AllTasksWorkspace({ initialView }: { initialView?: ViewId }) {
         open={creating}
         onOpenChange={closeModal}
         people={people}
+        tags={tags}
         onCreated={(task) => {
           upsert(task);
           toast.success(`Đã giao việc ${task.code} cho ${task.assigneeName}`);
         }}
       />
+
+      {canManageTags ? (
+        <TagManagementDialog
+          open={tagDialogOpen}
+          onOpenChange={setTagDialogOpen}
+          tags={tags}
+          onTagsChanged={setTags}
+        />
+      ) : null}
+
+      {softGuardDialog}
     </section>
   );
 }

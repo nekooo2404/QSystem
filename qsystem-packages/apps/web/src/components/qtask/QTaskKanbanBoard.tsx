@@ -16,10 +16,13 @@ import {
   Eye,
   GitBranch,
   GripVertical,
+  Repeat,
   Trash2,
 } from 'lucide-react';
 import {
   computeTaskOverdue,
+  formatRecurrenceLabel,
+  getTagBadgeVariant,
   TASK_STATUSES,
   type TaskStatus,
 } from '../../lib/adapters/tasks.adapter';
@@ -414,8 +417,16 @@ export function QTaskKanbanBoard({
                     const checklistDone = task.checklistDone ?? 0;
                     const subtaskCount = task.subtaskCount ?? 0;
                     const subtaskDoneCount = task.subtaskDoneCount ?? 0;
+                    const blockedByCount = task.blockedByCount ?? 0;
+                    const taskTags = task.tags ?? [];
+                    const recurrenceLabel = formatRecurrenceLabel(task.recurrenceRule);
                     const hasMetaRow =
-                      checklistTotal > 0 || subtaskCount > 0 || Boolean(task.parentTaskId);
+                      checklistTotal > 0 ||
+                      subtaskCount > 0 ||
+                      Boolean(task.parentTaskId) ||
+                      blockedByCount > 0 ||
+                      taskTags.length > 0 ||
+                      Boolean(recurrenceLabel);
                     const projectOrDept =
                       task.project ??
                       (resolveDepartmentName
@@ -531,6 +542,9 @@ export function QTaskKanbanBoard({
 
                           {hasMetaRow ? (
                             <div {...stylex.props(qtaskStyles.metaChipsRow)}>
+                              {blockedByCount > 0 ? (
+                                <Badge variant="warning" label={`Bị chặn (${blockedByCount})`} />
+                              ) : null}
                               {checklistTotal > 0 ? (
                                 <span {...stylex.props(qtaskStyles.metaChip)}>
                                   <CheckSquare size={12} strokeWidth={1.5} aria-hidden="true" />
@@ -544,6 +558,22 @@ export function QTaskKanbanBoard({
                                 </span>
                               ) : task.parentTaskId ? (
                                 <Badge variant="neutral" label="Việc con" />
+                              ) : null}
+                              {recurrenceLabel ? (
+                                <span {...stylex.props(qtaskStyles.metaChip)}>
+                                  <Repeat size={12} strokeWidth={1.5} aria-hidden="true" />
+                                  <span>{recurrenceLabel}</span>
+                                </span>
+                              ) : null}
+                              {taskTags.slice(0, 2).map((tag) => (
+                                <Badge
+                                  key={tag.id}
+                                  variant={getTagBadgeVariant(tag.color)}
+                                  label={tag.name}
+                                />
+                              ))}
+                              {taskTags.length > 2 ? (
+                                <Badge variant="neutral" label={`+${taskTags.length - 2}`} />
                               ) : null}
                             </div>
                           ) : null}

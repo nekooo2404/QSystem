@@ -6,13 +6,24 @@ import {
   TASK_FILTER_STATUSES,
   TASK_STATUSES,
   addTaskChecklistItem,
+  addTaskDependency,
   computeTaskOverdue,
   convertChecklistItemToSubtask,
+  createTag,
   createTask,
+  deleteTag,
   deleteTaskChecklistItem,
+  formatRecurrenceLabel,
+  getTagBadgeVariant,
+  listTags,
   listTaskChecklist,
+  listTaskDependencies,
   listTaskSubtasks,
   listTasks,
+  removeTaskDependency,
+  setTaskTags,
+  updateTag,
+  updateTask,
   updateTaskChecklistItem,
 } from '../src/lib/adapters/tasks.adapter';
 import {
@@ -471,6 +482,162 @@ describe('tasksAdapter', () => {
     const overdueReopened = applyStatusPatch(overduePatchedDone, 'Đang làm');
     expect(overdueReopened.status).toBe('Đang làm');
     expect(overdueReopened.isOverdue).toBe(true);
+  });
+
+  it('supports Phase 3 dependencies, company tags, recurrence update, and tag/blocked filters', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = String(input);
+        const method = init?.method ?? 'GET';
+        calls.push({ url, init: init ?? {} });
+
+        if (url === '/api/org/tasks?blocked=true&tagId=tag-1' && method === 'GET') {
+          return json(200, {
+            items: [
+              {
+                id: 't-blocked',
+                code: 'CV-4001',
+                title: 'Việc bị chặn',
+                assigneeId: 'u-1',
+                assigneeName: 'Nguyễn Minh Tuấn',
+                dueDate: '2099-12-15',
+                status: 'Đang làm',
+                blockedByCount: 1,
+                tags: [{ id: 'tag-1', name: 'Khẩn', color: 'red' }],
+                recurrenceRule: 'MONTHLY',
+                recurrenceEndDate: '2027-06-30',
+              },
+            ],
+            total: 1,
+            page: 1,
+            pageSize: 20,
+          });
+        }
+        if (url === '/api/org/tasks/t-blocked' && method === 'PATCH') {
+          const body = JSON.parse(String(init?.body));
+          return json(200, {
+            ok: true,
+            task: {
+              id: 't-blocked',
+              code: 'CV-4001',
+              title: 'Việc bị chặn',
+              assigneeId: 'u-1',
+              assigneeName: 'Nguyễn Minh Tuấn',
+              dueDate: '2099-12-15',
+              status: 'Đang làm',
+              recurrenceRule: body.recurrenceRule,
+              recurrenceEndDate: body.recurrenceEndDate ?? null,
+              version: 3,
+            },
+          });
+        }
+        if (url === '/api/org/tasks/t-blocked/dependencies' && method === 'GET') {
+          return json(200, {
+            blockedBy: [
+              {
+                id: 'edge-1',
+                taskId: 't-blocked',
+                dependsOnTaskId: 't-pre',
+                dependsOnTask: { id: 't-pre', code: 'CV-4000', title: 'Chốt thiết kế', status: 'Quá hạn' },
+              },
+            ],
+            blocking: [
+              {
+                id: 'edge-2',
+                taskId: 't-next',
+                dependsOnTaskId: 't-blocked',
+                task: { id: 't-next', code: 'CV-4002', title: 'Nghiệm thu', status: 'Cần làm' },
+              },
+            ],
+          });
+        }
+        if (url === '/api/org/tasks/t-blocked/dependencies' && method === 'POST') {
+          return json(201, {
+            ok: true,
+            dependency: {
+              id: 'edge-3',
+              taskId: 't-blocked',
+              dependsOnTaskId: 't-pre-2',
+              dependsOnTask: { id: 't-pre-2', code: 'CV-4003', title: 'Duyệt ngân sách', status: 'Đang làm' },
+            },
+          });
+        }
+        if (url === '/api/org/tasks/t-blocked/dependencies/t-pre' && method === 'DELETE') {
+          return json(200, { ok: true, taskId: 't-blocked', dependsOnTaskId: 't-pre' });
+        }
+        if (url === '/api/org/tags' && method === 'GET') {
+          return json(200, [{ id: 'tag-1', name: 'Khẩn', color: 'red' }]);
+        }
+        if (url === '/api/org/tags' && method === 'POST') {
+          const body = JSON.parse(String(init?.body));
+          return json(201, { ok: true, tag: { id: 'tag-2', name: body.name, color: body.color } });
+        }
+        if (url === '/api/org/tags/tag-2' && method === 'PATCH') {
+          const body = JSON.parse(String(init?.body));
+          return json(200, {
+            ok: true,
+            tag: { id: 'tag-2', name: body.name ?? 'Nội bộ', color: body.color ?? 'purple' },
+          });
+        }
+        if (url === '/api/org/tags/tag-2' && method === 'DELETE') {
+          return json(200, { ok: true, id: 'tag-2' });
+        }
+        if (url === '/api/org/tasks/t-blocked/tags' && method === 'PUT') {
+          return json(200, {
+            ok: true,
+            task: {
+              id: 't-blocked',
+              code: 'CV-4001',
+              title: 'Việc bị chặn',
+              assigneeId: 'u-1',
+              assigneeName: 'Nguyễn Minh Tuấn',
+              dueDate: '2099-12-15',
+              status: 'Đang làm',
+              tags: [{ id: 'tag-1', name: 'Khẩn', color: 'red' }],
+            },
+          });
+        }
+        return json(404, { code: 'NOT_FOUND' });
+      }),
+    );
+
+    expect(formatRecurrenceLabel('WEEKLY')).toBe('Lặp hằng tuần');
+    expect(formatRecurrenceLabel(null)).toBeNull();
+    expect(getTagBadgeVariant('amber')).toBe('orange');
+    expect(getTagBadgeVariant('blue')).toBe('blue');
+
+    const filtered = await listTasks({ tagId: 'tag-1', blocked: true });
+    expect(filtered).toHaveLength(1);
+    expect(filtered[0]?.blockedByCount).toBe(1);
+
+    const patched = await updateTask('t-blocked', {
+      recurrenceRule: 'WEEKLY',
+      recurrenceEndDate: '2027-01-31',
+      version: 2,
+    });
+    expect(patched.recurrenceRule).toBe('WEEKLY');
+    expect(patched.version).toBe(3);
+
+    const deps = await listTaskDependencies('t-blocked');
+    expect(deps.blockedBy[0]?.dependsOnTask?.status).toBe('Đang làm');
+    expect(deps.blocking[0]?.task?.status).toBe('Cần làm');
+    expect(deps.activeBlockerCount).toBe(1);
+
+    const addedDep = await addTaskDependency('t-blocked', 't-pre-2');
+    expect(addedDep.dependency.dependsOnTaskId).toBe('t-pre-2');
+    await removeTaskDependency('t-blocked', 't-pre');
+
+    const allTags = await listTags();
+    expect(allTags).toEqual([{ id: 'tag-1', name: 'Khẩn', color: 'red' }]);
+    const createdTag = await createTag({ name: '  Khách hàng  ', color: 'blue' });
+    expect(createdTag.tag).toEqual({ id: 'tag-2', name: 'Khách hàng', color: 'blue' });
+    const updatedTag = await updateTag('tag-2', { color: 'purple' });
+    expect(updatedTag.tag.color).toBe('purple');
+    await deleteTag('tag-2');
+
+    const attached = await setTaskTags('t-blocked', ['tag-1']);
+    expect(attached.task.tags).toEqual([{ id: 'tag-1', name: 'Khẩn', color: 'red' }]);
   });
 });
 

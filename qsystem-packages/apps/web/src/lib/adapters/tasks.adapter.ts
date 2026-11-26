@@ -16,6 +16,63 @@ export type TaskFilterStatus = (typeof TASK_FILTER_STATUSES)[number];
 
 export type TaskPriorityLabel = 'Ưu tiên cao' | 'Trung bình' | 'Thấp';
 export type TaskAssignmentMode = 'PACKAGE_TO_MANAGER' | 'TASK_TO_EMPLOYEE';
+export type TaskRecurrenceRule = 'DAILY' | 'WEEKLY' | 'MONTHLY';
+export type TagColor = 'blue' | 'green' | 'amber' | 'red' | 'purple' | 'neutral';
+
+export const TAG_COLOR_OPTIONS: ReadonlyArray<{ value: TagColor; label: string }> = [
+  { value: 'blue', label: 'Xanh dương' },
+  { value: 'green', label: 'Xanh lá' },
+  { value: 'amber', label: 'Cam' },
+  { value: 'red', label: 'Đỏ' },
+  { value: 'purple', label: 'Tím' },
+  { value: 'neutral', label: 'Xám' },
+];
+
+export const RECURRENCE_OPTIONS: ReadonlyArray<{ value: string; label: string }> = [
+  { value: '', label: 'Không lặp lại' },
+  { value: 'DAILY', label: 'Hằng ngày' },
+  { value: 'WEEKLY', label: 'Hằng tuần' },
+  { value: 'MONTHLY', label: 'Hằng tháng' },
+];
+
+export function formatRecurrenceLabel(rule?: TaskRecurrenceRule | null): string | null {
+  switch (rule) {
+    case 'DAILY':
+      return 'Lặp hằng ngày';
+    case 'WEEKLY':
+      return 'Lặp hằng tuần';
+    case 'MONTHLY':
+      return 'Lặp hằng tháng';
+    default:
+      return null;
+  }
+}
+
+export function getTagBadgeVariant(
+  color?: string,
+): 'blue' | 'green' | 'orange' | 'red' | 'purple' | 'neutral' {
+  switch (color) {
+    case 'blue':
+      return 'blue';
+    case 'green':
+      return 'green';
+    case 'amber':
+      return 'orange';
+    case 'red':
+      return 'red';
+    case 'purple':
+      return 'purple';
+    default:
+      return 'neutral';
+  }
+}
+
+export interface CompanyTag {
+  id: string;
+  name: string;
+  color: TagColor;
+  taskCount?: number;
+}
 
 export interface TaskChecklistItem {
   id: string;
@@ -37,6 +94,22 @@ export interface TaskDependencyRef {
   code: string;
   title: string;
   status: TaskStatus;
+  dueDate?: string;
+  assigneeName?: string;
+}
+
+export interface TaskDependencyEdge {
+  id: string;
+  taskId: string;
+  dependsOnTaskId: string;
+  dependsOnTask?: TaskDependencyRef;
+  task?: TaskDependencyRef;
+}
+
+export interface TaskDependenciesResponse {
+  blockedBy: TaskDependencyEdge[];
+  blocking: TaskDependencyEdge[];
+  activeBlockerCount: number;
 }
 
 export interface Task {
@@ -83,13 +156,19 @@ export interface TaskInput {
   workPackageId?: string;
   assignmentMode?: TaskAssignmentMode;
   progress?: number;
+  tagIds?: string[];
+  recurrenceRule?: TaskRecurrenceRule | null;
+  recurrenceEndDate?: string | null;
   description?: string;
 }
 
 export interface TaskFilter {
   status?: string;
   overdue?: boolean;
+  blocked?: boolean;
   parentTaskId?: string;
+  tagId?: string;
+  tagIds?: string[];
   departmentId?: string;
   assigneeId?: string;
   ownerId?: string;
@@ -274,7 +353,10 @@ export async function listTasksPage(filter?: TaskFilter): Promise<TaskPage> {
   const params = new URLSearchParams();
   if (filter?.status) params.set('status', filter.status);
   if (filter?.overdue !== undefined) params.set('overdue', String(filter.overdue));
+  if (filter?.blocked !== undefined) params.set('blocked', String(filter.blocked));
   if (filter?.parentTaskId) params.set('parentTaskId', filter.parentTaskId);
+  if (filter?.tagId) params.set('tagId', filter.tagId);
+  if (filter?.tagIds && filter.tagIds.length > 0) params.set('tagIds', filter.tagIds.join(','));
   if (filter?.departmentId) params.set('departmentId', filter.departmentId);
   if (filter?.assigneeId) params.set('assigneeId', filter.assigneeId);
   if (filter?.ownerId) params.set('ownerId', filter.ownerId);
@@ -316,7 +398,34 @@ export async function createTask(input: TaskInput): Promise<Task> {
       ...(apiPriority ? { priority: apiPriority } : {}),
       ...(input.project ? { project: input.project } : {}),
       ...(input.workPackageId ? { workPackageId: input.workPackageId } : {}),
+      ...(input.tagIds && input.tagIds.length > 0 ? { tagIds: input.tagIds } : {}),
+      ...(input.recurrenceRule !== undefined ? { recurrenceRule: input.recurrenceRule } : {}),
+      ...(input.recurrenceEndDate !== undefined ? { recurrenceEndDate: input.recurrenceEndDate } : {}),
       ...(input.description ? { description: input.description } : {}),
+    }),
+  });
+  return normalizeTask(res.task);
+}
+
+export async function updateTask(
+  id: string,
+  patch: {
+    status?: TaskStatus;
+    recurrenceRule?: TaskRecurrenceRule | null;
+    recurrenceEndDate?: string | null;
+    tagIds?: string[];
+    version?: number;
+  },
+): Promise<Task> {
+  const res = await apiFetch<{ ok: true; task: ApiTaskRow }>(`/api/org/tasks/${encodeURIComponent(id)}`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      ...(patch.status !== undefined ? { status: patch.status, action: patch.status } : {}),
+      ...(patch.recurrenceRule !== undefined ? { recurrenceRule: patch.recurrenceRule } : {}),
+      ...(patch.recurrenceEndDate !== undefined ? { recurrenceEndDate: patch.recurrenceEndDate } : {}),
+      ...(patch.tagIds !== undefined ? { tagIds: patch.tagIds } : {}),
+      ...(patch.version !== undefined ? { version: patch.version } : {}),
     }),
   });
   return normalizeTask(res.task);
@@ -467,4 +576,159 @@ export async function listTaskSubtasks(taskId: string): Promise<Task[]> {
     `/api/org/tasks/${encodeURIComponent(taskId)}/subtasks`,
   );
   return Array.isArray(res) ? res.map(normalizeTask) : [];
+}
+
+function normalizeDependencyRef(raw?: {
+  id: string;
+  code: string;
+  title: string;
+  status: string;
+  dueDate?: string;
+  assigneeName?: string;
+}): TaskDependencyRef | undefined {
+  if (!raw) return undefined;
+  return {
+    id: raw.id,
+    code: raw.code,
+    title: raw.title,
+    status: normalizeTaskStatus(raw.status),
+    ...(raw.dueDate ? { dueDate: raw.dueDate } : {}),
+    ...(raw.assigneeName ? { assigneeName: raw.assigneeName } : {}),
+  };
+}
+
+export async function listTaskDependencies(taskId: string): Promise<TaskDependenciesResponse> {
+  const res = await apiFetch<{
+    blockedBy?: Array<{
+      id: string;
+      taskId: string;
+      dependsOnTaskId: string;
+      dependsOnTask?: { id: string; code: string; title: string; status: string; dueDate?: string; assigneeName?: string };
+    }>;
+    blocking?: Array<{
+      id: string;
+      taskId: string;
+      dependsOnTaskId: string;
+      task?: { id: string; code: string; title: string; status: string; dueDate?: string; assigneeName?: string };
+    }>;
+    activeBlockerCount?: number;
+  }>(`/api/org/tasks/${encodeURIComponent(taskId)}/dependencies`);
+  const blockedBy = (res.blockedBy ?? []).map((edge) => ({
+    id: edge.id,
+    taskId: edge.taskId,
+    dependsOnTaskId: edge.dependsOnTaskId,
+    dependsOnTask: normalizeDependencyRef(edge.dependsOnTask),
+  }));
+  const blocking = (res.blocking ?? []).map((edge) => ({
+    id: edge.id,
+    taskId: edge.taskId,
+    dependsOnTaskId: edge.dependsOnTaskId,
+    task: normalizeDependencyRef(edge.task),
+  }));
+  const activeBlockerCount =
+    typeof res.activeBlockerCount === 'number'
+      ? res.activeBlockerCount
+      : blockedBy.filter((d) => d.dependsOnTask && d.dependsOnTask.status !== 'Hoàn thành').length;
+  return { blockedBy, blocking, activeBlockerCount };
+}
+
+export async function addTaskDependency(
+  taskId: string,
+  dependsOnTaskId: string,
+): Promise<{ ok: true; dependency: TaskDependencyEdge }> {
+  const trimmed = dependsOnTaskId.trim();
+  if (!trimmed) {
+    throw new Error('Vui lòng chọn công việc phụ thuộc.');
+  }
+  const res = await apiFetch<{
+    ok: true;
+    dependency: {
+      id: string;
+      taskId: string;
+      dependsOnTaskId: string;
+      dependsOnTask?: { id: string; code: string; title: string; status: string; dueDate?: string; assigneeName?: string };
+    };
+  }>(`/api/org/tasks/${encodeURIComponent(taskId)}/dependencies`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ dependsOnTaskId: trimmed }),
+  });
+  return {
+    ok: true,
+    dependency: {
+      id: res.dependency.id,
+      taskId: res.dependency.taskId,
+      dependsOnTaskId: res.dependency.dependsOnTaskId,
+      dependsOnTask: normalizeDependencyRef(res.dependency.dependsOnTask),
+    },
+  };
+}
+
+export async function removeTaskDependency(
+  taskId: string,
+  dependsOnTaskId: string,
+): Promise<{ ok: true; taskId: string; dependsOnTaskId: string }> {
+  return apiFetch<{ ok: true; taskId: string; dependsOnTaskId: string }>(
+    `/api/org/tasks/${encodeURIComponent(taskId)}/dependencies/${encodeURIComponent(dependsOnTaskId)}`,
+    { method: 'DELETE' },
+  );
+}
+
+export async function listTags(): Promise<CompanyTag[]> {
+  const res = await apiFetch<CompanyTag[]>('/api/org/tags');
+  return Array.isArray(res) ? res : [];
+}
+
+export async function createTag(input: {
+  name: string;
+  color: TagColor;
+}): Promise<{ ok: true; tag: CompanyTag }> {
+  const name = input.name.trim();
+  if (!name) {
+    throw new Error('Tên nhãn không được để trống.');
+  }
+  return apiFetch<{ ok: true; tag: CompanyTag }>('/api/org/tags', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ name, color: input.color }),
+  });
+}
+
+export async function updateTag(
+  id: string,
+  patch: { name?: string; color?: TagColor },
+): Promise<{ ok: true; tag: CompanyTag }> {
+  const body: { name?: string; color?: TagColor } = {};
+  if (patch.name !== undefined) {
+    const trimmed = patch.name.trim();
+    if (!trimmed) throw new Error('Tên nhãn không được để trống.');
+    body.name = trimmed;
+  }
+  if (patch.color !== undefined) body.color = patch.color;
+  return apiFetch<{ ok: true; tag: CompanyTag }>(`/api/org/tags/${encodeURIComponent(id)}`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  });
+}
+
+export async function deleteTag(id: string): Promise<{ ok: true; id: string }> {
+  return apiFetch<{ ok: true; id: string }>(`/api/org/tags/${encodeURIComponent(id)}`, {
+    method: 'DELETE',
+  });
+}
+
+export async function setTaskTags(
+  taskId: string,
+  tagIds: string[],
+): Promise<{ ok: true; task: Task }> {
+  const res = await apiFetch<{ ok: true; task: ApiTaskRow }>(
+    `/api/org/tasks/${encodeURIComponent(taskId)}/tags`,
+    {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ tagIds }),
+    },
+  );
+  return { ok: true, task: normalizeTask(res.task) };
 }
