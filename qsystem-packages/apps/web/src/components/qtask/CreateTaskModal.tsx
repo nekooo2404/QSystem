@@ -23,7 +23,8 @@ import {
   type TaskStatus,
   type WorkPackageRow,
 } from '../../lib/adapters/tasks.adapter';
-import { ApiError } from '../../lib/api/client';
+import { ApiError, apiFetch } from '../../lib/api/client';
+import { useSession } from '../../lib/auth/session-context';
 import { formatDdMmYyyy, getLocalDateIso } from '../../lib/date';
 import { humanizeApiError } from '../../lib/errors/humanize';
 import {
@@ -40,11 +41,16 @@ import {
 
 type TaskPriorityOption = 'Ưu tiên cao' | 'Trung bình' | 'Thấp';
 
+interface ProjectOption {
+  id: string;
+  name: string;
+}
+
 const NO_WORK_PACKAGE = '__none__';
 
-const PROJECT_OPTIONS = SAMPLE_PROJECTS.map((proj) => ({
-  value: proj,
-  label: proj,
+const DEMO_PROJECT_OPTIONS: ProjectOption[] = SAMPLE_PROJECTS.map((name, idx) => ({
+  id: `sample-proj-${idx + 1}`,
+  name,
 }));
 
 const PRIORITY_OPTIONS: Array<{ value: TaskPriorityOption; label: TaskPriorityOption }> = [
@@ -63,6 +69,8 @@ interface CreateTaskModalProps {
   onOpenChange: (open: boolean) => void;
   people: AssigneeOption[];
   tags?: CompanyTag[];
+  currentUser?: { id?: string; role?: 'DIRECTOR' | 'MANAGER' | 'EMPLOYEE' };
+  defaultAssigneeId?: string;
   /** The adapter created it; the workspace prepends it to the table. */
   onCreated: (task: TaskViewItem) => void;
 }
@@ -87,23 +95,38 @@ export function CreateTaskModal({
   onOpenChange,
   people,
   tags = [],
+  currentUser,
+  defaultAssigneeId,
   onCreated,
 }: CreateTaskModalProps) {
+  const { me: sessionMe } = useSession();
+  const activeUserId = currentUser?.id ?? sessionMe?.id;
+  const activeUserRole = currentUser?.role ?? sessionMe?.role;
   const titleInputRef = React.useRef<HTMLInputElement>(null);
   const assigneeRef = React.useRef<HTMLButtonElement>(null);
+  const projectRef = React.useRef<HTMLButtonElement>(null);
   const dueInputRef = React.useRef<HTMLInputElement>(null);
   const recurrenceEndRef = React.useRef<HTMLInputElement>(null);
   const fileInputRef = React.useRef<HTMLInputElement>(null);
 
-  const effectivePeople = React.useMemo(
-    () => (people.length > 0 ? people : canUseDevPersistence() ? SAMPLE_PEOPLE : []),
-    [people],
-  );
+  const effectivePeople = React.useMemo(() => {
+    const base = people.length > 0 ? people : canUseDevPersistence() ? SAMPLE_PEOPLE : [];
+    if (activeUserRole === 'MANAGER' && activeUserId) {
+      return base.filter((person) => person.id !== activeUserId);
+    }
+    return base;
+  }, [people, activeUserRole, activeUserId]);
 
   const [title, setTitle] = React.useState(() => getDefaultTitle());
   const [description, setDescription] = React.useState('');
-  const [assigneeId, setAssigneeId] = React.useState(effectivePeople[0]?.id ?? 'la');
-  const [project, setProject] = React.useState(SAMPLE_PROJECTS[0]);
+  const [assigneeId, setAssigneeId] = React.useState(effectivePeople[0]?.id ?? '');
+  const [projectsList, setProjectsList] = React.useState<ProjectOption[]>(() =>
+    canUseDevPersistence() ? DEMO_PROJECT_OPTIONS : [],
+  );
+  const [projectsLoaded, setProjectsLoaded] = React.useState(() => canUseDevPersistence());
+  const [projectId, setProjectId] = React.useState<string>(() =>
+    canUseDevPersistence() ? DEMO_PROJECT_OPTIONS[0].id : '',
+  );
   const [workPackages, setWorkPackages] = React.useState<WorkPackageRow[]>([]);
   const [workPackageId, setWorkPackageId] = React.useState<string>('');
   const [workPackageLocked, setWorkPackageLocked] = React.useState(false);
@@ -119,6 +142,7 @@ export function CreateTaskModal({
   const [errors, setErrors] = React.useState<{
     title?: string;
     assignee?: string;
+    project?: string;
     due?: string;
     recurrenceEnd?: string;
   }>({});
@@ -130,9 +154,17 @@ export function CreateTaskModal({
     setTitle(getDefaultTitle());
     setDescription('');
     const defaultPerson =
-      effectivePeople.find((p) => p.name === 'Lan Anh') ?? effectivePeople[0];
+      (defaultAssigneeId
+        ? effectivePeople.find((p) => p.id === defaultAssigneeId)
+        : undefined) ??
+      effectivePeople.find((p) => p.name === 'Lan Anh') ??
+      effectivePeople[0];
     setAssigneeId(defaultPerson?.id ?? '');
-    setProject(SAMPLE_PROJECTS[0]);
+    setProjectId((prev) =>
+      prev && projectsList.some((p) => p.id === prev)
+        ? prev
+        : (projectsList[0]?.id ?? (canUseDevPersistence() ? DEMO_PROJECT_OPTIONS[0].id : '')),
+    );
     setWorkPackageId('');
     setWorkPackageLocked(false);
     setDueDate(getDefaultDue());
@@ -146,7 +178,9 @@ export function CreateTaskModal({
     setVisibility(VISIBILITY_OPTIONS[0].value);
     setErrors({});
     setSubmitError(null);
-  }, [open, effectivePeople]);
+    setSaving(false);
+    // Keep callback reference stable for effect dependency clarity.
+  }, [open, effectivePeople, projectsList, defaultAssigneeId]);
 
   React.useEffect(() => {
     if (!open) return;
@@ -158,12 +192,45 @@ export function CreateTaskModal({
       .catch(() => {
         if (!cancelled) setWorkPackages([]);
       });
+    void apiFetch<{ id: string; name: string }[]>('/api/org/projects', { useCache: false })
+      .then((rows) => {
+        if (cancelled) return;
+        const normalized = Array.isArray(rows)
+          ? rows
+              .filter((row) => Boolean(row?.id && row?.name?.trim()))
+              .map((row) => ({ id: row.id, name: row.name.trim() }))
+          : [];
+        setProjectsLoaded(true);
+        if (normalized.length > 0) {
+          setProjectsList(normalized);
+          setProjectId((current) =>
+            current && normalized.some((item) => item.id === current) ? current : normalized[0].id,
+          );
+        } else if (!canUseDevPersistence()) {
+          setProjectsList([]);
+          setProjectId('');
+        }
+      })
+      .catch(() => {
+        if (cancelled) return;
+        setProjectsLoaded(true);
+        if (canUseDevPersistence()) {
+          setProjectsList(DEMO_PROJECT_OPTIONS);
+          setProjectId((current) => current || DEMO_PROJECT_OPTIONS[0].id);
+        }
+      });
     return () => {
       cancelled = true;
     };
   }, [open]);
 
   const selectedWorkPackage = workPackages.find((row) => row.id === workPackageId) ?? null;
+  const selectedProject = projectsList.find((row) => row.id === projectId) ?? null;
+
+  const projectOptions = React.useMemo(
+    () => projectsList.map((proj) => ({ value: proj.id, label: proj.name })),
+    [projectsList],
+  );
 
   const handleWorkPackageChange = React.useCallback(
     (nextVal: string) => {
@@ -171,8 +238,17 @@ export function CreateTaskModal({
       setWorkPackageId(nextId);
       const next = workPackages.find((row) => row.id === nextId) ?? null;
       if (next) {
-        const knownProject = SAMPLE_PROJECTS.find((p) => p === next.project?.name);
-        setProject(knownProject ?? SAMPLE_PROJECTS[0]);
+        const nextProjectId = next.project?.id ?? next.projectId;
+        const nextProjectName = next.project?.name?.trim() || 'Dự án';
+        if (nextProjectId) {
+          setProjectsList((prev) =>
+            prev.some((p) => p.id === nextProjectId)
+              ? prev
+              : [...prev, { id: nextProjectId, name: nextProjectName }],
+          );
+          setProjectId(nextProjectId);
+          setErrors((prev) => ({ ...prev, project: undefined }));
+        }
         setWorkPackageLocked(true);
       } else {
         setWorkPackageLocked(false);
@@ -193,6 +269,7 @@ export function CreateTaskModal({
     const nextErrors: typeof errors = {};
     if (!trimmed) nextErrors.title = 'Vui lòng nhập tên công việc.';
     if (!assigneeId) nextErrors.assignee = 'Vui lòng chọn người phụ trách.';
+    if (!projectId) nextErrors.project = 'Vui lòng chọn dự án.';
     const iso = parseCalendarDateDdMmYyyy(dueDate);
     if (!iso) nextErrors.due = 'Ngày hạn chót không hợp lệ.';
     let isoRecEnd: string | undefined;
@@ -209,6 +286,8 @@ export function CreateTaskModal({
         titleInputRef.current?.focus();
       } else if (nextErrors.assignee) {
         assigneeRef.current?.focus();
+      } else if (nextErrors.project) {
+        projectRef.current?.focus();
       } else if (nextErrors.due) {
         dueInputRef.current?.focus();
       } else {
@@ -229,7 +308,8 @@ export function CreateTaskModal({
         assigneeName: selectedPerson?.name ?? assigneeId,
         dueDate: iso,
         status,
-        project,
+        projectId,
+        project: selectedProject?.name,
         workPackageId: workPackageId || undefined,
         priority,
         ...(selectedTagIds.length > 0 ? { tagIds: selectedTagIds } : {}),
@@ -239,7 +319,8 @@ export function CreateTaskModal({
       });
       onCreated({
         ...created,
-        project,
+        projectId,
+        project: selectedProject?.name ?? created.project,
         ...(selectedWorkPackage ? { workPackageId: selectedWorkPackage.id } : {}),
         priority,
         description: resolvedDesc,
@@ -264,7 +345,8 @@ export function CreateTaskModal({
         dueDate: iso,
         status,
         displayStatus: status,
-        project,
+        projectId,
+        project: selectedProject?.name,
         ...(workPackageId ? { workPackageId } : {}),
         priority,
         description: resolvedDesc,
@@ -284,7 +366,7 @@ export function CreateTaskModal({
       isOpen={open}
       onOpenChange={onOpenChange}
       width={580}
-      padding={0}
+      padding={5}
       purpose="form"
     >
       <form
@@ -298,7 +380,6 @@ export function CreateTaskModal({
         {...stylex.props(qtaskStyles.formColumn)}
       >
         <Layout
-          height="auto"
           header={
             <DialogHeader
               title="Giao việc mới"
@@ -313,6 +394,16 @@ export function CreateTaskModal({
                 {submitError ? (
                   <div role="alert" {...stylex.props(qtaskStyles.modalFullSpan)}>
                     <Banner status="error" title="Không thể tạo công việc" description={submitError} />
+                  </div>
+                ) : null}
+
+                {projectsLoaded && projectsList.length === 0 ? (
+                  <div role="status" {...stylex.props(qtaskStyles.modalFullSpan)}>
+                    <Banner
+                      status="warning"
+                      title="Chưa có dự án nào"
+                      description="Mỗi công việc bắt buộc thuộc một dự án. Vui lòng tạo dự án trong mục Dự án trước khi giao việc."
+                    />
                   </div>
                 ) : null}
 
@@ -365,12 +456,19 @@ export function CreateTaskModal({
 
                 <div {...stylex.props(qtaskStyles.modalField)}>
                   <Selector
+                    ref={projectRef}
                     label="Dự án"
+                    isRequired
                     width="100%"
-                    value={project}
-                    onChange={setProject}
-                    options={PROJECT_OPTIONS}
-                    isDisabled={workPackageLocked}
+                    value={projectId || undefined}
+                    onChange={(val) => {
+                      setProjectId(val);
+                      if (errors.project) setErrors((prev) => ({ ...prev, project: undefined }));
+                    }}
+                    options={projectOptions}
+                    placeholder="Chọn dự án"
+                    status={errors.project ? { type: 'error', message: errors.project } : undefined}
+                    isDisabled={workPackageLocked || projectsList.length === 0}
                     disabledMessage={
                       workPackageLocked ? 'Dự án được tự động đồng bộ theo gói thầu đã chọn' : undefined
                     }
@@ -575,7 +673,7 @@ export function CreateTaskModal({
             </LayoutContent>
           }
           footer={
-            <LayoutFooter padding={4} hasDivider>
+            <LayoutFooter hasDivider>
               <div {...stylex.props(qtaskStyles.modalFooterBar)}>
                 <Button variant="secondary" label="Hủy" onClick={close} isDisabled={saving} />
                 <Button
@@ -583,7 +681,7 @@ export function CreateTaskModal({
                   variant="primary"
                   label={saving ? 'Đang tạo…' : 'Giao việc'}
                   icon={<Plus size={16} strokeWidth={1.5} aria-hidden="true" />}
-                  isDisabled={saving}
+                  isDisabled={saving || (projectsLoaded && projectsList.length === 0)}
                   isLoading={saving}
                 />
               </div>

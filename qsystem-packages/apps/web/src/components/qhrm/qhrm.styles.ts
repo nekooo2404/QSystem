@@ -38,6 +38,7 @@ export const qhrmStyles = stylex.create({
   sectionCard: {
     width: '100%',
     minWidth: 0,
+    contain: 'layout style',
   },
 
   /* Directory layout */
@@ -55,6 +56,7 @@ export const qhrmStyles = stylex.create({
     minWidth: 0,
     width: '100%',
     borderColor: colorVars['--color-border-emphasized'],
+    contain: 'layout style',
   },
   deptSidebarHead: {
     display: 'flex',

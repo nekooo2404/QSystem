@@ -218,6 +218,9 @@ function resolvedIsAllowed(
   if (model === 'tag' && op === 'write') {
     return viewer.role === 'DIRECTOR' || viewer.role === 'MANAGER';
   }
+  if (model === 'project' && op === 'write') {
+    return viewer.role === 'DIRECTOR' || row.ownerId === viewer.id;
+  }
   if (model === 'taskDependency' && op === 'write') {
     if (viewer.role === 'DIRECTOR') return true;
     const task = row.task as Record<string, unknown> | undefined;

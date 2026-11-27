@@ -65,9 +65,28 @@ export class Ability {
 
 @Injectable()
 export class AbilitiesFactory {
+  private static readonly VIEWER_CACHE_MAX = 5_000;
+  private readonly viewerCache = new Map<string, { value: ScopeViewer; expiresAt: number }>();
+  private readonly inFlight = new Map<string, Promise<ScopeViewer>>();
+
   // NOTE: explicit @Inject — vitest runs through esbuild, which does not emit
   // decorator metadata, so constructor-param DI needs explicit tokens.
   constructor(@Inject(PrismaService) private readonly prisma: PrismaService) {}
+
+  private cacheTtlMs(): number {
+    if (process.env.NODE_ENV === 'test') return 0;
+    const raw = Number(process.env.VIEWER_CACHE_TTL_MS ?? 15_000);
+    return Number.isFinite(raw) && raw >= 0 ? raw : 15_000;
+  }
+
+  /** Clear cached viewer scope (call after role/department/status changes). */
+  invalidateViewer(userId?: string): void {
+    if (userId) {
+      this.viewerCache.delete(userId);
+    } else {
+      this.viewerCache.clear();
+    }
+  }
 
   /** Pure ability construction from an already-resolved viewer. */
   createFor(user: AbilityUser): Ability {
@@ -107,29 +126,64 @@ export class AbilitiesFactory {
         HttpStatus.UNAUTHORIZED,
       );
     }
-    const row = await this.prisma.withIdentity(viewer.id, (tx) =>
-      tx.user.findUnique({
-        where: { id: viewer.id },
-        select: {
-          role: true,
-          status: true,
-          departmentId: true,
-          managedDepartments: { select: { id: true } },
-        },
-      }),
-    );
-    if (!row || row.status !== 'ACTIVE') {
-      throw new HttpException(
-        { code: 'UNAUTHORIZED', message: 'User account no longer exists' },
-        HttpStatus.UNAUTHORIZED,
-      );
+
+    const ttlMs = this.cacheTtlMs();
+    const now = Date.now();
+    if (ttlMs > 0) {
+      const hit = this.viewerCache.get(viewer.id);
+      if (hit && hit.expiresAt > now) {
+        return hit.value;
+      }
+      const existing = this.inFlight.get(viewer.id);
+      if (existing) {
+        return existing;
+      }
     }
-    return {
-      id: viewer.id,
-      role: row.role,
-      managedDepartmentIds: row.managedDepartments.map((d) => d.id),
-      departmentId: row.departmentId ?? null,
-    };
+
+    const load = (async (): Promise<ScopeViewer> => {
+      const row = await this.prisma.withIdentity(viewer.id, (tx) =>
+        tx.user.findUnique({
+          where: { id: viewer.id },
+          select: {
+            role: true,
+            status: true,
+            departmentId: true,
+            managedDepartments: { select: { id: true } },
+          },
+        }),
+      );
+      if (!row || row.status !== 'ACTIVE') {
+        this.viewerCache.delete(viewer.id);
+        throw new HttpException(
+          { code: 'UNAUTHORIZED', message: 'User account no longer exists' },
+          HttpStatus.UNAUTHORIZED,
+        );
+      }
+      const resolved: ScopeViewer = {
+        id: viewer.id,
+        role: row.role,
+        managedDepartmentIds: row.managedDepartments.map((d) => d.id),
+        departmentId: row.departmentId ?? null,
+      };
+      if (ttlMs > 0) {
+        if (this.viewerCache.size >= AbilitiesFactory.VIEWER_CACHE_MAX) {
+          const oldestKey = this.viewerCache.keys().next().value;
+          if (oldestKey) this.viewerCache.delete(oldestKey);
+        }
+        this.viewerCache.set(viewer.id, { value: resolved, expiresAt: Date.now() + ttlMs });
+      }
+      return resolved;
+    })();
+
+    if (ttlMs > 0) {
+      this.inFlight.set(viewer.id, load);
+      try {
+        return await load;
+      } finally {
+        this.inFlight.delete(viewer.id);
+      }
+    }
+    return load;
   }
 
   /** Ability for a guard-attached identity (resolves managed departments). */

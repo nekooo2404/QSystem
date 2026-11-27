@@ -1,6 +1,7 @@
 'use client';
 
 import * as React from 'react';
+import dynamic from 'next/dynamic';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { Avatar } from '@astryxdesign/core/Avatar';
 import { Badge } from '@astryxdesign/core/Badge';
@@ -78,10 +79,7 @@ import {
   toast,
 } from '../ui';
 import { CreateTaskModal, type AssigneeOption } from './CreateTaskModal';
-import { MyTasksView } from './MyTasksView';
 import { QTaskKanbanBoard } from './QTaskKanbanBoard';
-import { QTaskOverview } from './QTaskOverview';
-import { TagManagementDialog } from './TagManagementDialog';
 import {
   applyStatusPatch,
   canUseDevPersistence,
@@ -90,6 +88,21 @@ import {
   saveStoredTasks,
   type StoredTasksState,
 } from './qtask.storage';
+
+const MyTasksView = dynamic(
+  () => import('./MyTasksView').then((mod) => mod.MyTasksView),
+  { loading: () => <LoadingSkeleton rows={6} label="Đang tải công việc của tôi" /> },
+);
+
+const QTaskOverview = dynamic(
+  () => import('./QTaskOverview').then((mod) => mod.QTaskOverview),
+  { loading: () => <LoadingSkeleton rows={5} label="Đang tải tổng quan công việc" /> },
+);
+
+const TagManagementDialog = dynamic(
+  () => import('./TagManagementDialog').then((mod) => mod.TagManagementDialog),
+  { loading: () => null },
+);
 import { qtaskStyles } from './qtask.styles';
 import {
   formatDueDate,
@@ -212,6 +225,12 @@ function AllTasksWorkspace({ initialView }: { initialView?: ViewId }) {
   const [query, setQuery] = React.useState(initialQuery);
   const [page, setPage] = React.useState(initialPage);
   const [serverTotal, setServerTotal] = React.useState<number | null>(null);
+  const [analyticsOverview, setAnalyticsOverview] = React.useState<{
+    total: number;
+    byStatus: Record<string, number>;
+    completionRate: number;
+    overdue: number;
+  } | null>(null);
   const [selectedId, setSelectedId] = React.useState<string | null>(null);
   const [creating, setCreating] = React.useState(false);
   const { me: sessionMe } = useSession();
@@ -254,7 +273,26 @@ function AllTasksWorkspace({ initialView }: { initialView?: ViewId }) {
       ? 0
       : viewMode === 'kanban'
         ? 50
-        : 6;
+        : 20;
+  const serverViewFilter: ViewId = serverFetchPageSize > 0 ? view : 'all';
+
+  const refreshAnalyticsOverview = React.useCallback(() => {
+    if (serverFetchPageSize <= 0) return;
+    void apiFetch<{
+      total: number;
+      byStatus: Record<string, number>;
+      completionRate: number;
+      overdue: number;
+    }>('/api/org/analytics/overview', { useCache: false })
+      .then((overviewRes) => {
+        if (mounted.current && overviewRes && typeof overviewRes.total === 'number') {
+          setAnalyticsOverview(overviewRes);
+        }
+      })
+      .catch(() => {
+        /* keep current overview snapshot on transient failure */
+      });
+  }, [serverFetchPageSize]);
 
   React.useEffect(() => {
     let active = true;
@@ -264,6 +302,11 @@ function AllTasksWorkspace({ initialView }: { initialView?: ViewId }) {
       setEditedSampleMap(stored.editedAll);
       setDeletedIds(new Set(stored.deletedAll));
     }
+
+    const effectiveAssigneeId =
+      filters.assigneeId ?? (serverViewFilter === 'mine' ? sessionMe?.id : undefined);
+    const effectiveStatus =
+      filters.status ?? (serverViewFilter === 'done' ? 'Hoàn thành' : undefined);
 
     const tasksPromise = (
       serverFetchPageSize === 0
@@ -275,14 +318,25 @@ function AllTasksWorkspace({ initialView }: { initialView?: ViewId }) {
             page: serverFetchPageSize === 50 ? 1 : page,
             pageSize: serverFetchPageSize,
             q: query || undefined,
-            status: filters.status,
-            assigneeId: filters.assigneeId,
+            status: effectiveStatus,
+            overdue: serverViewFilter === 'overdue' ? true : undefined,
+            assigneeId: effectiveAssigneeId,
             tagId: filters.tagId,
             blocked: filters.blocked,
           })
     )
       .then((result) => ({ ok: true as const, result }))
       .catch((err: unknown) => ({ ok: false as const, err }));
+
+    const analyticsPromise =
+      serverFetchPageSize > 0
+        ? apiFetch<{
+            total: number;
+            byStatus: Record<string, number>;
+            completionRate: number;
+            overdue: number;
+          }>('/api/org/analytics/overview', { useCache: false }).catch(() => null)
+        : Promise.resolve(null);
 
     const mePromise = sessionMe
       ? Promise.resolve({ id: sessionMe.id, name: sessionMe.name, role: sessionMe.role })
@@ -295,7 +349,8 @@ function AllTasksWorkspace({ initialView }: { initialView?: ViewId }) {
       listTags().catch(() => [] as CompanyTag[]),
       mePromise,
       tasksPromise,
-    ]).then(([depts, users, packages, tagList, meRes, tasksResult]) => {
+      analyticsPromise,
+    ]).then(([depts, users, packages, tagList, meRes, tasksResult, overviewRes]) => {
       if (!active) return;
       if (Array.isArray(depts)) setDepartments(depts);
       if (Array.isArray(users)) setPeople(users);
@@ -303,6 +358,9 @@ function AllTasksWorkspace({ initialView }: { initialView?: ViewId }) {
       if (Array.isArray(tagList)) setTags(tagList);
       if (meRes && typeof meRes === 'object') {
         setMe(meRes as { id?: string; name?: string; role?: 'DIRECTOR' | 'MANAGER' | 'EMPLOYEE' });
+      }
+      if (overviewRes && typeof overviewRes.total === 'number') {
+        setAnalyticsOverview(overviewRes);
       }
 
       if (tasksResult.ok) {
@@ -336,6 +394,7 @@ function AllTasksWorkspace({ initialView }: { initialView?: ViewId }) {
   }, [
     reloadTick,
     page,
+    serverViewFilter,
     query,
     filters.status,
     filters.assigneeId,
@@ -375,8 +434,7 @@ function AllTasksWorkspace({ initialView }: { initialView?: ViewId }) {
       if (view === 'mine') {
         const matchesMe =
           (me.id && task.assigneeId === me.id) ||
-          (me.name && task.assigneeName === me.name) ||
-          (!me.id && task.assigneeName === 'Minh Khôi');
+          (me.name && task.assigneeName === me.name);
         if (!matchesMe) return false;
       }
       if (view === 'overdue' && !isOverdue(task)) return false;
@@ -412,7 +470,7 @@ function AllTasksWorkspace({ initialView }: { initialView?: ViewId }) {
     });
   }, [tasks, view, filters, query, me]);
 
-  const pageSize = 6;
+  const pageSize = 20;
   const totalCount = serverTotal ?? visible.length;
   const totalPages = Math.max(1, Math.ceil(totalCount / pageSize));
   const safePage = Math.min(page, totalPages);
@@ -645,6 +703,8 @@ function AllTasksWorkspace({ initialView }: { initialView?: ViewId }) {
       if (!mounted.current) return;
       upsert({ ...task, ...updated, displayStatus: updated.status });
       syncParentSubtaskDoneDelta(task.parentTaskId, task.status, updated.status);
+      refreshAnalyticsOverview();
+      window.dispatchEvent(new CustomEvent('qsystem:task-created'));
       toast.success(
         status === 'Hoàn thành'
           ? `Đã hoàn thành việc ${task.code}`
@@ -728,7 +788,12 @@ function AllTasksWorkspace({ initialView }: { initialView?: ViewId }) {
 
   const customAddedCount = tasks.filter((t) => !t.id.startsWith('sample-')).length;
   const deletedSampleCount = deletedIds.size;
-  const statTotal = usingSample ? Math.max(0, 156 + customAddedCount - deletedSampleCount) : tasks.length;
+  const useLiveAnalytics = !usingSample && analyticsOverview !== null;
+  const statTotal = usingSample
+    ? Math.max(0, 156 + customAddedCount - deletedSampleCount)
+    : analyticsOverview !== null
+      ? analyticsOverview.total
+      : (serverTotal ?? tasks.length);
   let deltaInProgress = 0;
   let deltaDone = 0;
   let deltaOverdue = 0;
@@ -762,15 +827,25 @@ function AllTasksWorkspace({ initialView }: { initialView?: ViewId }) {
   }
   const statInProgress = usingSample
     ? Math.max(0, 42 + deltaInProgress)
-    : tasks.filter((t) => t.status === 'Đang làm' || t.status === 'Chờ duyệt').length;
+    : useLiveAnalytics
+      ? (analyticsOverview.byStatus['Đang làm'] ?? 0) + (analyticsOverview.byStatus['Chờ duyệt'] ?? 0)
+      : tasks.filter((t) => t.status === 'Đang làm' || t.status === 'Chờ duyệt').length;
   const statDone = usingSample
     ? Math.max(0, 108 + deltaDone)
-    : tasks.filter((t) => t.status === 'Hoàn thành').length;
+    : useLiveAnalytics
+      ? (analyticsOverview.byStatus['Hoàn thành'] ?? 0)
+      : tasks.filter((t) => t.status === 'Hoàn thành').length;
   const overdueNum = usingSample
     ? Math.max(0, 6 + deltaOverdue)
-    : tasks.filter((t) => isOverdue(t)).length;
+    : useLiveAnalytics
+      ? analyticsOverview.overdue
+      : tasks.filter((t) => isOverdue(t)).length;
   const statOverdue = String(overdueNum);
-  const completionPct = statTotal > 0 ? Math.round((statDone / statTotal) * 100) : 0;
+  const completionPct = useLiveAnalytics
+    ? analyticsOverview.completionRate
+    : statTotal > 0
+      ? Math.round((statDone / statTotal) * 100)
+      : 0;
 
   const projectSelectOptions = [
     { value: FILTER_ALL, label: 'Tất cả' },
@@ -798,6 +873,7 @@ function AllTasksWorkspace({ initialView }: { initialView?: ViewId }) {
   ];
   const effectiveRole = sessionMe?.role ?? me.role;
   const canManageTags = effectiveRole === 'DIRECTOR' || effectiveRole === 'MANAGER';
+  const canAssignTasks = effectiveRole === 'DIRECTOR' || effectiveRole === 'MANAGER';
 
   const softGuardDialog = (
     <ConfirmDialog
@@ -840,7 +916,7 @@ function AllTasksWorkspace({ initialView }: { initialView?: ViewId }) {
               statDone={statDone}
               statOverdue={statOverdue}
               completionPct={completionPct}
-              onCreateTask={() => setCreating(true)}
+              onCreateTask={canAssignTasks ? () => setCreating(true) : undefined}
               onSelectTask={(task) => setSelectedId(task.id)}
               isOverdue={isOverdue}
             />
@@ -857,7 +933,7 @@ function AllTasksWorkspace({ initialView }: { initialView?: ViewId }) {
             onComplete={() => {
               if (selected) void changeStatus(selected, 'Hoàn thành');
             }}
-            currentUserName={me.name ?? 'Minh Khôi'}
+            currentUserName={me.name ?? sessionMe?.name ?? 'Thành viên'}
             allTasks={tasks}
             people={people}
             tags={tags}
@@ -870,16 +946,22 @@ function AllTasksWorkspace({ initialView }: { initialView?: ViewId }) {
           />
         </div>
 
-        <CreateTaskModal
-          open={creating}
-          onOpenChange={closeModal}
-          people={people}
-          tags={tags}
-          onCreated={(task) => {
-            upsert(task);
-            toast.success(`Đã giao việc ${task.code} cho ${task.assigneeName}`);
-          }}
-        />
+        {canAssignTasks ? (
+          <CreateTaskModal
+            open={creating}
+            onOpenChange={closeModal}
+            people={people}
+            tags={tags}
+            currentUser={{ id: sessionMe?.id ?? me.id, role: effectiveRole }}
+            onCreated={(task) => {
+              upsert(task);
+              setServerTotal((prev) => (prev !== null ? prev + 1 : prev));
+              refreshAnalyticsOverview();
+              window.dispatchEvent(new CustomEvent('qsystem:task-created'));
+              toast.success(`Đã giao việc ${task.code} cho ${task.assigneeName}`);
+            }}
+          />
+        ) : null}
         {softGuardDialog}
       </>
     );
@@ -996,15 +1078,17 @@ function AllTasksWorkspace({ initialView }: { initialView?: ViewId }) {
               icon={<Download size={16} strokeWidth={1.5} aria-hidden="true" />}
               onClick={exportReport}
             />
-            <Button
-              variant="primary"
-              label="Giao việc"
-              icon={<Plus size={16} strokeWidth={1.5} aria-hidden="true" />}
-              onClick={() => {
-                setFilterOpen(false);
-                setCreating(true);
-              }}
-            />
+            {canAssignTasks ? (
+              <Button
+                variant="primary"
+                label="Giao việc"
+                icon={<Plus size={16} strokeWidth={1.5} aria-hidden="true" />}
+                onClick={() => {
+                  setFilterOpen(false);
+                  setCreating(true);
+                }}
+              />
+            ) : null}
           </>
         }
       />
@@ -1353,7 +1437,7 @@ function AllTasksWorkspace({ initialView }: { initialView?: ViewId }) {
               </div>
             ) : (
               <div {...stylex.props(qtaskStyles.cardsGrid)}>
-                {paged.map((task) => {
+                {paged.map((task, index) => {
                   const badgeLabel = task.displayStatus ?? task.status;
                   const taskOverdue = isOverdue(task);
                   const checklistTotal = task.checklistTotal ?? 0;
@@ -1368,7 +1452,11 @@ function AllTasksWorkspace({ initialView }: { initialView?: ViewId }) {
                     <Card
                       key={task.id}
                       padding={4}
-                      xstyle={[qtaskStyles.taskCard, isSelected && qtaskStyles.taskCardSelected]}
+                      xstyle={[
+                        qtaskStyles.taskCard,
+                        isSelected && qtaskStyles.taskCardSelected,
+                        index >= 4 && qtaskStyles.taskCardDeferred,
+                      ]}
                       onClick={() => setSelectedId(task.id)}
                     >
                       <div {...stylex.props(qtaskStyles.taskCardBody)}>
@@ -1535,7 +1623,7 @@ function AllTasksWorkspace({ initialView }: { initialView?: ViewId }) {
           onComplete={() => {
             if (selected) void changeStatus(selected, 'Hoàn thành');
           }}
-          currentUserName={me.name ?? 'Minh Khôi'}
+          currentUserName={me.name ?? sessionMe?.name ?? 'Thành viên'}
           allTasks={tasks}
           people={people}
           tags={tags}
@@ -1548,16 +1636,22 @@ function AllTasksWorkspace({ initialView }: { initialView?: ViewId }) {
         />
       </div>
 
-      <CreateTaskModal
-        open={creating}
-        onOpenChange={closeModal}
-        people={people}
-        tags={tags}
-        onCreated={(task) => {
-          upsert(task);
-          toast.success(`Đã giao việc ${task.code} cho ${task.assigneeName}`);
-        }}
-      />
+      {canAssignTasks ? (
+        <CreateTaskModal
+          open={creating}
+          onOpenChange={closeModal}
+          people={people}
+          tags={tags}
+          currentUser={{ id: sessionMe?.id ?? me.id, role: effectiveRole }}
+          onCreated={(task) => {
+            upsert(task);
+            setServerTotal((prev) => (prev !== null ? prev + 1 : prev));
+            refreshAnalyticsOverview();
+            window.dispatchEvent(new CustomEvent('qsystem:task-created'));
+            toast.success(`Đã giao việc ${task.code} cho ${task.assigneeName}`);
+          }}
+        />
+      ) : null}
 
       {canManageTags ? (
         <TagManagementDialog

@@ -34,6 +34,7 @@ const styles = stylex.create({
     maxHeight: 'calc(100dvh - 96px)',
     overflow: 'hidden',
     alignSelf: 'flex-start',
+    contain: 'layout style',
   },
   inlineHeader: {
     display: 'flex',
@@ -91,7 +92,7 @@ function getServerDesktopSnapshot(): boolean {
   return true;
 }
 
-function useDesktopViewport(breakpointPx: number): boolean {
+export function useDesktopViewport(breakpointPx = 1280): boolean {
   const getSnapshot = React.useCallback(
     () => (typeof window === 'undefined' ? true : window.innerWidth >= breakpointPx),
     [breakpointPx],

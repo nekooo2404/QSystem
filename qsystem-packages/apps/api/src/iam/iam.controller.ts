@@ -12,10 +12,17 @@ import {
   Param,
   Req,
   Res,
+  ValidationPipe,
 } from '@nestjs/common';
 import type { Request as ExpressRequest, Response as ExpressResponse } from 'express';
 import { IamService, type RequestViewer } from './iam.service';
-import { ChangePasswordDto, LoginDto, type MeResponse } from './dto/login.dto';
+import {
+  ChangePasswordDto,
+  LoginDto,
+  UpdateAvatarDto,
+  UpdateProfileDto,
+  type MeResponse,
+} from './dto/login.dto';
 import { CurrentUser } from './current-user.decorator';
 import { Public } from './jwt-auth.guard';
 import { LoginRateLimiter, loginLimitKey } from './login-rate-limit';
@@ -176,6 +183,15 @@ export class IamController {
     return this.iam.me(user);
   }
 
+  @Patch('me')
+  async updateProfile(
+    @CurrentUser() user: { id: string; role: 'DIRECTOR' | 'MANAGER' | 'EMPLOYEE' } | undefined,
+    @Body(new ValidationPipe({ whitelist: true, forbidNonWhitelisted: true, transform: true, expectedType: UpdateProfileDto }))
+    body: UpdateProfileDto,
+  ): Promise<{ name: string }> {
+    return this.iam.updateProfile(user, body.name);
+  }
+
   @Patch('me/password')
   async changePassword(
     @CurrentUser() user: { id: string; role: 'DIRECTOR' | 'MANAGER' | 'EMPLOYEE' } | undefined,
@@ -185,6 +201,15 @@ export class IamController {
     await this.iam.changePassword(user, body.oldPassword, body.newPassword);
     this.iam.clearRefreshCookie(res);
     return { ok: true };
+  }
+
+  @Patch('me/avatar')
+  async updateAvatar(
+    @CurrentUser() user: { id: string; role: 'DIRECTOR' | 'MANAGER' | 'EMPLOYEE' } | undefined,
+    @Body(new ValidationPipe({ whitelist: true, forbidNonWhitelisted: true, transform: true, expectedType: UpdateAvatarDto }))
+    body: UpdateAvatarDto,
+  ): Promise<{ avatarUrl: string | null }> {
+    return this.iam.updateAvatar(user, body?.avatarUrl ?? null);
   }
 
   @Get('auth/sessions')

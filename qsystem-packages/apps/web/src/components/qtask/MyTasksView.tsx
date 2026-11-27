@@ -430,9 +430,14 @@ export function MyTasksView() {
     nextStatus: TaskStatus;
   } | null>(null);
   const { me: sessionMe } = useSession();
-  const [me, setMe] = React.useState<{ id?: string; name?: string }>(() =>
-    sessionMe ? { id: sessionMe.id, name: sessionMe.name } : {},
+  const [me, setMe] = React.useState<{
+    id?: string;
+    name?: string;
+    role?: 'DIRECTOR' | 'MANAGER' | 'EMPLOYEE';
+  }>(() =>
+    sessionMe ? { id: sessionMe.id, name: sessionMe.name, role: sessionMe.role } : {},
   );
+  const canCreateOwnTask = (sessionMe?.role ?? me.role) === 'DIRECTOR';
   const [pendingIds, setPendingIds] = React.useState(new Set<string>());
   const calendarRef = React.useRef<HTMLDivElement>(null);
   const highlightTimerRef = React.useRef<number | null>(null);
@@ -445,10 +450,12 @@ export function MyTasksView() {
   }, []);
 
   React.useEffect(() => {
-    if (searchParams.get('giao-viec') === '1') {
+    if (searchParams.get('giao-viec') === '1' && canCreateOwnTask) {
       setCreating(true);
+    } else if (!canCreateOwnTask) {
+      setCreating(false);
     }
-  }, [searchParams]);
+  }, [searchParams, canCreateOwnTask]);
 
   React.useEffect(() => {
     const onTaskCreated = (event: Event) => {
@@ -472,9 +479,9 @@ export function MyTasksView() {
       setTasks(mergeMineSampleTasks(loadStoredTasks()));
     }
     if (sessionMe) {
-      setMe({ id: sessionMe.id, name: sessionMe.name });
+      setMe({ id: sessionMe.id, name: sessionMe.name, role: sessionMe.role });
     } else {
-      void apiFetch<{ id: string; name: string }>('/api/me')
+      void apiFetch<{ id: string; name: string; role?: 'DIRECTOR' | 'MANAGER' | 'EMPLOYEE' }>('/api/me')
         .then((user) => {
           if (active) setMe(user);
         })
@@ -804,15 +811,17 @@ export function MyTasksView() {
                 highlightTimerRef.current = window.setTimeout(() => setCalHighlight(false), 1800);
               }}
             />
-            <Button
-              variant="primary"
-              label="Tạo công việc"
-              icon={<Plus size={16} strokeWidth={1.5} aria-hidden="true" />}
-              onClick={() => {
-                setFilterOpen(false);
-                setCreating(true);
-              }}
-            />
+            {canCreateOwnTask ? (
+              <Button
+                variant="primary"
+                label="Tạo công việc"
+                icon={<Plus size={16} strokeWidth={1.5} aria-hidden="true" />}
+                onClick={() => {
+                  setFilterOpen(false);
+                  setCreating(true);
+                }}
+              />
+            ) : null}
           </>
         }
       />
@@ -1272,7 +1281,7 @@ export function MyTasksView() {
           onComplete={() => {
             if (selectedTask) void handleStatusChange(selectedTask, 'Hoàn thành');
           }}
-          currentUserName={me.name ?? 'Minh Khôi'}
+          currentUserName={me.name ?? sessionMe?.name ?? 'Thành viên'}
           allTasks={tasks}
           people={people}
           tags={tags}
@@ -1285,23 +1294,27 @@ export function MyTasksView() {
         />
       </div>
 
-      <CreateTaskModal
-        open={creating}
-        onOpenChange={closeModal}
-        people={people}
-        tags={tags}
-        onCreated={(created) => {
-          const diff = diffCalendarDays(created.dueDate);
-          const item: TaskViewItem = {
-            ...created,
-            dueLabel: formatRelativeViDate(created.dueDate),
-            bucket: created.status === 'Hoàn thành' ? 'done' : diff <= 0 ? 'today' : 'upcoming',
-          };
-          setTasks((prev) => [item, ...prev.filter((entry) => entry.id !== item.id)]);
-          recordCreatedTaskInStorage(item, 'mine');
-          toast.success(`Đã giao việc ${created.code} cho ${created.assigneeName}`);
-        }}
-      />
+      {canCreateOwnTask ? (
+        <CreateTaskModal
+          open={creating}
+          onOpenChange={closeModal}
+          people={people}
+          tags={tags}
+          currentUser={{ id: sessionMe?.id ?? me.id, role: sessionMe?.role ?? me.role }}
+          defaultAssigneeId={sessionMe?.id ?? me.id}
+          onCreated={(created) => {
+            const diff = diffCalendarDays(created.dueDate);
+            const item: TaskViewItem = {
+              ...created,
+              dueLabel: formatRelativeViDate(created.dueDate),
+              bucket: created.status === 'Hoàn thành' ? 'done' : diff <= 0 ? 'today' : 'upcoming',
+            };
+            setTasks((prev) => [item, ...prev.filter((entry) => entry.id !== item.id)]);
+            recordCreatedTaskInStorage(item, 'mine');
+            toast.success(`Đã giao việc ${created.code} cho ${created.assigneeName}`);
+          }}
+        />
+      ) : null}
 
       <ConfirmDialog
         open={softGuardPending !== null}

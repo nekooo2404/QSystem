@@ -31,7 +31,7 @@ export type { KpiGridProps, KpiItem, KpiTone } from './KpiGrid';
 export { ConfirmDialog } from './ConfirmDialog';
 export type { ConfirmDialogProps } from './ConfirmDialog';
 
-export { DetailDrawer } from './DetailDrawer';
+export { DetailDrawer, useDesktopViewport } from './DetailDrawer';
 export type { DetailDrawerProps } from './DetailDrawer';
 
 export { PasswordInput } from './PasswordInput';

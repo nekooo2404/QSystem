@@ -6,20 +6,26 @@ import AccountPage from '../src/app/(workspace)/account/page';
 import { ToastRegion, dismissToast } from '../src/components/ui';
 import { ThemeProvider } from '../src/lib/theme';
 
-const { apiFetch, push, replace, setAccessToken } = vi.hoisted(() => ({
+const { apiFetch, push, setAccessToken } = vi.hoisted(() => ({
   apiFetch: vi.fn(),
   push: vi.fn(),
-  replace: vi.fn(),
   setAccessToken: vi.fn(),
 }));
-let searchParams = new URLSearchParams();
 vi.mock('next/navigation', () => ({
-  useRouter: () => ({ push, replace }),
-  useSearchParams: () => searchParams,
+  useRouter: () => ({ push }),
+  useSearchParams: () => new URLSearchParams(),
+}));
+vi.mock('next/link', () => ({
+  default: ({ href, children, ...props }: { href: string; children: React.ReactNode }) => (
+    <a href={href} {...props}>
+      {children}
+    </a>
+  ),
 }));
 vi.mock('../src/lib/api/client', () => ({
   apiFetch,
   ApiError: class extends Error {},
+  invalidateApiCache: vi.fn(),
   setAccessToken,
 }));
 
@@ -35,12 +41,8 @@ function renderAccountPage(ui: React.ReactElement = <AccountPage />) {
 beforeEach(() => {
   apiFetch.mockReset();
   push.mockReset();
-  replace.mockReset();
   setAccessToken.mockReset();
   dismissToast();
-  searchParams = new URLSearchParams();
-  delete document.documentElement.dataset.theme;
-  delete document.documentElement.dataset.astryxTheme;
 });
 
 it('settles a failed profile request and retries only the profile', async () => {
@@ -57,70 +59,92 @@ it('settles a failed profile request and retries only the profile', async () => 
   expect(apiFetch.mock.calls.map((call) => call[0])).toEqual(['/api/me', '/api/me', '/api/me']);
 });
 
-it('fails closed on password update errors without redirecting or faking success', async () => {
-  apiFetch
-    .mockResolvedValueOnce({ name: 'Nguyễn Minh Tuấn', email: 'tuan@qsystem.vn', role: 'EMPLOYEE' })
-    .mockRejectedValueOnce(new Error('server unavailable'));
-  const user = userEvent.setup();
+it('focuses /account on profile info without duplicate sidebars or setting sections', async () => {
+  apiFetch.mockResolvedValueOnce({
+    name: 'Nguyễn Minh Tuấn',
+    email: 'tuan@qsystem.vn',
+    role: 'EMPLOYEE',
+  });
   renderAccountPage();
   expect(await screen.findByText('Nguyễn Minh Tuấn')).toBeInTheDocument();
+  expect(screen.getByText('tuan@qsystem.vn')).toBeInTheDocument();
 
-  await user.click(screen.getByRole('button', { name: 'Đổi mật khẩu' }));
-  await user.type(screen.getByLabelText(/Mật khẩu hiện tại/, { selector: 'input' }), 'OldPass!123');
-  await user.type(screen.getByLabelText(/Mật khẩu mới/, { selector: 'input' }), 'NewStrong!456');
-  await user.click(screen.getByRole('button', { name: 'Cập nhật mật khẩu' }));
+  // No duplicate inner sidebar; appearance and security moved to /setting
+  expect(screen.queryByRole('navigation', { name: 'Điều hướng tài khoản' })).toBeNull();
+  expect(screen.queryByRole('complementary', { name: 'Hồ sơ cá nhân' })).toBeNull();
 
-  expect(await screen.findByRole('alert')).toBeInTheDocument();
-  expect(setAccessToken).not.toHaveBeenCalled();
-  expect(push).not.toHaveBeenCalledWith('/login');
-});
-
-it('syncs ?muc= query params with account navigation sections without QTask references', async () => {
-  searchParams = new URLSearchParams('muc=bao-mat');
-  apiFetch.mockResolvedValueOnce({ name: 'Nguyễn Minh Tuấn', email: 'tuan@qsystem.vn', role: 'EMPLOYEE' });
-  const user = userEvent.setup();
-  const { rerender } = renderAccountPage();
-
-  expect(await screen.findByText('Nguyễn Minh Tuấn')).toBeInTheDocument();
-  expect(screen.getByRole('button', { name: 'Bảo mật & đăng nhập' })).toHaveAttribute('aria-current', 'page');
-  expect(screen.getByRole('button', { name: 'Thông tin cá nhân' })).not.toHaveAttribute('aria-current');
-
-  await user.click(screen.getByRole('button', { name: 'Thông tin cá nhân' }));
-  expect(replace).toHaveBeenCalledWith('/account', { scroll: false });
-  expect(screen.getByRole('button', { name: 'Thông tin cá nhân' })).toHaveAttribute('aria-current', 'page');
-
-  searchParams = new URLSearchParams('muc=ho-so');
-  rerender(
-    <ThemeProvider>
-      <AccountPage />
-      <ToastRegion position="bottom-right" />
-    </ThemeProvider>,
-  );
-  expect(screen.getByRole('button', { name: 'Thông tin cá nhân' })).toHaveAttribute('aria-current', 'page');
+  expect(screen.getByRole('heading', { level: 1, name: 'Thông tin cá nhân' })).toBeInTheDocument();
+  expect(screen.queryByRole('heading', { level: 2, name: 'Giao diện hiển thị' })).toBeNull();
+  expect(screen.queryByRole('heading', { level: 2, name: 'Bảo mật & đăng nhập' })).toBeNull();
   expect(document.body.textContent ?? '').not.toContain('QTask');
 });
 
-it('switches both color mode and Astryx theme preset', async () => {
-  apiFetch.mockResolvedValueOnce({ name: 'Nguyễn Minh Tuấn', email: 'tuan@qsystem.vn', role: 'EMPLOYEE' });
-  const user = userEvent.setup();
-  renderAccountPage();
+it('uploads and removes the user avatar via PATCH /api/me/avatar and rejects unsupported file types', async () => {
+  const sampleDataUrl =
+    'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO7Z0K0AAAAASUVORK5CYII=';
+  apiFetch
+    .mockResolvedValueOnce({ name: 'Nguyễn Minh Tuấn', email: 'tuan@qsystem.vn', role: 'EMPLOYEE', avatarUrl: null })
+    .mockResolvedValueOnce({ avatarUrl: sampleDataUrl })
+    .mockResolvedValueOnce({ avatarUrl: null });
 
+  const user = userEvent.setup({ applyAccept: false });
+  renderAccountPage();
   expect(await screen.findByText('Nguyễn Minh Tuấn')).toBeInTheDocument();
 
-  const colorGroup = screen.getByRole('radiogroup', { name: 'Chế độ màu' });
-  await user.click(within(colorGroup).getByRole('radio', { name: 'Sáng' }));
-  expect(document.documentElement.dataset.theme).toBe('light');
-  expect(window.localStorage.getItem('qsystem-theme')).toBe('light');
+  const fileInput = screen.getByLabelText('Chọn ảnh đại diện') as HTMLInputElement;
+  const badSvg = new File(['<svg />'], 'bad.svg', { type: 'image/svg+xml' });
+  await user.upload(fileInput, badSvg);
+  const alerts = await screen.findAllByRole('alert');
+  expect(alerts.some((el) => /PNG, JPG, WebP hoặc GIF/.test(el.textContent ?? ''))).toBe(true);
 
-  await user.click(within(colorGroup).getByRole('radio', { name: 'Theo hệ thống' }));
-  expect(window.localStorage.getItem('qsystem-theme')).toBe('system');
+  const goodPng = new File([Uint8Array.from([137, 80, 78, 71])], 'avatar.png', { type: 'image/png' });
+  await user.upload(fileInput, goodPng);
 
-  const presetGroup = screen.getByRole('radiogroup', { name: 'Chủ đề Astryx' });
-  await user.click(within(presetGroup).getByRole('radio', { name: /Stone/ }));
-  expect(document.documentElement.dataset.astryxTheme).toBe('stone');
-  expect(window.localStorage.getItem('qsystem-theme-preset')).toBe('stone');
+  expect(await screen.findByRole('button', { name: 'Đổi ảnh đại diện' })).toBeInTheDocument();
+  expect(apiFetch).toHaveBeenCalledWith(
+    '/api/me/avatar',
+    expect.objectContaining({
+      method: 'PATCH',
+    }),
+  );
 
-  await user.click(within(presetGroup).getByRole('radio', { name: /Neutral/ }));
-  expect(document.documentElement.dataset.astryxTheme).toBe('neutral');
-  expect(window.localStorage.getItem('qsystem-theme-preset')).toBe('neutral');
+  await user.click(screen.getByRole('button', { name: 'Gỡ ảnh' }));
+  expect(await screen.findByRole('button', { name: 'Tải ảnh đại diện' })).toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: 'Gỡ ảnh' })).toBeNull();
+});
+
+it('displays real departmentName and persists profile name edits via PATCH /api/me', async () => {
+  apiFetch
+    .mockResolvedValueOnce({
+      id: 'u-1',
+      name: 'Nguyễn Minh Tuấn',
+      email: 'tuan@qsystem.vn',
+      role: 'EMPLOYEE',
+      departmentId: 'dept-eng',
+      departmentName: 'Phòng Kỹ thuật',
+      managedDepartmentIds: [],
+      avatarUrl: null,
+    })
+    .mockResolvedValueOnce({ name: 'Nguyễn Minh Hùng' });
+
+  const user = userEvent.setup();
+  renderAccountPage();
+  expect(await screen.findByText('Nguyễn Minh Tuấn')).toBeInTheDocument();
+  expect(screen.getByLabelText('Phòng ban')).toHaveValue('Phòng Kỹ thuật');
+  expect(document.body.textContent ?? '').not.toContain('Ban Giám đốc');
+
+  await user.click(screen.getByRole('button', { name: 'Chỉnh sửa' }));
+  const nameInput = screen.getByLabelText('Họ và tên');
+  await user.clear(nameInput);
+  await user.type(nameInput, 'Nguyễn Minh Hùng');
+  await user.click(screen.getByRole('button', { name: 'Lưu thay đổi' }));
+
+  expect(await screen.findByText('Nguyễn Minh Hùng')).toBeInTheDocument();
+  expect(apiFetch).toHaveBeenCalledWith(
+    '/api/me',
+    expect.objectContaining({
+      method: 'PATCH',
+      body: JSON.stringify({ name: 'Nguyễn Minh Hùng' }),
+    }),
+  );
 });

@@ -152,7 +152,6 @@ function CreateLeaveDialogBody({
       {...stylex.props(qhrmStyles.formColumn)}
     >
       <Layout
-        height="auto"
         header={
           <DialogHeader
             title="Gửi đơn nghỉ phép"
@@ -279,7 +278,7 @@ function CreateLeaveDialogBody({
           </LayoutContent>
         }
         footer={
-          <LayoutFooter padding={4} hasDivider>
+          <LayoutFooter hasDivider>
             <div {...stylex.props(qhrmStyles.modalFooterBar)}>
               <Button variant="secondary" label="Hủy" onClick={() => onOpenChange(false)} />
               <Button
@@ -305,7 +304,7 @@ export function CreateLeaveModal({
   onSubmit,
 }: CreateLeaveModalProps) {
   return (
-    <Dialog isOpen={open} onOpenChange={onOpenChange} width={560} padding={0} purpose="form">
+    <Dialog isOpen={open} onOpenChange={onOpenChange} width={560} padding={5} purpose="form">
       {open ? (
         <CreateLeaveDialogBody
           onOpenChange={onOpenChange}

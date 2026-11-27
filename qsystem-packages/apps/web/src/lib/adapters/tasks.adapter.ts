@@ -396,7 +396,7 @@ export async function createTask(input: TaskInput): Promise<Task> {
       ...(input.status ? { status: input.status, action: input.status } : {}),
       ...(input.parentTaskId ? { parentTaskId: input.parentTaskId } : {}),
       ...(apiPriority ? { priority: apiPriority } : {}),
-      ...(input.project ? { project: input.project } : {}),
+      ...(input.projectId ? { projectId: input.projectId } : {}),
       ...(input.workPackageId ? { workPackageId: input.workPackageId } : {}),
       ...(input.tagIds && input.tagIds.length > 0 ? { tagIds: input.tagIds } : {}),
       ...(input.recurrenceRule !== undefined ? { recurrenceRule: input.recurrenceRule } : {}),

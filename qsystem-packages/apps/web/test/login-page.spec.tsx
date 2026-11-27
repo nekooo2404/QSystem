@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import LoginPage from '../src/app/login/page';
@@ -114,71 +114,17 @@ describe('/login', () => {
     expect(alert).toHaveTextContent('Email hoặc mật khẩu chưa đúng. Vui lòng kiểm tra lại.');
   });
 
-  it('opens and closes the forgot-password Dialog cleanly while guarding backdrop drag-release', async () => {
+  it('links Quên mật khẩu? directly to /forget-password and carries any typed email', async () => {
     const user = userEvent.setup();
     renderPage();
 
-    const forgotTrigger = screen.getByRole('button', { name: 'Quên mật khẩu?' });
-    await user.click(forgotTrigger);
+    const forgotLink = screen.getByRole('link', { name: 'Quên mật khẩu?' });
+    expect(forgotLink).toHaveAttribute('href', '/forget-password');
 
-    const dialog = await screen.findByRole('dialog', { name: 'Khôi phục mật khẩu' });
-    expect(dialog).toHaveAttribute('open');
-
-    // Dragging from inside the dialog content onto the backdrop must NOT dismiss it.
-    const emailField = within(dialog).getByLabelText('Email nhận hướng dẫn');
-    fireEvent.pointerDown(emailField);
-    fireEvent.pointerUp(dialog);
-    fireEvent.click(dialog);
-    expect(screen.getByRole('dialog', { name: 'Khôi phục mật khẩu' })).toHaveAttribute('open');
-
-    // Clicking the header close button or footer Hủy closes the dialog cleanly.
-    await user.click(within(dialog).getByRole('button', { name: 'Hủy' }));
-    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Khôi phục mật khẩu' })).toBeNull());
-
-    await user.click(forgotTrigger);
-    const reopenedHeaderClose = await screen.findByRole('dialog', { name: 'Khôi phục mật khẩu' });
-    await user.click(within(reopenedHeaderClose).getByRole('button', { name: 'Đóng' }));
-    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Khôi phục mật khẩu' })).toBeNull());
-
-    // Pressing Escape also closes the dialog cleanly.
-    await user.click(forgotTrigger);
-    expect(await screen.findByRole('dialog', { name: 'Khôi phục mật khẩu' })).toHaveAttribute('open');
-    await user.keyboard('{Escape}');
-    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Khôi phục mật khẩu' })).toBeNull());
-
-    // Direct press on the backdrop closes the dialog.
-    await user.click(forgotTrigger);
-    const reopened = await screen.findByRole('dialog', { name: 'Khôi phục mật khẩu' });
-    fireEvent.pointerDown(reopened);
-    fireEvent.pointerUp(reopened);
-    fireEvent.click(reopened);
-    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Khôi phục mật khẩu' })).toBeNull());
-  });
-
-  it('validates invalid email and confirms valid submission inside the forgot-password Dialog', async () => {
-    const user = userEvent.setup();
-    renderPage();
-
-    await user.click(screen.getByRole('button', { name: 'Quên mật khẩu?' }));
-    const dialog = await screen.findByRole('dialog', { name: 'Khôi phục mật khẩu' });
-    const forgotEmail = within(dialog).getByLabelText('Email nhận hướng dẫn');
-    const submitForgot = within(dialog).getByRole('button', { name: 'Gửi yêu cầu' });
-
-    await user.type(forgotEmail, 'not-an-email');
-    await user.click(submitForgot);
-    expect(forgotEmail).toHaveAttribute('aria-invalid', 'true');
-    expect(forgotEmail).toHaveFocus();
-    expect(within(dialog).getByRole('alert')).toHaveTextContent(
-      'Vui lòng nhập địa chỉ email công việc hợp lệ.',
+    await user.type(screen.getByLabelText(/Email công việc/), 'minhtuan@gmail.com');
+    expect(screen.getByRole('link', { name: 'Quên mật khẩu?' })).toHaveAttribute(
+      'href',
+      '/forget-password?email=minhtuan%40gmail.com',
     );
-
-    await user.clear(forgotEmail);
-    await user.type(forgotEmail, 'minhtuan@qsystem.vn');
-    await user.click(submitForgot);
-    expect(forgotEmail).not.toHaveAttribute('aria-invalid', 'true');
-    const confirmStatus = within(dialog)
-      .getByText(/Yêu cầu khôi phục mật khẩu đã được ghi nhận\./)
-      .closest('[role="status"]');
-    expect(confirmStatus).toBeInTheDocument();
   });
 });

@@ -216,6 +216,7 @@ export const loginStyles = stylex.create({
     color: colorVars['--color-text-accent'],
     fontSize: textSizeVars['--font-size-base'],
     fontWeight: fontWeightVars['--font-weight-medium'],
+    textDecorationLine: 'none',
     cursor: 'pointer',
     borderRadius: radiusVars['--radius-inner'],
     transitionProperty: 'color',

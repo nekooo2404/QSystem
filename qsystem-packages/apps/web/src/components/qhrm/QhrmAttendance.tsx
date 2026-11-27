@@ -10,6 +10,7 @@ import { Heading } from '@astryxdesign/core/Heading';
 import { HStack } from '@astryxdesign/core/HStack';
 import { MetadataList, MetadataListItem } from '@astryxdesign/core/MetadataList';
 import { Selector, type SelectorProps } from '@astryxdesign/core/Selector';
+import { Tab, TabList } from '@astryxdesign/core/TabList';
 import {
   Table,
   TableBody,
@@ -27,6 +28,10 @@ import * as stylex from '@stylexjs/stylex';
 import type { MeResponse } from '@qsystem/contracts';
 import { addLocalDaysIso, formatDdMmYyyy, getLocalDateIso } from '../../lib/date';
 import { DetailDrawer, EmptyState, KpiGrid, PageHeader, toast } from '../ui';
+import {
+  HrmMonthlyTimesheetPanel,
+  HrmShiftsAndOvertimePanel,
+} from './HrmAttendanceAdvanced';
 import {
   SHIFT_END_HM,
   SHIFT_START_HM,
@@ -117,6 +122,7 @@ export function QhrmAttendance({
   const [statusFilter, setStatusFilter] = React.useState<string>('all');
   const [search, setSearch] = React.useState('');
   const [selectedRecordId, setSelectedRecordId] = React.useState<string | null>(null);
+  const [attTab, setAttTab] = React.useState<'daily' | 'monthly' | 'shifts_ot'>('daily');
 
   const canManage = me.role === 'DIRECTOR' || me.role === 'MANAGER';
   const myTodayRecord = records.find((r) => r.employeeId === me.id && r.dateIso === todayIso) ?? null;
@@ -281,12 +287,29 @@ export function QhrmAttendance({
         }
       />
 
-      <Card
-        padding={5}
-        xstyle={qhrmStyles.checkinCard}
-        role="region"
-        aria-label="Chấm công cá nhân hôm nay"
+      <TabList
+        value={attTab}
+        onChange={(val) => setAttTab(val as 'daily' | 'monthly' | 'shifts_ot')}
+        size="md"
+        aria-label="Phân mục chấm công"
       >
+        <Tab id="att-tab-daily" value="daily" label="Chấm công ngày" />
+        <Tab id="att-tab-monthly" value="monthly" label="Bảng công tháng" />
+        <Tab id="att-tab-shifts-ot" value="shifts_ot" label="Ca làm & Tăng ca (OT)" />
+      </TabList>
+
+      {attTab === 'monthly' ? (
+        <HrmMonthlyTimesheetPanel />
+      ) : attTab === 'shifts_ot' ? (
+        <HrmShiftsAndOvertimePanel me={me} />
+      ) : (
+        <>
+          <Card
+            padding={5}
+            xstyle={qhrmStyles.checkinCard}
+            role="region"
+            aria-label="Chấm công cá nhân hôm nay"
+          >
         <div {...stylex.props(qhrmStyles.checkinGrid)}>
           <VStack gap={2}>
             <HStack gap={2} vAlign="center" wrap="wrap">
@@ -741,6 +764,8 @@ export function QhrmAttendance({
           ) : null}
         </DetailDrawer>
       </div>
+        </>
+      )}
     </section>
   );
 }

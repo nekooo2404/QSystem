@@ -34,7 +34,7 @@ export interface QTaskOverviewProps {
   statDone: number;
   statOverdue: string;
   completionPct: number;
-  onCreateTask: () => void;
+  onCreateTask?: () => void;
   onSelectTask: (task: TaskViewItem) => void;
   isOverdue: (task: TaskViewItem) => boolean;
 }
@@ -125,12 +125,14 @@ export function QTaskOverview({
         actions={
           <>
             <Button variant="secondary" label="Tất cả công việc" href="/" as={Link} />
-            <Button
-              variant="primary"
-              label="Giao việc"
-              icon={<Plus size={16} strokeWidth={1.5} aria-hidden="true" />}
-              onClick={onCreateTask}
-            />
+            {onCreateTask ? (
+              <Button
+                variant="primary"
+                label="Giao việc"
+                icon={<Plus size={16} strokeWidth={1.5} aria-hidden="true" />}
+                onClick={onCreateTask}
+              />
+            ) : null}
           </>
         }
       />
@@ -200,7 +202,7 @@ export function QTaskOverview({
               </div>
               <div {...stylex.props(qtaskStyles.activityBars)}>
                 {weeklyActivity.map((item, index) => (
-                  <div {...stylex.props(qtaskStyles.activityBarWrap)} key={item.label}>
+                  <div key={item.label} {...stylex.props(qtaskStyles.activityBarWrap)}>
                     <div {...stylex.props(qtaskStyles.activityBarTrack)}>
                       <div
                         {...stylex.props(
@@ -405,7 +407,7 @@ export function QTaskOverview({
 
           <VStack gap={1}>
             {projectRows.map((proj, index) => (
-              <div {...stylex.props(qtaskStyles.projectRow)} key={proj.name}>
+              <div key={proj.name} {...stylex.props(qtaskStyles.projectRow)}>
                 <span
                   {...stylex.props(
                     qtaskStyles.projectTile,

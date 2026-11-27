@@ -501,7 +501,7 @@ export function TaskDetailContent({
   }, [task.id, task.status, currentUserName, baseHistory, task.isSample]);
 
   const comments = commentsByTask[task.id] ?? task.comments ?? DEFAULT_COMMENTS;
-  const project = task.detailProject ?? task.project ?? 'QSystem Core';
+  const project = task.detailProject ?? task.project ?? 'Chưa gắn dự án';
   const dept = task.detailDepartment ?? task.departmentName ?? departmentName;
   const description =
     task.description ??

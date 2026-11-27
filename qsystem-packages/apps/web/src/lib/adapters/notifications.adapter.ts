@@ -43,6 +43,22 @@ export function notificationTitle(item: NotificationItem): string {
   return 'Thông báo hệ thống';
 }
 
+export function notificationBody(item: NotificationItem): string {
+  const payload = item.payload ?? {};
+  const title = notificationTitle(item);
+  const body = payload.body;
+  return typeof body === 'string' && body.trim() && body.trim() !== title ? body.trim() : '';
+}
+
+export function formatNotificationRelativeTime(iso: string): string {
+  const t = new Date(iso).getTime();
+  if (Number.isNaN(t)) return '';
+  const min = Math.max(0, Math.round((Date.now() - t) / 60000));
+  if (min < 60) return `${min} phút trước`;
+  if (min < 1440) return `${Math.round(min / 60)} giờ trước`;
+  return min < 2880 ? 'Hôm qua' : `${Math.round(min / 1440)} ngày trước`;
+}
+
 export function countUnread(items: NotificationItem[]): number {
   return items.filter((item) => item.readAt === null || item.readAt === undefined).length;
 }
@@ -54,12 +70,38 @@ export function list(init?: { priority?: RequestPriority }): Promise<Notificatio
 export function markRead(id: string): Promise<NotificationItem> {
   return apiFetch<NotificationItem>(`/api/notifications/${encodeURIComponent(id)}/read`, {
     method: 'PATCH',
+  }).then((updated) => {
+    const readAt = updated?.readAt ?? new Date().toISOString();
+    if (sharedItems) {
+      sharedItems = sharedItems.map((item) => (item.id === id ? { ...item, readAt } : item));
+      for (const sub of Array.from(subscribers)) {
+        try {
+          sub.onUpdate(sharedItems);
+        } catch {
+          // ignore subscriber errors
+        }
+      }
+    }
+    return updated;
   });
 }
 
 export function markAllRead(): Promise<{ ok: true; count: number; readAt: string }> {
   return apiFetch<{ ok: true; count: number; readAt: string }>('/api/notifications/read-all', {
     method: 'POST',
+  }).then((result) => {
+    const readAt = result?.readAt ?? new Date().toISOString();
+    if (sharedItems) {
+      sharedItems = sharedItems.map((item) => (item.readAt ? item : { ...item, readAt }));
+      for (const sub of Array.from(subscribers)) {
+        try {
+          sub.onUpdate(sharedItems);
+        } catch {
+          // ignore subscriber errors
+        }
+      }
+    }
+    return result;
   });
 }
 
@@ -72,6 +114,7 @@ interface PollingSubscriber {
 const subscribers = new Set<PollingSubscriber>();
 let sharedTimer: ReturnType<typeof setTimeout> | null = null;
 let sharedStreamController: AbortController | null = null;
+let sharedStopStreamTimer: ReturnType<typeof setTimeout> | null = null;
 let sharedInFlight = false;
 let sharedItems: NotificationItem[] | null = null;
 let isListeningVisibility = false;
@@ -121,6 +164,10 @@ function scheduleSingleton() {
 }
 
 function startSingletonStream() {
+  if (sharedStopStreamTimer) {
+    clearTimeout(sharedStopStreamTimer);
+    sharedStopStreamTimer = null;
+  }
   if (sharedStreamController || typeof AbortController === 'undefined') return;
   const token = getAccessToken();
   if (!token) return;
@@ -129,8 +176,9 @@ function startSingletonStream() {
   void fetch('/api/notifications/stream', {
     headers: { Authorization: `Bearer ${token}` },
     credentials: 'include',
+    priority: 'low',
     signal: ctrl.signal,
-  })
+  } as RequestInit)
     .then(async (res) => {
       const reader = res.body?.getReader?.();
       if (!res.ok || !reader) return;
@@ -146,14 +194,36 @@ function startSingletonStream() {
     })
     .catch(() => {
       // Fallback polling timer remains active.
+    })
+    .finally(() => {
+      if (sharedStreamController === ctrl) {
+        sharedStreamController = null;
+      }
     });
 }
 
-function stopSingletonStream() {
-  if (sharedStreamController) {
-    sharedStreamController.abort();
-    sharedStreamController = null;
+function stopSingletonStream(immediate = false) {
+  if (sharedStopStreamTimer) {
+    clearTimeout(sharedStopStreamTimer);
+    sharedStopStreamTimer = null;
   }
+  const abortNow = () => {
+    if (sharedStreamController) {
+      sharedStreamController.abort();
+      sharedStreamController = null;
+    }
+  };
+  if (immediate) {
+    abortNow();
+    return;
+  }
+  // Grace period avoids ERR_ABORTED during React StrictMode double-mount cleanup
+  sharedStopStreamTimer = setTimeout(() => {
+    sharedStopStreamTimer = null;
+    if (subscribers.size === 0) {
+      abortNow();
+    }
+  }, 150);
 }
 
 function onVisibilityChange() {
@@ -162,7 +232,7 @@ function onVisibilityChange() {
       clearTimeout(sharedTimer);
       sharedTimer = null;
     }
-    stopSingletonStream();
+    stopSingletonStream(true);
     return;
   }
   void singletonPull().then(scheduleSingleton);
@@ -178,14 +248,20 @@ export function startPolling(
   subscribers.add(subscriber);
 
   if (subscribers.size === 1) {
+    if (sharedStopStreamTimer) {
+      clearTimeout(sharedStopStreamTimer);
+      sharedStopStreamTimer = null;
+    }
     if (!isListeningVisibility && typeof document !== 'undefined') {
       document.addEventListener('visibilitychange', onVisibilityChange);
       isListeningVisibility = true;
     }
-    void singletonPull().then(scheduleSingleton);
-    if (typeof document !== 'undefined' && !document.hidden) {
-      startSingletonStream();
-    }
+    void singletonPull().then(() => {
+      scheduleSingleton();
+      if (typeof document !== 'undefined' && !document.hidden) {
+        startSingletonStream();
+      }
+    });
   } else {
     // Shared singleton: immediately deliver existing snapshot to new subscriber if present
     if (sharedItems) {

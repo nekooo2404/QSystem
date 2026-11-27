@@ -90,12 +90,9 @@ export function scopeFor(model: ModelName, viewer: ScopeViewer): Where | undefin
         ? { customer: { OR: [{ ownerId: viewer.id }, { departmentId: managed }] } }
         : { customer: { OR: [{ ownerId: viewer.id }, { createdById: viewer.id }] } };
     case 'project':
-      // Work hierarchy: DIRECTOR sees the whole portfolio; a MANAGER sees the
-      // projects that own packages they manage plus ones they own; EMPLOYEE
-      // sees only projects they own.
-      return viewer.role === 'MANAGER'
-        ? { OR: [{ ownerId: viewer.id }, { workPackages: { some: { managerId: viewer.id } } }] }
-        : { ownerId: viewer.id };
+      // All authenticated roles may read company projects to assign tasks and
+      // view project metadata; project mutations remain DIRECTOR/owner scoped.
+      return {};
     case 'workPackage':
       return viewer.role === 'MANAGER'
         ? { OR: [{ assignedById: viewer.id }, { managerId: viewer.id }] }
@@ -189,8 +186,7 @@ export function isAllowed(model: ModelName, viewer: ScopeViewer, row: Row): bool
       return !!customer && isAllowed('crmCustomer', viewer, customer);
     }
     case 'project':
-      if (row.ownerId === viewer.id) return true;
-      return viewer.role === 'MANAGER';
+      return true;
     case 'workPackage':
       return row.managerId === viewer.id || row.assignedById === viewer.id;
     case 'taskComment':

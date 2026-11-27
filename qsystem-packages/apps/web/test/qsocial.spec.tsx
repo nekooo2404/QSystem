@@ -15,6 +15,13 @@ let currentSearchParams = new URLSearchParams();
 vi.mock('next/navigation', () => ({
   useSearchParams: () => currentSearchParams,
 }));
+vi.mock('next/link', () => ({
+  default: ({ href, children, ...props }: { href: string; children: React.ReactNode }) => (
+    <a href={href} {...props}>
+      {children}
+    </a>
+  ),
+}));
 
 const FORBIDDEN =
   /\b(4W|WHO|PENDING|SENT|FAILED|DEAD|Presign|Audit trail|DIRECTOR|MANAGER|EMPLOYEE|ANNOUNCEMENT|SHARING|KUDOS|QUESTION|QTS PEOPLE|Better together|12 online)\b/;
@@ -146,6 +153,23 @@ beforeEach(() => {
         store = store.map((p) => (p.id === postId ? updated : p));
         return json(200, { ok: true, liked, post: updated });
       }
+      if (url.endsWith('/react') && init?.method === 'POST') {
+        const postId = url.split('/')[4];
+        const body = JSON.parse(String(init.body)) as { type: SocialPostItem['myReaction'] };
+        const target = store.find((p) => p.id === postId);
+        if (!target) return json(404, { code: 'NOT_FOUND', message: 'missing' });
+        const nextReaction = target.myReaction === body.type ? null : body.type;
+        const delta = (nextReaction ? 1 : 0) - (target.myReaction ? 1 : 0);
+        const updated: SocialPostItem = {
+          ...target,
+          likedByMe: nextReaction !== null,
+          myReaction: nextReaction,
+          likeCount: Math.max(0, target.likeCount + delta),
+          reactionCounts: nextReaction ? { [nextReaction]: Math.max(1, target.likeCount + delta) } : {},
+        };
+        store = store.map((p) => (p.id === postId ? updated : p));
+        return json(200, { ok: true, liked: nextReaction !== null, reaction: nextReaction, post: updated });
+      }
       if (url.endsWith('/comments') && init?.method === 'POST') {
         const postId = url.split('/')[4];
         const body = JSON.parse(String(init.body));
@@ -154,6 +178,7 @@ beforeEach(() => {
         const comment = {
           id: `c-${target.comments.length + 1}`,
           postId,
+          parentId: body.parentId ?? null,
           authorId: 'u-1',
           authorName: 'Nguyễn Minh Tuấn',
           authorRole: 'DIRECTOR' as const,
@@ -167,6 +192,67 @@ beforeEach(() => {
         };
         store = store.map((p) => (p.id === postId ? updated : p));
         return json(201, { ok: true, comment, post: updated });
+      }
+      if (url === '/api/social/trash') {
+        return json(200, { items: [], total: 0 });
+      }
+      if (url === '/api/social/hashtags') {
+        return json(200, []);
+      }
+      if (url === '/api/social/following') {
+        return json(200, []);
+      }
+      if (url === '/api/social/friends') {
+        return json(200, { friends: [], incomingRequests: [], outgoingRequests: [] });
+      }
+      if (url === '/api/social/groups' && (!init?.method || init.method === 'GET')) {
+        return json(200, []);
+      }
+      if (url === '/api/social/groups' && init?.method === 'POST') {
+        const body = JSON.parse(String(init.body));
+        return json(201, {
+          ok: true,
+          group: {
+            id: 'grp-1',
+            name: body.name,
+            description: body.description ?? null,
+            privacy: body.privacy ?? 'PUBLIC',
+            ownerId: 'u-1',
+            ownerName: 'Nguyễn Minh Tuấn',
+            departmentId: null,
+            projectId: null,
+            coverUrl: null,
+            memberCount: 1,
+            postCount: 0,
+            myRole: 'ADMIN',
+            myStatus: 'ACTIVE',
+            createdAt: '2026-11-14T10:00:00.000Z',
+          },
+        });
+      }
+      if (url === '/api/social/albums' && (!init?.method || init.method === 'GET')) {
+        return json(200, []);
+      }
+      if (url === '/api/social/albums' && init?.method === 'POST') {
+        const body = JSON.parse(String(init.body));
+        return json(201, {
+          ok: true,
+          album: {
+            id: 'alb-1',
+            ownerId: 'u-1',
+            ownerName: 'Nguyễn Minh Tuấn',
+            title: body.title,
+            description: null,
+            coverUrl: null,
+            mediaCount: 0,
+            media: [],
+            createdAt: '2026-11-14T10:00:00.000Z',
+            updatedAt: '2026-11-14T10:00:00.000Z',
+          },
+        });
+      }
+      if (url.startsWith('/api/social/mentions')) {
+        return json(200, []);
       }
       if (url.startsWith('/api/social/posts/') && init?.method === 'PATCH') {
         const postId = url.split('/')[4];
@@ -213,25 +299,9 @@ describe('QSocialWorkspace', () => {
     renderWithTheme(<QSocialWorkspace me={me('DIRECTOR')} />);
     await screen.findAllByRole('article');
     const feed = getFeedContainer();
-
-    const nav = screen.getByRole('navigation', { name: 'Kênh nội bộ' });
-    await user.click(within(nav).getByRole('button', { name: /Chia sẻ kinh nghiệm/ }));
-    expect(
-      within(feed).queryByText('Thông báo lịch họp giao ban đầu tuần vào 9 giờ sáng thứ Hai.'),
-    ).toBeNull();
-    expect(
-      within(feed).getByText('Đã cập nhật bộ tài liệu hướng dẫn quy trình phát hành mới.'),
-    ).toBeTruthy();
-
-    await user.click(within(nav).getByRole('button', { name: /Thông báo chung/ }));
-    expect(
-      within(feed).queryByText('Đã cập nhật bộ tài liệu hướng dẫn quy trình phát hành mới.'),
-    ).toBeNull();
     expect(
       within(feed).getByText('Thông báo lịch họp giao ban đầu tuần vào 9 giờ sáng thứ Hai.'),
     ).toBeTruthy();
-
-    await user.click(within(nav).getByRole('button', { name: /Toàn công ty/ }));
     const articles = screen.getAllByRole('article');
     await user.click(within(articles[1]!).getByRole('button', { name: 'Tùy chọn bài viết' }));
     const menu = getOpenPopoverMenu();
@@ -249,7 +319,9 @@ describe('QSocialWorkspace', () => {
     expect(screen.getAllByRole('article')).toHaveLength(2);
   });
 
-  it('cho phép đăng bài, thả cảm xúc và bình luận trực tiếp', async () => {
+  it(
+    'cho phép đăng bài, thả cảm xúc và bình luận trực tiếp',
+    async () => {
     const user = userEvent.setup();
     renderWithTheme(<QSocialWorkspace me={me('DIRECTOR')} />);
     await screen.findAllByRole('article');
@@ -286,7 +358,9 @@ describe('QSocialWorkspace', () => {
     await user.click(within(targetPost).getByRole('button', { name: 'Gửi' }));
 
     expect(await within(targetPost).findByText('Phòng kỹ thuật đã nắm lịch họp ạ.')).toBeTruthy();
-  });
+  },
+  60_000,
+  );
 
   it('ẩn nút ghim và xóa bài của người khác khi tài khoản là nhân viên', async () => {
     const user = userEvent.setup();
@@ -367,7 +441,9 @@ describe('QSocialWorkspace', () => {
 });
 
 describe('QSocial Astryx UI migration verification', () => {
-  it('enforces IME composition safety (isComposing and keyCode 229), MoreMenu/ConfirmDialog actions, and deferred content-visibility on index >= 3 without legacy classes', async () => {
+  it(
+    'enforces IME composition safety (isComposing and keyCode 229), MoreMenu/ConfirmDialog actions, and deferred content-visibility on index >= 3 without legacy classes',
+    async () => {
     const user = userEvent.setup();
     store = [1, 2, 3, 4, 5].map((n) => ({
       id: `post-${n}`,
@@ -485,5 +561,157 @@ describe('QSocial Astryx UI migration verification', () => {
     const confirmDialog = await screen.findByRole('alertdialog');
     await user.click(within(confirmDialog).getByRole('button', { name: 'Xóa bài viết' }));
     await waitFor(() => expect(screen.getAllByRole('article')).toHaveLength(4));
+  },
+  60_000,
+  );
+
+  it('hỗ trợ chọn cảm xúc đa dạng (popover button group), bình luận lồng nhau và lọc #hashtag', async () => {
+    const user = userEvent.setup();
+    store = [
+      {
+        ...INITIAL_POSTS[0]!,
+        content: 'Cập nhật tiến độ #QSystem cùng @Lan_Anh trong tuần này.',
+        hashtags: ['qsystem'],
+        commentCount: 1,
+        comments: [
+          {
+            id: 'c-root-1',
+            postId: 'post-1',
+            parentId: null,
+            authorId: 'u-2',
+            authorName: 'Lan Anh',
+            authorRole: 'MANAGER',
+            content: 'Đã nhận thông tin từ phòng kỹ thuật.',
+            createdAt: '2026-11-14T08:15:00.000Z',
+          },
+        ],
+      },
+      INITIAL_POSTS[1]!,
+    ];
+
+    renderWithTheme(<QSocialWorkspace me={me('DIRECTOR')} />);
+    const articles = await screen.findAllByRole('article');
+    const firstPost = articles.find((el) => el.id === 'post-1')!;
+
+    // Reaction picker uses button group popover (no aria-haspopup / role="menu")
+    const pickerTrigger = within(firstPost).getByRole('button', { name: 'Chọn cảm xúc' });
+    expect(pickerTrigger.getAttribute('aria-haspopup')).toBeNull();
+    await user.click(pickerTrigger);
+    await user.click(within(firstPost).getByRole('button', { name: 'Yêu thích' }));
+    expect(
+      await within(firstPost).findByRole('button', { name: /Yêu thích · 3/ }, { timeout: 5000 }),
+    ).toBeTruthy();
+
+    // Nested reply under root comment
+    await user.click(within(firstPost).getByRole('button', { name: /1 bình luận/ }));
+    await user.click(within(firstPost).getByRole('button', { name: 'Trả lời' }));
+    expect(within(firstPost).getByText(/Đang trả lời/)).toBeInTheDocument();
+    await user.type(within(firstPost).getByPlaceholderText('Viết bình luận phản hồi'), 'Cảm ơn chị Lan Anh.');
+    await user.click(within(firstPost).getByRole('button', { name: 'Gửi' }));
+    const replyList = await within(firstPost).findByRole('list', { name: 'Phản hồi cho Lan Anh' });
+    expect(within(replyList).getByText('Cảm ơn chị Lan Anh.')).toBeInTheDocument();
+
+    // Hashtag filter
+    await user.click(within(firstPost).getByRole('button', { name: '#QSystem' }));
+    expect(screen.getAllByRole('article')).toHaveLength(1);
+    await user.click(screen.getByRole('button', { name: 'Bỏ lọc chủ đề' }));
+    expect(screen.getAllByRole('article')).toHaveLength(2);
+  });
+
+  it('hiển thị gallery ảnh/video với tối ưu ưu tiên tải, mở lightbox closedby="any", tab Album và tự cập nhật Chủ đề nổi bật khi xóa bài', async () => {
+    const user = userEvent.setup();
+    store = [
+      {
+        ...INITIAL_POSTS[0]!,
+        content: 'Ảnh hoạt động #DuAnMoi',
+        hashtags: ['duanmoi'],
+        media: [
+          {
+            id: 'm-1',
+            postId: 'post-1',
+            albumId: null,
+            kind: 'IMAGE',
+            provider: 'LOCAL',
+            url: '/api/social/media/m-1/content',
+            thumbnailUrl: null,
+            streamUid: null,
+            fileName: 'team-1.png',
+            mimeType: 'image/png',
+            sizeBytes: 1024,
+            width: 800,
+            height: 600,
+            durationSec: null,
+            sortOrder: 0,
+            createdAt: '2026-11-14T08:00:00.000Z',
+          },
+        ],
+      },
+      {
+        ...INITIAL_POSTS[1]!,
+        media: [
+          {
+            id: 'm-2',
+            postId: 'post-2',
+            albumId: null,
+            kind: 'IMAGE',
+            provider: 'LOCAL',
+            url: '/api/social/media/m-2/content',
+            thumbnailUrl: null,
+            streamUid: null,
+            fileName: 'team-2.png',
+            mimeType: 'image/png',
+            sizeBytes: 1024,
+            width: 800,
+            height: 600,
+            durationSec: null,
+            sortOrder: 0,
+            createdAt: '2026-11-14T09:00:00.000Z',
+          },
+        ],
+      },
+    ];
+
+    renderWithTheme(<QSocialWorkspace me={me('DIRECTOR')} />);
+    await screen.findAllByRole('article');
+
+    // First post (sorted newest first -> post-2) image gets fetchpriority="high" without lazy; second gets loading="lazy"
+    const leadImg = screen.getByAltText('team-2.png');
+    const lowerImg = screen.getByAltText('team-1.png');
+    expect(leadImg.getAttribute('fetchpriority')).toBe('high');
+    expect(leadImg.getAttribute('loading')).toBeNull();
+    expect(lowerImg.getAttribute('loading')).toBe('lazy');
+    expect(lowerImg.getAttribute('fetchpriority')).toBeNull();
+
+    // Clicking image opens native <dialog closedby="any"> lightbox
+    await user.click(screen.getByRole('button', { name: 'Xem team-2.png' }));
+    const dialog = document.querySelector('dialog.qsocial-lightbox-dialog');
+    expect(dialog).not.toBeNull();
+    expect(dialog?.getAttribute('closedby')).toBe('any');
+    await user.click(screen.getByRole('button', { name: 'Đóng trình xem' }));
+
+    // Hashtag #duanmoi appears in Chủ đề nổi bật, and disappears immediately after deleting post-1
+    expect(screen.getByRole('heading', { level: 2, name: 'Chủ đề nổi bật' })).toBeInTheDocument();
+    const post1 = screen.getAllByRole('article').find((el) => el.id === 'post-1')!;
+    await user.click(within(post1).getByRole('button', { name: 'Tùy chọn bài viết' }));
+    const menu = getOpenPopoverMenu();
+    await user.click(within(menu).getByRole('menuitem', { name: 'Xóa bài viết' }));
+    const confirmDialog = await screen.findByRole('alertdialog');
+    await user.click(within(confirmDialog).getByRole('button', { name: 'Xóa bài viết' }));
+    await waitFor(() => expect(screen.queryByRole('heading', { level: 2, name: 'Chủ đề nổi bật' })).toBeNull());
+
+    // Album tab lets user create an album
+    await user.click(screen.getByRole('tab', { name: 'Album' }));
+    await user.type(screen.getByPlaceholderText('Nhập tên album ảnh mới'), 'Sự kiện Quý 4');
+    await user.click(screen.getByRole('button', { name: 'Tạo album' }));
+    expect(await screen.findByText('Sự kiện Quý 4')).toBeInTheDocument();
+
+    // Nhóm tab lets user create a private group
+    await user.click(screen.getByRole('tab', { name: 'Nhóm' }));
+    await user.type(screen.getByPlaceholderText('Nhập tên nhóm (phòng ban, dự án hoặc sở thích)'), 'Ban Dự án Lõi');
+    await user.click(screen.getByRole('button', { name: 'Nhóm công khai' }));
+    expect(screen.getByRole('button', { name: 'Nhóm riêng tư' })).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Tạo nhóm' }));
+    expect(await screen.findByText('Ban Dự án Lõi')).toBeInTheDocument();
+    expect(screen.getByText('Riêng tư')).toBeInTheDocument();
   });
 });

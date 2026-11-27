@@ -61,6 +61,9 @@ export function codedUnauthorized(code = 'UNAUTHORIZED', message = 'Unauthorized
   return new HttpException({ code, message }, HttpStatus.UNAUTHORIZED);
 }
 
+const AVATAR_DATA_URL_RE = /^data:image\/(?:png|jpeg|jpg|webp|gif);base64,[A-Za-z0-9+/]+={0,2}$/i;
+const MAX_AVATAR_URL_CHARS = 350_000;
+
 @Injectable()
 export class IamService {
   // NOTE: explicit @Inject — vitest runs through esbuild, which does not emit
@@ -278,7 +281,9 @@ export class IamService {
     name: string;
     role: 'DIRECTOR' | 'MANAGER' | 'EMPLOYEE';
     departmentId: string | null;
+    departmentName: string | null;
     managedDepartmentIds: string[];
+    avatarUrl: string | null;
   }> {
     // Guard-attached identity is required — a missing viewer (no/invalid
     // bearer) is 401 with a coded body, never Nest's default uncoded shape.
@@ -290,8 +295,10 @@ export class IamService {
           id: true,
           email: true,
           name: true,
+          avatarUrl: true,
           role: true,
           departmentId: true,
+          department: { select: { name: true } },
           managedDepartments: { select: { id: true } },
         },
       }),
@@ -303,8 +310,63 @@ export class IamService {
       name: user.name,
       role: user.role,
       departmentId: user.departmentId,
+      departmentName: user.department?.name ?? null,
       managedDepartmentIds: user.managedDepartments.map((d) => d.id),
+      avatarUrl: user.avatarUrl ?? null,
     };
+  }
+
+  async updateProfile(
+    viewer: RequestViewer | undefined,
+    name: string,
+  ): Promise<{ name: string }> {
+    if (!viewer?.id) throw codedUnauthorized('UNAUTHORIZED', 'Missing or invalid access token');
+    const trimmed = typeof name === 'string' ? name.trim() : '';
+    if (!trimmed || trimmed.length > 120) {
+      throw error(
+        'INVALID_INPUT',
+        'Name must be between 1 and 120 characters',
+        HttpStatus.BAD_REQUEST,
+      );
+    }
+    const viewerId = viewer.id;
+    return this.prisma.withIdentity(viewerId, async (tx) => {
+      const updated = await tx.user.update({
+        where: { id: viewerId },
+        data: { name: trimmed },
+        select: { name: true },
+      });
+      return { name: updated.name };
+    });
+  }
+
+  async updateAvatar(
+    viewer: RequestViewer | undefined,
+    avatarUrl: string | null,
+  ): Promise<{ avatarUrl: string | null }> {
+    if (!viewer?.id) throw codedUnauthorized('UNAUTHORIZED', 'Missing or invalid access token');
+    if (avatarUrl !== null) {
+      if (
+        typeof avatarUrl !== 'string' ||
+        avatarUrl.length > MAX_AVATAR_URL_CHARS ||
+        !AVATAR_DATA_URL_RE.test(avatarUrl)
+      ) {
+        throw error(
+          'INVALID_AVATAR',
+          'Avatar must be a valid PNG, JPG, WebP, or GIF base64 image under 250 KB',
+          HttpStatus.BAD_REQUEST,
+        );
+      }
+    }
+    const viewerId = viewer.id;
+    return this.prisma.withIdentity(viewerId, async (tx) => {
+      const updated = await tx.user.update({
+        where: { id: viewerId },
+        data: { avatarUrl },
+        select: { avatarUrl: true },
+      });
+      return { avatarUrl: updated.avatarUrl ?? null };
+    });
   }
 
   async changePassword(

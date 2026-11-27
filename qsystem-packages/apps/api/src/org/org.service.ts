@@ -141,6 +141,9 @@ function computeNextRecurrenceIsoDate(dueDate: string, rule: string): string | n
 }
 
 const TASK_ENRICH_INCLUDE = {
+  project: {
+    select: { id: true, name: true },
+  },
   checklistItems: {
     select: { id: true, isDone: true },
     orderBy: [{ position: 'asc' as const }, { createdAt: 'asc' as const }],
@@ -176,6 +179,7 @@ function serializeEnrichedTask(row: EnrichedPrismaTask) {
   );
   const tags = row.taskTags.map((tt) => tt.tag);
   const {
+    project: projectRel,
     checklistItems: _ci,
     subtasks: _st,
     blockedBy: _bb,
@@ -184,6 +188,7 @@ function serializeEnrichedTask(row: EnrichedPrismaTask) {
   } = row;
   return {
     ...base,
+    project: projectRel?.name ?? null,
     isOverdue: isTaskOverdue(base.dueDate, base.status),
     checklistDone,
     checklistTotal,
@@ -575,7 +580,12 @@ export class OrgService {
   async listProjects(viewer: ScopeViewer) {
     return this.client(viewer).project.findMany({
       orderBy: { createdAt: 'desc' },
-      include: { workPackages: true },
+      include: {
+        workPackages: true,
+        tasks: {
+          select: { id: true, status: true, assigneeName: true },
+        },
+      },
     });
   }
 
@@ -1678,17 +1688,37 @@ export class OrgService {
       );
     }
     const body = parsed.data;
-    if (viewer.role === 'EMPLOYEE' && body.assigneeId && body.assigneeId !== viewer.id) {
-      throw error('FORBIDDEN', 'Employees may only create tasks for themselves', HttpStatus.FORBIDDEN);
+    const candidateUserId = body.assigneeId ?? body.who;
+    if (!body.parentTaskId) {
+      if (viewer.role === 'EMPLOYEE') {
+        throw error(
+          'FORBIDDEN',
+          'Ngoại trừ Giám đốc, nhân viên không có quyền tự tạo công việc cho bản thân',
+          HttpStatus.FORBIDDEN,
+        );
+      }
+      if (viewer.role === 'MANAGER' && (!candidateUserId || candidateUserId === viewer.id)) {
+        throw error(
+          'FORBIDDEN',
+          'Ngoại trừ Giám đốc, quản lý không thể tự tạo công việc cho bản thân',
+          HttpStatus.FORBIDDEN,
+        );
+      }
     }
 
-    const candidateUserId = body.assigneeId ?? body.who;
     const matchedAssignee = candidateUserId
       ? await this.client(viewer).user.findUnique({
           where: { id: candidateUserId },
           select: { id: true, name: true, email: true, departmentId: true },
         })
       : null;
+    if (!body.parentTaskId && viewer.role === 'MANAGER' && matchedAssignee?.id === viewer.id) {
+      throw error(
+        'FORBIDDEN',
+        'Ngoại trừ Giám đốc, quản lý không thể tự tạo công việc cho bản thân',
+        HttpStatus.FORBIDDEN,
+      );
+    }
 
     assertIsoDate(body.dueDate);
     assertIsoDate(body.recurrenceEndDate);
@@ -1710,6 +1740,7 @@ export class OrgService {
     if (viewer.role === 'EMPLOYEE' && departmentId && departmentId !== viewer.departmentId) {
       throw error('FORBIDDEN', 'Cannot assign task outside your department', HttpStatus.FORBIDDEN);
     }
+    let resolvedProjectId = body.projectId ?? null;
     if (body.workPackageId) {
       const workPackage = await this.client(viewer).workPackage.findUnique({
         where: { id: body.workPackageId },
@@ -1722,6 +1753,20 @@ export class OrgService {
       if (viewer.role === 'EMPLOYEE') {
         throw error('FORBIDDEN', 'Employees cannot assign package tasks', HttpStatus.FORBIDDEN);
       }
+      if (resolvedProjectId && workPackage.projectId !== resolvedProjectId) {
+        throw error('INVALID_INPUT', 'Work package does not belong to selected project', HttpStatus.BAD_REQUEST);
+      }
+      resolvedProjectId = resolvedProjectId ?? workPackage.projectId;
+    }
+    if (!resolvedProjectId) {
+      throw error('PROJECT_REQUIRED', 'Công việc bắt buộc phải thuộc một dự án', HttpStatus.BAD_REQUEST);
+    }
+    const matchedProject = await this.client(viewer).project.findUnique({
+      where: { id: resolvedProjectId },
+      select: { id: true },
+    });
+    if (!matchedProject) {
+      throw error('NOT_FOUND', 'Project not found', HttpStatus.NOT_FOUND);
     }
     if (body.assignmentMode === 'PACKAGE_TO_MANAGER' && viewer.role !== 'DIRECTOR') {
       throw error('FORBIDDEN', 'Only DIRECTOR may assign work packages', HttpStatus.FORBIDDEN);
@@ -1750,7 +1795,7 @@ export class OrgService {
           ownerId,
           departmentId,
           tenantId: null,
-          projectId: body.projectId ?? null,
+          projectId: resolvedProjectId,
           workPackageId: body.workPackageId ?? null,
           assignmentMode: body.assignmentMode ?? 'TASK_TO_EMPLOYEE',
           progress: body.progress ?? 0,
@@ -1878,6 +1923,18 @@ export class OrgService {
     }
     if (viewer.role === 'EMPLOYEE' && nextDepartmentId !== existing.departmentId) {
       throw error('FORBIDDEN', 'Employees cannot reassign task departments', HttpStatus.FORBIDDEN);
+    }
+    if (body.projectId === null) {
+      throw error('PROJECT_REQUIRED', 'Công việc bắt buộc phải thuộc một dự án', HttpStatus.BAD_REQUEST);
+    }
+    if (body.projectId !== undefined) {
+      const matchedProject = await this.client(viewer).project.findUnique({
+        where: { id: body.projectId },
+        select: { id: true },
+      });
+      if (!matchedProject) {
+        throw error('NOT_FOUND', 'Project not found', HttpStatus.NOT_FOUND);
+      }
     }
     if (
       body.progress !== undefined &&

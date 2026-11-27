@@ -6,3 +6,9 @@ dist/
 qsystem-packages/apps/web/output/
 *.local
 .env
+*.log
+qsystem-packages/apps/web/test-results/
+
+# Local dev media fallback (QSocial Phase 2)
+.local-media/
+qsystem-packages/screenshots/

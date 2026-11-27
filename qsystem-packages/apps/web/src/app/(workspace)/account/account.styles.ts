@@ -1,15 +1,5 @@
 import * as stylex from '@stylexjs/stylex';
-import {
-  borderVars,
-  colorVars,
-  durationVars,
-  easeVars,
-  focusVars,
-  fontWeightVars,
-  radiusVars,
-  spacingVars,
-  textSizeVars,
-} from '@astryxdesign/core/theme/tokens.stylex';
+import { borderVars, colorVars, spacingVars } from '@astryxdesign/core/theme/tokens.stylex';
 
 export const accountStyles = stylex.create({
   page: {
@@ -19,76 +9,49 @@ export const accountStyles = stylex.create({
     width: '100%',
     minWidth: 0,
   },
-  grid: {
-    display: 'grid',
-    gridTemplateColumns: '240px minmax(0, 1fr)',
-    gap: spacingVars['--spacing-5'],
-    alignItems: 'start',
-    '@media (max-width: 960px)': {
-      gridTemplateColumns: '1fr',
-    },
-  },
-  profileCard: {
-    width: '100%',
-  },
-  profileHead: {
+  profileIdentityRow: {
     display: 'flex',
-    flexDirection: 'column',
     alignItems: 'center',
-    textAlign: 'center',
-    gap: spacingVars['--spacing-2'],
-    paddingInline: spacingVars['--spacing-2'],
+    justifyContent: 'space-between',
+    gap: spacingVars['--spacing-4'],
+    flexWrap: 'wrap',
+  },
+  profileIdentityMain: {
+    display: 'flex',
+    alignItems: 'center',
+    gap: spacingVars['--spacing-3'],
+    minWidth: 0,
+  },
+  profileIdentityMeta: {
+    display: 'grid',
+    gap: spacingVars['--spacing-1'],
+    minWidth: 0,
   },
   profileEmail: {
     overflowWrap: 'anywhere',
   },
-  navList: {
-    display: 'grid',
-    gap: spacingVars['--spacing-1'],
-  },
-  navItem: {
-    boxSizing: 'border-box',
-    appearance: 'none',
+  profileActions: {
     display: 'flex',
     alignItems: 'center',
-    gap: spacingVars['--spacing-3'],
-    width: '100%',
-    minHeight: '38px',
-    paddingBlock: spacingVars['--spacing-1-5'],
-    paddingInline: spacingVars['--spacing-3'],
-    borderWidth: borderVars['--border-width'],
-    borderStyle: 'solid',
-    borderColor: 'transparent',
-    borderRadius: radiusVars['--radius-element'],
-    backgroundColor: 'transparent',
-    color: colorVars['--color-text-secondary'],
-    fontFamily: 'inherit',
-    fontSize: textSizeVars['--font-size-base'],
-    fontWeight: fontWeightVars['--font-weight-medium'],
-    textAlign: 'start',
-    whiteSpace: 'nowrap',
-    cursor: 'pointer',
-    transitionProperty: 'background-color, color, border-color',
-    transitionDuration: durationVars['--duration-fast'],
-    transitionTimingFunction: easeVars['--ease-standard'],
-    ':hover': {
-      backgroundColor: colorVars['--color-overlay-hover'],
-      color: colorVars['--color-text-primary'],
-    },
-    ':focus-visible': {
-      outlineWidth: focusVars['--focus-outline-width'],
-      outlineStyle: focusVars['--focus-outline-style'],
-      outlineColor: focusVars['--focus-outline-color'],
-      outlineOffset: focusVars['--focus-outline-offset'],
-    },
-    '@media (prefers-reduced-motion: reduce)': {
-      transitionDuration: '0ms',
-    },
+    gap: spacingVars['--spacing-2'],
+    flexWrap: 'wrap',
   },
-  navItemActive: {
-    backgroundColor: colorVars['--color-background-surface'],
-    borderColor: colorVars['--color-border-emphasized'],
-    color: colorVars['--color-text-primary'],
+  visuallyHiddenInput: {
+    position: 'absolute',
+    clipPath: 'inset(50%)',
+    overflow: 'hidden',
+    width: '1px',
+    height: '1px',
+    margin: '-1px',
+    padding: 0,
+    borderWidth: 0,
+    whiteSpace: 'nowrap',
+  },
+  avatarStatusText: {
+    marginTop: spacingVars['--spacing-1'],
+  },
+  avatarErrorText: {
+    color: colorVars['--color-text-error'],
   },
   stack: {
     display: 'grid',
@@ -145,24 +108,6 @@ export const accountStyles = stylex.create({
     minWidth: 0,
     display: 'grid',
     gap: spacingVars['--spacing-0-5'],
-  },
-  pwPanel: {
-    padding: spacingVars['--spacing-4'],
-    borderWidth: borderVars['--border-width'],
-    borderStyle: 'solid',
-    borderColor: colorVars['--color-border'],
-    borderRadius: radiusVars['--radius-element'],
-    backgroundColor: colorVars['--color-background-muted'],
-    display: 'grid',
-    gap: spacingVars['--spacing-4'],
-  },
-  pwFields: {
-    display: 'grid',
-    gridTemplateColumns: 'repeat(2, minmax(0, 1fr))',
-    gap: spacingVars['--spacing-4'],
-    '@media (max-width: 640px)': {
-      gridTemplateColumns: '1fr',
-    },
   },
   appearanceGroup: {
     display: 'grid',

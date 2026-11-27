@@ -23,6 +23,8 @@ export interface EmptyStateProps {
   title: React.ReactNode;
   description?: React.ReactNode;
   action?: React.ReactNode;
+  /** Render flat without an outer `<Card>` when already inside a Card or Drawer. */
+  inline?: boolean;
 }
 
 export interface ErrorStateProps {
@@ -50,6 +52,11 @@ const styles = stylex.create({
   region: {
     width: '100%',
   },
+  inlineEmpty: {
+    width: '100%',
+    paddingBlock: spacingVars['--spacing-6'],
+    paddingInline: spacingVars['--spacing-4'],
+  },
   emptyAction: {
     marginTop: spacingVars['--spacing-2'],
   },
@@ -73,20 +80,30 @@ export function LoadingSkeleton({ rows = 5, label = 'Đang tải dữ liệu' }:
 /**
  * Empty state surface built with Astryx `<Card>` and semantic typography.
  */
-export function EmptyState({ title, description, action }: EmptyStateProps) {
+export function EmptyState({ title, description, action, inline = false }: EmptyStateProps) {
+  const content = (
+    <VStack gap={2} hAlign="center">
+      <Heading level={3} justify="center">
+        {title}
+      </Heading>
+      {description ? (
+        <Text as="p" type="supporting" color="secondary" justify="center">
+          {description}
+        </Text>
+      ) : null}
+      {action ? <div {...stylex.props(styles.emptyAction)}>{action}</div> : null}
+    </VStack>
+  );
+  if (inline) {
+    return (
+      <div {...stylex.props(styles.inlineEmpty)} data-state="empty">
+        {content}
+      </div>
+    );
+  }
   return (
     <Card variant="muted" padding={6} xstyle={styles.region} data-state="empty">
-      <VStack gap={2} hAlign="center">
-        <Heading level={3} justify="center">
-          {title}
-        </Heading>
-        {description ? (
-          <Text as="p" type="supporting" color="secondary" justify="center">
-            {description}
-          </Text>
-        ) : null}
-        {action ? <div {...stylex.props(styles.emptyAction)}>{action}</div> : null}
-      </VStack>
+      {content}
     </Card>
   );
 }

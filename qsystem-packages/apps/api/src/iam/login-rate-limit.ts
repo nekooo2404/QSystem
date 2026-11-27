@@ -30,6 +30,17 @@ export class LoginRateLimiter {
   }
 
   /**
+   * Per-IP cap defaults to 5 attempts/60s (preserving anti-spraying guarantees
+   * in unit tests and internet-facing setups), and can be raised via
+   * `LOGIN_RATE_LIMIT_IP_MAX` (e.g. 300) when hundreds of employees share a
+   * single corporate office NAT IP while per-account lockout stays at 5.
+   */
+  private maxIpAttempts(): number {
+    const raw = Number(process.env.LOGIN_RATE_LIMIT_IP_MAX ?? MAX_ATTEMPTS);
+    return Number.isFinite(raw) && raw >= MAX_ATTEMPTS ? Math.floor(raw) : MAX_ATTEMPTS;
+  }
+
+  /**
    * Decide and count one attempt atomically. Counting alone could not: 50
    * parallel requests all saw zero committed hits before any of them wrote,
    * so all 50 reached argon2. Advisory locks serialize attempts on the same
@@ -60,7 +71,7 @@ export class LoginRateLimiter {
           tx.rateLimitHit.count({ where: { bucket: IP_BUCKET, key: ip, at: { gt: since } } }),
           tx.rateLimitHit.count({ where: { bucket: ACCOUNT_BUCKET, key: accountKey, at: { gt: since } } }),
         ]);
-        if (ipHits >= MAX_ATTEMPTS || accountHits >= MAX_ATTEMPTS) return false;
+        if (ipHits >= this.maxIpAttempts() || accountHits >= MAX_ATTEMPTS) return false;
         await tx.rateLimitHit.create({ data: { bucket: IP_BUCKET, key: ip } });
         return true;
       });
@@ -101,7 +112,7 @@ export class LoginRateLimiter {
       const [ipCount] = await execRedisCommands(redisUrl, [
         ['EVAL', REDIS_FIXED_WINDOW_LUA, '1', `rl:ip:${ip}`, String(WINDOW_MS)],
       ]);
-      return Number(ipCount) <= MAX_ATTEMPTS;
+      return Number(ipCount) <= this.maxIpAttempts();
     } catch (err) {
       // eslint-disable-next-line no-console
       console.error('qsystem: redis rate limiter unavailable', err);

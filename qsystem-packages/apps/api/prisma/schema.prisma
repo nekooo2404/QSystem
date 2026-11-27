@@ -42,8 +42,12 @@ model Department {
   files        File[]
   tasks        Task[]
   socialPosts  SocialPost[]
-  crmCustomers CrmCustomer[]
+  socialGroups   SocialGroup[]
+  socialEvents   SocialEvent[]
+  crmCustomers   CrmCustomer[]
+  hrmJobPostings HrmJobPosting[]
 
+  @@index([managerId])
   @@map("departments")
 }
 
@@ -51,13 +55,22 @@ model User {
   id            String    @id @default(cuid())
   email         String    @unique
   name          String
+  avatarUrl     String?   @map("avatar_url")
+  bio           String?
+  coverUrl      String?   @map("cover_url")
+  birthDate     DateTime? @map("birth_date") @db.Date
   jobTitle      String?   @map("job_title")
   passwordHash  String    @map("password_hash")
   role          Role      @default(EMPLOYEE)
-  status        String    @default("ACTIVE")
-  suspendedAt   DateTime? @map("suspended_at")
-  deactivatedAt DateTime? @map("deactivated_at")
-  departmentId  String?   @map("department_id")
+  status               String    @default("ACTIVE")
+  suspendedAt          DateTime? @map("suspended_at")
+  deactivatedAt        DateTime? @map("deactivated_at")
+  deletionRequestedAt  DateTime? @map("deletion_requested_at")
+  deletionScheduledFor DateTime? @map("deletion_scheduled_for")
+  deletionReason       String?   @map("deletion_reason")
+  legalHold            Boolean   @default(false) @map("legal_hold")
+  legalHoldReason      String?   @map("legal_hold_reason")
+  departmentId         String?   @map("department_id")
   reportsToId   String?   @map("reports_to_id")
   tenantId      String?   @map("tenant_id")
   createdAt     DateTime  @default(now()) @map("created_at")
@@ -83,6 +96,44 @@ model User {
   socialPostLikes      SocialPostLike[]     @relation("SocialPostLikeUser")
   socialPostSaves      SocialPostSave[]     @relation("SocialPostSaveUser")
   socialPostHides      SocialPostHide[]     @relation("SocialPostHideUser")
+  socialAlbums         SocialAlbum[]        @relation("SocialAlbumOwner")
+  socialMediaUploads   SocialPostMedia[]    @relation("SocialMediaUploader")
+  socialFollowing      SocialFollow[]       @relation("SocialFollower")
+  socialFollowers      SocialFollow[]       @relation("SocialFollowing")
+  sentFriendRequests   SocialFriendship[]   @relation("SocialFriendRequester")
+  recvFriendRequests   SocialFriendship[]   @relation("SocialFriendAddressee")
+  ownedSocialGroups    SocialGroup[]        @relation("SocialGroupOwner")
+  socialGroupMembers   SocialGroupMember[]  @relation("SocialGroupMemberUser")
+  createdConversations SocialConversation[] @relation("SocialConversationCreator")
+  chatMemberships      SocialConversationMember[] @relation("SocialConversationMemberUser")
+  sentChatMessages     SocialMessage[]      @relation("SocialMessageSender")
+  hiddenChatMessages   SocialMessageHidden[] @relation("SocialMessageHiddenUser")
+  socialStories        SocialStory[]        @relation("SocialStoryAuthor")
+  socialStoryViews     SocialStoryView[]    @relation("SocialStoryViewer")
+  socialPollVotes      SocialPollVote[]     @relation("SocialPollVoter")
+  organizedEvents      SocialEvent[]        @relation("SocialEventOrganizer")
+  socialEventRsvps     SocialEventRsvp[]    @relation("SocialEventRsvpUser")
+  hrmProfile           HrmEmployeeProfile?  @relation("HrmProfileUser")
+  hrmContracts         HrmContract[]        @relation("HrmContractUser")
+  hrmDocuments         HrmDocument[]        @relation("HrmDocumentUser")
+  hrmOvertimeRequests  HrmOvertimeRequest[] @relation("HrmOvertimeUser")
+  reviewedOvertimes    HrmOvertimeRequest[] @relation("HrmOvertimeReviewer")
+  hrmLeaveBalances            HrmAnnualLeaveBalance[] @relation("HrmLeaveBalanceUser")
+  hrmPayslips                 HrmPayslip[]            @relation("HrmPayslipUser")
+  hrmHiringJobs               HrmJobPosting[]         @relation("HrmJobHiringManager")
+  hrmCreatedJobs              HrmJobPosting[]         @relation("HrmJobCreator")
+  hrmInterviews               HrmInterview[]          @relation("HrmInterviewer")
+  hrmOnboardingPlans          HrmOnboardingPlan[]     @relation("HrmOnboardingUser")
+  hrmMentoredPlans            HrmOnboardingPlan[]     @relation("HrmOnboardingMentor")
+  hrmCreatedOnboardingPlans   HrmOnboardingPlan[]     @relation("HrmOnboardingCreator")
+  hrmAssignedOnboardingTasks  HrmOnboardingTask[]     @relation("HrmOnboardingTaskAssignee")
+  hrmCompletedOnboardingTasks HrmOnboardingTask[]     @relation("HrmOnboardingTaskCompleter")
+  hrmCreatedReviewCycles      HrmReviewCycle[]        @relation("HrmReviewCycleCreator")
+  hrmPerformanceReviews       HrmPerformanceReview[]  @relation("HrmReviewEmployee")
+  hrmReviewedPerformances     HrmPerformanceReview[]  @relation("HrmReviewReviewer")
+  hrmPeerFeedbacksGiven       HrmPeerFeedback[]       @relation("HrmPeerFeedbackAuthor")
+  hrmCreatedCourses           HrmTrainingCourse[]     @relation("HrmCourseCreator")
+  hrmTrainingEnrollments      HrmTrainingEnrollment[] @relation("HrmEnrollmentUser")
   crmCustomersOwned    CrmCustomer[]        @relation("CrmCustomerOwner")
   crmCustomersCreated  CrmCustomer[]        @relation("CrmCustomerCreator")
   taskComments         TaskComment[]        @relation("TaskCommentAuthor")
@@ -94,6 +145,9 @@ model User {
   attendanceRecords     AttendanceRecord[]  @relation("AttendanceUser")
   createdTags           Tag[]               @relation("TagCreator")
 
+  @@index([status])
+  @@index([departmentId])
+  @@index([reportsToId])
   @@map("users")
 }
 
@@ -109,6 +163,7 @@ model Project {
   owner        User          @relation("ProjectOwner", fields: [ownerId], references: [id], onDelete: Restrict)
   workPackages WorkPackage[]
   tasks        Task[]
+  socialGroups SocialGroup[]
 
   @@index([ownerId])
   @@map("projects")
@@ -168,6 +223,8 @@ model AuditLog {
 
   actor User? @relation("AuditActor", fields: [actorId], references: [id], onDelete: SetNull)
 
+  @@index([action, createdAt])
+  @@index([actorId, createdAt])
   @@map("audit_logs")
 }
 
@@ -367,6 +424,7 @@ model LeaveRequest {
   reviewer     User?    @relation("LeaveReviewer", fields: [reviewerId], references: [id], onDelete: SetNull)
   @@index([userId, createdAt])
   @@index([status, createdAt])
+  @@index([fromDate, status])
   @@map("leave_requests")
 }
 
@@ -386,17 +444,23 @@ model CalendarEvent {
 }
 
 model AttendanceRecord {
-  id         String    @id @default(cuid())
-  userId     String    @map("user_id")
-  date       String
-  checkInAt  DateTime? @map("check_in_at")
-  checkOutAt DateTime? @map("check_out_at")
-  status     String    @default("Chưa chấm công")
-  note       String?
-  source     String    @default("WEB")
-  createdAt  DateTime  @default(now()) @map("created_at")
-  updatedAt  DateTime  @updatedAt @map("updated_at")
-  user       User      @relation("AttendanceUser", fields: [userId], references: [id], onDelete: Cascade)
+  id                String        @id @default(cuid())
+  userId            String        @map("user_id")
+  shiftId           String?       @map("shift_id")
+  date              String
+  checkInAt         DateTime?     @map("check_in_at")
+  checkOutAt        DateTime?     @map("check_out_at")
+  status            String        @default("Chưa chấm công")
+  lateMinutes       Int           @default(0) @map("late_minutes")
+  earlyLeaveMinutes Int           @default(0) @map("early_leave_minutes")
+  workedMinutes     Int           @default(0) @map("worked_minutes")
+  overtimeMinutes   Int           @default(0) @map("overtime_minutes")
+  note              String?
+  source            String        @default("WEB")
+  createdAt         DateTime      @default(now()) @map("created_at")
+  updatedAt         DateTime      @updatedAt @map("updated_at")
+  user              User          @relation("AttendanceUser", fields: [userId], references: [id], onDelete: Cascade)
+  shift             HrmWorkShift? @relation(fields: [shiftId], references: [id], onDelete: SetNull)
   @@unique([userId, date])
   @@index([date])
   @@map("attendance_records")
@@ -498,62 +562,104 @@ model RateLimitHit {
   @@map("rate_limit_hits")
 }
 
-model SocialPost {
-  id             String   @id @default(cuid())
-  authorId       String   @map("author_id")
-  authorName     String   @map("author_name")
-  authorRole     Role     @default(EMPLOYEE) @map("author_role")
-  departmentId   String?  @map("department_id")
-  departmentName String?  @map("department_name")
-  category       String   @default("SHARING")
-  content        String
-  pinned         Boolean  @default(false)
-  tenantId       String?  @map("tenant_id")
-  createdAt      DateTime @default(now()) @map("created_at")
-  updatedAt      DateTime @updatedAt @map("updated_at")
+enum SocialPostVisibility {
+  COMPANY
+  DEPARTMENT
+  FRIENDS
+  PRIVATE
+}
 
-  author     User             @relation("SocialPostAuthor", fields: [authorId], references: [id], onDelete: Cascade)
-  department Department?      @relation(fields: [departmentId], references: [id], onDelete: SetNull)
+enum SocialFriendshipStatus {
+  PENDING
+  ACCEPTED
+  DECLINED
+}
+
+enum SocialReactionType {
+  LIKE
+  LOVE
+  HAHA
+  WOW
+  SAD
+  ANGRY
+}
+
+model SocialPost {
+  id               String               @id @default(cuid())
+  authorId         String               @map("author_id")
+  authorName       String               @map("author_name")
+  authorRole       Role                 @default(EMPLOYEE) @map("author_role")
+  departmentId     String?              @map("department_id")
+  departmentName   String?              @map("department_name")
+  groupId          String?              @map("group_id")
+  groupName        String?              @map("group_name")
+  category         String               @default("SHARING")
+  visibility       SocialPostVisibility @default(COMPANY)
+  content          String
+  hashtags         String[]             @default([])
+  mentionedUserIds String[]             @default([]) @map("mentioned_user_ids")
+  pinned           Boolean              @default(false)
+  deletedAt        DateTime?            @map("deleted_at")
+  purgeAt          DateTime?            @map("purge_at")
+  tenantId         String?              @map("tenant_id")
+  createdAt        DateTime             @default(now()) @map("created_at")
+  updatedAt        DateTime             @updatedAt @map("updated_at")
+
+  author     User              @relation("SocialPostAuthor", fields: [authorId], references: [id], onDelete: Cascade)
+  department Department?       @relation(fields: [departmentId], references: [id], onDelete: SetNull)
+  group      SocialGroup?      @relation(fields: [groupId], references: [id], onDelete: Cascade)
   comments   SocialComment[]
   likes      SocialPostLike[]
   saves      SocialPostSave[]
   hides      SocialPostHide[]
+  media      SocialPostMedia[]
+  poll       SocialPoll?
 
   @@index([pinned, createdAt])
   @@index([departmentId, createdAt])
+  @@index([groupId, createdAt])
   @@index([authorId])
+  @@index([deletedAt, purgeAt])
+  @@index([visibility, createdAt])
   @@map("social_posts")
 }
 
 model SocialComment {
-  id         String   @id @default(cuid())
-  postId     String   @map("post_id")
-  authorId   String   @map("author_id")
-  authorName String   @map("author_name")
-  authorRole Role     @default(EMPLOYEE) @map("author_role")
-  content    String
-  tenantId   String?  @map("tenant_id")
-  createdAt  DateTime @default(now()) @map("created_at")
+  id               String   @id @default(cuid())
+  postId           String   @map("post_id")
+  parentId         String?  @map("parent_id")
+  authorId         String   @map("author_id")
+  authorName       String   @map("author_name")
+  authorRole       Role     @default(EMPLOYEE) @map("author_role")
+  content          String
+  mentionedUserIds String[] @default([]) @map("mentioned_user_ids")
+  tenantId         String?  @map("tenant_id")
+  createdAt        DateTime @default(now()) @map("created_at")
 
-  post   SocialPost @relation(fields: [postId], references: [id], onDelete: Cascade)
-  author User       @relation("SocialCommentAuthor", fields: [authorId], references: [id], onDelete: Cascade)
+  post    SocialPost      @relation(fields: [postId], references: [id], onDelete: Cascade)
+  parent  SocialComment?  @relation("SocialCommentReplies", fields: [parentId], references: [id], onDelete: Cascade)
+  replies SocialComment[] @relation("SocialCommentReplies")
+  author  User            @relation("SocialCommentAuthor", fields: [authorId], references: [id], onDelete: Cascade)
 
   @@index([postId, createdAt])
+  @@index([postId, parentId, createdAt])
   @@index([authorId])
   @@map("social_comments")
 }
 
 model SocialPostLike {
-  id        String   @id @default(cuid())
-  postId    String   @map("post_id")
-  userId    String   @map("user_id")
-  createdAt DateTime @default(now()) @map("created_at")
+  id        String             @id @default(cuid())
+  postId    String             @map("post_id")
+  userId    String             @map("user_id")
+  type      SocialReactionType @default(LIKE)
+  createdAt DateTime           @default(now()) @map("created_at")
 
   post SocialPost @relation(fields: [postId], references: [id], onDelete: Cascade)
   user User       @relation("SocialPostLikeUser", fields: [userId], references: [id], onDelete: Cascade)
 
   @@unique([postId, userId])
   @@index([postId])
+  @@index([postId, type])
   @@index([userId])
   @@map("social_post_likes")
 }
@@ -580,4 +686,921 @@ model SocialPostHide {
   @@unique([postId, userId])
   @@index([userId])
   @@map("social_post_hides")
+}
+
+enum SocialMediaKind {
+  IMAGE
+  VIDEO
+  FILE
+}
+
+enum SocialMediaProvider {
+  LOCAL
+  R2
+  CLOUDFLARE_STREAM
+}
+
+model SocialAlbum {
+  id          String    @id @default(cuid())
+  ownerId     String    @map("owner_id")
+  title       String
+  description String?
+  coverUrl    String?   @map("cover_url")
+  deletedAt   DateTime? @map("deleted_at")
+  purgeAt     DateTime? @map("purge_at")
+  createdAt   DateTime  @default(now()) @map("created_at")
+  updatedAt   DateTime  @updatedAt @map("updated_at")
+
+  owner User              @relation("SocialAlbumOwner", fields: [ownerId], references: [id], onDelete: Cascade)
+  media SocialPostMedia[]
+
+  @@index([ownerId, createdAt])
+  @@index([deletedAt, purgeAt])
+  @@map("social_albums")
+}
+
+model SocialPostMedia {
+  id           String              @id @default(cuid())
+  postId       String?             @map("post_id")
+  albumId      String?             @map("album_id")
+  uploaderId   String              @map("uploader_id")
+  kind         SocialMediaKind     @default(IMAGE)
+  provider     SocialMediaProvider @default(LOCAL)
+  objectKey    String              @map("object_key")
+  url          String
+  thumbnailUrl String?             @map("thumbnail_url")
+  streamUid    String?             @map("stream_uid")
+  fileName     String              @map("file_name")
+  mimeType     String              @map("mime_type")
+  sizeBytes    Int                 @map("size_bytes")
+  width        Int?
+  height       Int?
+  durationSec  Int?                @map("duration_sec")
+  sortOrder    Int                 @default(0) @map("sort_order")
+  createdAt    DateTime            @default(now()) @map("created_at")
+
+  post     SocialPost?  @relation(fields: [postId], references: [id], onDelete: Cascade)
+  album    SocialAlbum? @relation(fields: [albumId], references: [id], onDelete: SetNull)
+  uploader User         @relation("SocialMediaUploader", fields: [uploaderId], references: [id], onDelete: Cascade)
+  chatMessages SocialMessage[]
+  stories      SocialStory[]
+
+  @@index([postId, sortOrder])
+  @@index([albumId, createdAt])
+  @@index([uploaderId])
+  @@map("social_post_media")
+}
+
+model SocialFollow {
+  id          String   @id @default(cuid())
+  followerId  String   @map("follower_id")
+  followingId String   @map("following_id")
+  createdAt   DateTime @default(now()) @map("created_at")
+
+  follower  User @relation("SocialFollower", fields: [followerId], references: [id], onDelete: Cascade)
+  following User @relation("SocialFollowing", fields: [followingId], references: [id], onDelete: Cascade)
+
+  @@unique([followerId, followingId])
+  @@index([followerId])
+  @@index([followingId])
+  @@map("social_follows")
+}
+
+model SocialFriendship {
+  id          String                 @id @default(cuid())
+  requesterId String                 @map("requester_id")
+  addresseeId String                 @map("addressee_id")
+  status      SocialFriendshipStatus @default(PENDING)
+  createdAt   DateTime               @default(now()) @map("created_at")
+  updatedAt   DateTime               @updatedAt @map("updated_at")
+
+  requester User @relation("SocialFriendRequester", fields: [requesterId], references: [id], onDelete: Cascade)
+  addressee User @relation("SocialFriendAddressee", fields: [addresseeId], references: [id], onDelete: Cascade)
+
+  @@unique([requesterId, addresseeId])
+  @@index([addresseeId, status])
+  @@index([requesterId, status])
+  @@map("social_friendships")
+}
+
+enum SocialGroupPrivacy {
+  PUBLIC
+  PRIVATE
+}
+
+enum SocialGroupRole {
+  ADMIN
+  MEMBER
+}
+
+enum SocialGroupMemberStatus {
+  ACTIVE
+  PENDING
+}
+
+model SocialGroup {
+  id           String             @id @default(cuid())
+  name         String
+  description  String?
+  privacy      SocialGroupPrivacy @default(PUBLIC)
+  departmentId String?            @map("department_id")
+  projectId    String?            @map("project_id")
+  ownerId      String             @map("owner_id")
+  coverUrl     String?            @map("cover_url")
+  deletedAt    DateTime?          @map("deleted_at")
+  purgeAt      DateTime?          @map("purge_at")
+  createdAt    DateTime           @default(now()) @map("created_at")
+  updatedAt    DateTime           @updatedAt @map("updated_at")
+
+  owner      User                @relation("SocialGroupOwner", fields: [ownerId], references: [id], onDelete: Cascade)
+  department Department?         @relation(fields: [departmentId], references: [id], onDelete: SetNull)
+  project    Project?            @relation(fields: [projectId], references: [id], onDelete: SetNull)
+  members    SocialGroupMember[]
+  posts      SocialPost[]
+  events     SocialEvent[]
+
+  @@index([privacy, createdAt])
+  @@index([ownerId])
+  @@index([deletedAt, purgeAt])
+  @@map("social_groups")
+}
+
+model SocialGroupMember {
+  id        String                  @id @default(cuid())
+  groupId   String                  @map("group_id")
+  userId    String                  @map("user_id")
+  role      SocialGroupRole         @default(MEMBER)
+  status    SocialGroupMemberStatus @default(ACTIVE)
+  createdAt DateTime                @default(now()) @map("created_at")
+  updatedAt DateTime                @updatedAt @map("updated_at")
+
+  group SocialGroup @relation(fields: [groupId], references: [id], onDelete: Cascade)
+  user  User        @relation("SocialGroupMemberUser", fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([groupId, userId])
+  @@index([userId, status])
+  @@index([groupId, status])
+  @@map("social_group_members")
+}
+
+enum SocialConversationType {
+  DIRECT
+  GROUP
+}
+
+model SocialConversation {
+  id            String                 @id @default(cuid())
+  type          SocialConversationType @default(DIRECT)
+  title         String?
+  directKey     String?                @unique @map("direct_key")
+  createdById   String                 @map("created_by_id")
+  lastMessageAt DateTime?              @map("last_message_at")
+  createdAt     DateTime               @default(now()) @map("created_at")
+  updatedAt     DateTime               @updatedAt @map("updated_at")
+
+  createdBy User                       @relation("SocialConversationCreator", fields: [createdById], references: [id], onDelete: Cascade)
+  members   SocialConversationMember[]
+  messages  SocialMessage[]
+
+  @@index([lastMessageAt])
+  @@index([createdById])
+  @@map("social_conversations")
+}
+
+model SocialConversationMember {
+  id              String          @id @default(cuid())
+  conversationId  String          @map("conversation_id")
+  userId          String          @map("user_id")
+  role            SocialGroupRole @default(MEMBER)
+  archivedAt      DateTime?       @map("archived_at")
+  clearedBeforeAt DateTime?       @map("cleared_before_at")
+  lastReadAt      DateTime?       @map("last_read_at")
+  joinedAt        DateTime        @default(now()) @map("joined_at")
+
+  conversation SocialConversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  user         User               @relation("SocialConversationMemberUser", fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([conversationId, userId])
+  @@index([userId, archivedAt])
+  @@index([conversationId])
+  @@map("social_conversation_members")
+}
+
+model SocialMessage {
+  id             String    @id @default(cuid())
+  conversationId String    @map("conversation_id")
+  senderId       String    @map("sender_id")
+  content        String
+  mediaId        String?   @map("media_id")
+  revokedAt      DateTime? @map("revoked_at")
+  createdAt      DateTime  @default(now()) @map("created_at")
+  updatedAt      DateTime  @updatedAt @map("updated_at")
+
+  conversation SocialConversation    @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  sender       User                  @relation("SocialMessageSender", fields: [senderId], references: [id], onDelete: Cascade)
+  media        SocialPostMedia?      @relation(fields: [mediaId], references: [id], onDelete: SetNull)
+  hiddenBy     SocialMessageHidden[]
+
+  @@index([conversationId, createdAt])
+  @@index([senderId])
+  @@map("social_messages")
+}
+
+model SocialMessageHidden {
+  id        String   @id @default(cuid())
+  messageId String   @map("message_id")
+  userId    String   @map("user_id")
+  createdAt DateTime @default(now()) @map("created_at")
+
+  message SocialMessage @relation(fields: [messageId], references: [id], onDelete: Cascade)
+  user    User          @relation("SocialMessageHiddenUser", fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([messageId, userId])
+  @@index([userId])
+  @@map("social_message_hiddens")
+}
+
+model SocialStory {
+  id         String   @id @default(cuid())
+  authorId   String   @map("author_id")
+  caption    String?
+  background String?
+  mediaId    String?  @map("media_id")
+  expiresAt  DateTime @map("expires_at")
+  createdAt  DateTime @default(now()) @map("created_at")
+
+  author User              @relation("SocialStoryAuthor", fields: [authorId], references: [id], onDelete: Cascade)
+  media  SocialPostMedia?  @relation(fields: [mediaId], references: [id], onDelete: SetNull)
+  views  SocialStoryView[]
+
+  @@index([expiresAt, createdAt])
+  @@index([authorId, expiresAt])
+  @@map("social_stories")
+}
+
+model SocialStoryView {
+  id       String   @id @default(cuid())
+  storyId  String   @map("story_id")
+  viewerId String   @map("viewer_id")
+  viewedAt DateTime @default(now()) @map("viewed_at")
+
+  story  SocialStory @relation(fields: [storyId], references: [id], onDelete: Cascade)
+  viewer User        @relation("SocialStoryViewer", fields: [viewerId], references: [id], onDelete: Cascade)
+
+  @@unique([storyId, viewerId])
+  @@index([viewerId])
+  @@map("social_story_views")
+}
+
+model SocialPoll {
+  id            String    @id @default(cuid())
+  postId        String    @unique @map("post_id")
+  question      String
+  allowMultiple Boolean   @default(false) @map("allow_multiple")
+  endsAt        DateTime? @map("ends_at")
+  createdAt     DateTime  @default(now()) @map("created_at")
+
+  post    SocialPost         @relation(fields: [postId], references: [id], onDelete: Cascade)
+  options SocialPollOption[]
+  votes   SocialPollVote[]
+
+  @@map("social_polls")
+}
+
+model SocialPollOption {
+  id        String @id @default(cuid())
+  pollId    String @map("poll_id")
+  label     String
+  sortOrder Int    @default(0) @map("sort_order")
+
+  poll  SocialPoll       @relation(fields: [pollId], references: [id], onDelete: Cascade)
+  votes SocialPollVote[]
+
+  @@index([pollId, sortOrder])
+  @@map("social_poll_options")
+}
+
+model SocialPollVote {
+  id        String   @id @default(cuid())
+  pollId    String   @map("poll_id")
+  optionId  String   @map("option_id")
+  userId    String   @map("user_id")
+  createdAt DateTime @default(now()) @map("created_at")
+
+  poll   SocialPoll       @relation(fields: [pollId], references: [id], onDelete: Cascade)
+  option SocialPollOption @relation(fields: [optionId], references: [id], onDelete: Cascade)
+  user   User             @relation("SocialPollVoter", fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([pollId, optionId, userId])
+  @@index([pollId, userId])
+  @@map("social_poll_votes")
+}
+
+enum SocialEventRsvpStatus {
+  GOING
+  INTERESTED
+  NOT_GOING
+}
+
+model SocialEvent {
+  id           String    @id @default(cuid())
+  organizerId  String    @map("organizer_id")
+  departmentId String?   @map("department_id")
+  groupId      String?   @map("group_id")
+  title        String
+  description  String?
+  location     String?
+  coverUrl     String?   @map("cover_url")
+  startsAt     DateTime  @map("starts_at")
+  endsAt       DateTime? @map("ends_at")
+  createdAt    DateTime  @default(now()) @map("created_at")
+  updatedAt    DateTime  @updatedAt @map("updated_at")
+
+  organizer  User              @relation("SocialEventOrganizer", fields: [organizerId], references: [id], onDelete: Cascade)
+  department Department?       @relation(fields: [departmentId], references: [id], onDelete: SetNull)
+  group      SocialGroup?      @relation(fields: [groupId], references: [id], onDelete: Cascade)
+  rsvps      SocialEventRsvp[]
+
+  @@index([startsAt])
+  @@index([organizerId])
+  @@map("social_events")
+}
+
+model SocialEventRsvp {
+  id        String                @id @default(cuid())
+  eventId   String                @map("event_id")
+  userId    String                @map("user_id")
+  status    SocialEventRsvpStatus @default(GOING)
+  updatedAt DateTime              @updatedAt @map("updated_at")
+
+  event SocialEvent @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  user  User        @relation("SocialEventRsvpUser", fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([eventId, userId])
+  @@index([userId])
+  @@map("social_event_rsvps")
+}
+
+enum HrmContractType {
+  PROBATION
+  FIXED_TERM
+  INDEFINITE
+  SEASONAL
+}
+
+enum HrmContractStatus {
+  ACTIVE
+  EXPIRED
+  TERMINATED
+}
+
+model HrmEmployeeProfile {
+  id                    String    @id @default(cuid())
+  userId                String    @unique @map("user_id")
+  employeeCode          String?   @unique @map("employee_code")
+  phone                 String?
+  nationalId            String?   @map("national_id")
+  nationalIdIssuedAt    DateTime? @map("national_id_issued_at") @db.Date
+  nationalIdIssuedPlace String?   @map("national_id_issued_place")
+  taxCode               String?   @map("tax_code")
+  socialInsuranceNo     String?   @map("social_insurance_no")
+  bankName              String?   @map("bank_name")
+  bankAccount           String?   @map("bank_account")
+  bankBranch            String?   @map("bank_branch")
+  permanentAddress      String?   @map("permanent_address")
+  currentAddress        String?   @map("current_address")
+  emergencyContactName  String?   @map("emergency_contact_name")
+  emergencyContactPhone String?   @map("emergency_contact_phone")
+  hireDate              DateTime? @map("hire_date") @db.Date
+  dependentsCount       Int       @default(0) @map("dependents_count")
+  defaultShiftId        String?   @map("default_shift_id")
+  createdAt             DateTime  @default(now()) @map("created_at")
+  updatedAt             DateTime  @updatedAt @map("updated_at")
+
+  user         User          @relation("HrmProfileUser", fields: [userId], references: [id], onDelete: Cascade)
+  defaultShift HrmWorkShift? @relation(fields: [defaultShiftId], references: [id], onDelete: SetNull)
+
+  @@map("hrm_employee_profiles")
+}
+
+model HrmContract {
+  id            String            @id @default(cuid())
+  userId        String            @map("user_id")
+  contractNo    String            @map("contract_no")
+  type          HrmContractType   @default(FIXED_TERM)
+  status        HrmContractStatus @default(ACTIVE)
+  startDate     DateTime          @map("start_date") @db.Date
+  endDate       DateTime?         @map("end_date") @db.Date
+  baseSalaryVnd Int               @map("base_salary_vnd")
+  allowanceVnd  Int               @default(0) @map("allowance_vnd")
+  workLocation  String?           @map("work_location")
+  notes         String?
+  createdById   String            @map("created_by_id")
+  createdAt     DateTime          @default(now()) @map("created_at")
+  updatedAt     DateTime          @updatedAt @map("updated_at")
+
+  user User @relation("HrmContractUser", fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, status])
+  @@index([status, endDate])
+  @@map("hrm_contracts")
+}
+
+model HrmDocument {
+  id           String   @id @default(cuid())
+  userId       String   @map("user_id")
+  title        String
+  category     String   @default("OTHER")
+  fileUrl      String   @map("file_url")
+  fileName     String   @map("file_name")
+  mimeType     String?  @map("mime_type")
+  sizeBytes    Int?     @map("size_bytes")
+  uploadedById String   @map("uploaded_by_id")
+  createdAt    DateTime @default(now()) @map("created_at")
+
+  user User @relation("HrmDocumentUser", fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, createdAt])
+  @@map("hrm_documents")
+}
+
+enum HrmOvertimeDayType {
+  WEEKDAY
+  WEEKEND
+  HOLIDAY
+}
+
+enum HrmRequestStatus {
+  PENDING
+  APPROVED
+  REJECTED
+}
+
+model HrmWorkShift {
+  id               String   @id @default(cuid())
+  name             String   @unique
+  startTime        String   @map("start_time")
+  endTime          String   @map("end_time")
+  breakMinutes     Int      @default(60) @map("break_minutes")
+  graceLateMinutes Int      @default(10) @map("grace_late_minutes")
+  standardHours    Float    @default(8.0) @map("standard_hours")
+  isDefault        Boolean  @default(false) @map("is_default")
+  createdAt        DateTime @default(now()) @map("created_at")
+  updatedAt        DateTime @updatedAt @map("updated_at")
+
+  attendanceRecords AttendanceRecord[]
+  assignedProfiles  HrmEmployeeProfile[]
+
+  @@map("hrm_work_shifts")
+}
+
+model HrmOvertimeRequest {
+  id         String             @id @default(cuid())
+  userId     String             @map("user_id")
+  date       String
+  startTime  String             @map("start_time")
+  endTime    String             @map("end_time")
+  minutes    Int
+  dayType    HrmOvertimeDayType @default(WEEKDAY) @map("day_type")
+  multiplier Float              @default(1.5)
+  reason     String
+  status     HrmRequestStatus   @default(PENDING)
+  reviewerId String?            @map("reviewer_id")
+  reviewedAt DateTime?          @map("reviewed_at")
+  reviewNote String?            @map("review_note")
+  createdAt  DateTime           @default(now()) @map("created_at")
+  updatedAt  DateTime           @updatedAt @map("updated_at")
+
+  user     User  @relation("HrmOvertimeUser", fields: [userId], references: [id], onDelete: Cascade)
+  reviewer User? @relation("HrmOvertimeReviewer", fields: [reviewerId], references: [id], onDelete: SetNull)
+
+  @@index([userId, date])
+  @@index([status, date])
+  @@map("hrm_overtime_requests")
+}
+
+model HrmHoliday {
+  id          String   @id @default(cuid())
+  date        String   @unique
+  name        String
+  year        Int
+  paidDays    Int      @default(1) @map("paid_days")
+  isStatutory Boolean  @default(true) @map("is_statutory")
+  createdAt   DateTime @default(now()) @map("created_at")
+
+  @@index([year, date])
+  @@map("hrm_holidays")
+}
+
+model HrmAnnualLeaveBalance {
+  id            String   @id @default(cuid())
+  userId        String   @map("user_id")
+  year          Int
+  baseDays      Float    @default(12) @map("base_days")
+  carryOverDays Float    @default(0) @map("carry_over_days")
+  adjustedDays  Float    @default(0) @map("adjusted_days")
+  notes         String?
+  updatedAt     DateTime @updatedAt @map("updated_at")
+
+  user User @relation("HrmLeaveBalanceUser", fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, year])
+  @@index([year])
+  @@map("hrm_annual_leave_balances")
+}
+
+enum HrmPayrollStatus {
+  DRAFT
+  FINALIZED
+  PAID
+}
+
+model HrmPayrollPeriod {
+  id               String           @id @default(cuid())
+  month            String           @unique
+  status           HrmPayrollStatus @default(DRAFT)
+  standardWorkDays Int              @default(22) @map("standard_work_days")
+  totalGrossVnd    Float            @default(0) @map("total_gross_vnd")
+  totalNetVnd      Float            @default(0) @map("total_net_vnd")
+  totalEmployerIns Float            @default(0) @map("total_employer_ins")
+  totalPitTaxVnd   Float            @default(0) @map("total_pit_tax_vnd")
+  finalizedById    String?          @map("finalized_by_id")
+  finalizedAt      DateTime?        @map("finalized_at")
+  createdAt        DateTime         @default(now()) @map("created_at")
+  updatedAt        DateTime         @updatedAt @map("updated_at")
+
+  payslips HrmPayslip[]
+
+  @@map("hrm_payroll_periods")
+}
+
+model HrmPayslip {
+  id                    String   @id @default(cuid())
+  periodId              String   @map("period_id")
+  userId                String   @map("user_id")
+  employeeCode          String?  @map("employee_code")
+  employeeName          String   @map("employee_name")
+  departmentName        String?  @map("department_name")
+  standardWorkDays      Int      @default(22) @map("standard_work_days")
+  workedDays            Float    @default(0) @map("worked_days")
+  baseSalaryVnd         Float    @default(0) @map("base_salary_vnd")
+  allowanceVnd          Float    @default(0) @map("allowance_vnd")
+  otHours               Float    @default(0) @map("ot_hours")
+  otWeightedHours       Float    @default(0) @map("ot_weighted_hours")
+  overtimePayVnd        Float    @default(0) @map("overtime_pay_vnd")
+  bonusVnd              Float    @default(0) @map("bonus_vnd")
+  grossSalaryVnd        Float    @default(0) @map("gross_salary_vnd")
+  insuranceBaseVnd      Float    @default(0) @map("insurance_base_vnd")
+  empBhxhVnd            Float    @default(0) @map("emp_bhxh_vnd")
+  empBhytVnd            Float    @default(0) @map("emp_bhyt_vnd")
+  empBhtnVnd            Float    @default(0) @map("emp_bhtn_vnd")
+  empInsuranceTotalVnd  Float    @default(0) @map("emp_insurance_total_vnd")
+  erBhxhVnd             Float    @default(0) @map("er_bhxh_vnd")
+  erBhytVnd             Float    @default(0) @map("er_bhyt_vnd")
+  erBhtnVnd             Float    @default(0) @map("er_bhtn_vnd")
+  erInsuranceTotalVnd   Float    @default(0) @map("er_insurance_total_vnd")
+  dependentsCount       Int      @default(0) @map("dependents_count")
+  personalDeductionVnd  Float    @default(11000000) @map("personal_deduction_vnd")
+  dependentDeductionVnd Float    @default(0) @map("dependent_deduction_vnd")
+  taxableIncomeVnd      Float    @default(0) @map("taxable_income_vnd")
+  pitTaxVnd             Float    @default(0) @map("pit_tax_vnd")
+  otherDeductionVnd     Float    @default(0) @map("other_deduction_vnd")
+  netSalaryVnd          Float    @default(0) @map("net_salary_vnd")
+  bankName              String?  @map("bank_name")
+  bankAccount           String?  @map("bank_account")
+  notes                 String?
+  createdAt             DateTime @default(now()) @map("created_at")
+  updatedAt             DateTime @updatedAt @map("updated_at")
+
+  period HrmPayrollPeriod @relation(fields: [periodId], references: [id], onDelete: Cascade)
+  user   User             @relation("HrmPayslipUser", fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([periodId, userId])
+  @@index([userId])
+  @@map("hrm_payslips")
+}
+
+enum HrmJobStatus {
+  OPEN
+  PAUSED
+  CLOSED
+}
+
+enum HrmCandidateStage {
+  APPLIED
+  SCREENING
+  INTERVIEW
+  OFFER
+  HIRED
+  REJECTED
+}
+
+enum HrmInterviewStatus {
+  SCHEDULED
+  COMPLETED
+  CANCELLED
+}
+
+enum HrmLifecycleType {
+  ONBOARDING
+  OFFBOARDING
+}
+
+enum HrmLifecycleStatus {
+  IN_PROGRESS
+  COMPLETED
+  CANCELLED
+}
+
+model HrmJobPosting {
+  id              String          @id @default(cuid())
+  code            String          @unique
+  title           String
+  departmentId    String?         @map("department_id")
+  employmentType  HrmContractType @default(FIXED_TERM) @map("employment_type")
+  headcount       Int             @default(1)
+  salaryMinVnd    Int?            @map("salary_min_vnd")
+  salaryMaxVnd    Int?            @map("salary_max_vnd")
+  location        String?
+  description     String
+  requirements    String?
+  status          HrmJobStatus    @default(OPEN)
+  deadline        String?
+  hiringManagerId String?         @map("hiring_manager_id")
+  createdById     String          @map("created_by_id")
+  createdAt       DateTime        @default(now()) @map("created_at")
+  updatedAt       DateTime        @updatedAt @map("updated_at")
+
+  department    Department?    @relation(fields: [departmentId], references: [id], onDelete: SetNull)
+  hiringManager User?          @relation("HrmJobHiringManager", fields: [hiringManagerId], references: [id], onDelete: SetNull)
+  createdBy     User           @relation("HrmJobCreator", fields: [createdById], references: [id], onDelete: Cascade)
+  candidates    HrmCandidate[]
+
+  @@index([status, createdAt])
+  @@index([departmentId])
+  @@map("hrm_job_postings")
+}
+
+model HrmCandidate {
+  id                String            @id @default(cuid())
+  jobId             String            @map("job_id")
+  fullName          String            @map("full_name")
+  email             String
+  phone             String?
+  source            String?
+  resumeUrl         String?           @map("resume_url")
+  expectedSalaryVnd Int?              @map("expected_salary_vnd")
+  stage             HrmCandidateStage @default(APPLIED)
+  rating            Int?
+  notes             String?
+  createdAt         DateTime          @default(now()) @map("created_at")
+  updatedAt         DateTime          @updatedAt @map("updated_at")
+
+  job        HrmJobPosting  @relation(fields: [jobId], references: [id], onDelete: Cascade)
+  interviews HrmInterview[]
+
+  @@index([jobId, stage])
+  @@index([email])
+  @@map("hrm_candidates")
+}
+
+model HrmInterview {
+  id              String             @id @default(cuid())
+  candidateId     String             @map("candidate_id")
+  interviewerId   String             @map("interviewer_id")
+  scheduledAt     DateTime           @map("scheduled_at")
+  durationMinutes Int                @default(60) @map("duration_minutes")
+  location        String?
+  roundName       String             @default("Phỏng vấn chuyên môn") @map("round_name")
+  status          HrmInterviewStatus @default(SCHEDULED)
+  score           Int?
+  feedback        String?
+  createdAt       DateTime           @default(now()) @map("created_at")
+  updatedAt       DateTime           @updatedAt @map("updated_at")
+
+  candidate   HrmCandidate @relation(fields: [candidateId], references: [id], onDelete: Cascade)
+  interviewer User         @relation("HrmInterviewer", fields: [interviewerId], references: [id], onDelete: Cascade)
+
+  @@index([candidateId, scheduledAt])
+  @@index([interviewerId, scheduledAt])
+  @@map("hrm_interviews")
+}
+
+model HrmOnboardingPlan {
+  id          String             @id @default(cuid())
+  userId      String             @map("user_id")
+  type        HrmLifecycleType   @default(ONBOARDING)
+  title       String
+  status      HrmLifecycleStatus @default(IN_PROGRESS)
+  startDate   String             @map("start_date")
+  targetDate  String?            @map("target_date")
+  mentorId    String?            @map("mentor_id")
+  notes       String?
+  createdById String             @map("created_by_id")
+  createdAt   DateTime           @default(now()) @map("created_at")
+  updatedAt   DateTime           @updatedAt @map("updated_at")
+
+  user      User                @relation("HrmOnboardingUser", fields: [userId], references: [id], onDelete: Cascade)
+  mentor    User?               @relation("HrmOnboardingMentor", fields: [mentorId], references: [id], onDelete: SetNull)
+  createdBy User                @relation("HrmOnboardingCreator", fields: [createdById], references: [id], onDelete: Cascade)
+  tasks     HrmOnboardingTask[]
+
+  @@index([userId, type])
+  @@index([status, createdAt])
+  @@map("hrm_onboarding_plans")
+}
+
+model HrmOnboardingTask {
+  id            String    @id @default(cuid())
+  planId        String    @map("plan_id")
+  title         String
+  category      String    @default("HR")
+  assigneeId    String?   @map("assignee_id")
+  dueDate       String?   @map("due_date")
+  isDone        Boolean   @default(false) @map("is_done")
+  completedAt   DateTime? @map("completed_at")
+  completedById String?   @map("completed_by_id")
+  sortOrder     Int       @default(0) @map("sort_order")
+  createdAt     DateTime  @default(now()) @map("created_at")
+
+  plan        HrmOnboardingPlan @relation(fields: [planId], references: [id], onDelete: Cascade)
+  assignee    User?             @relation("HrmOnboardingTaskAssignee", fields: [assigneeId], references: [id], onDelete: SetNull)
+  completedBy User?             @relation("HrmOnboardingTaskCompleter", fields: [completedById], references: [id], onDelete: SetNull)
+
+  @@index([planId, sortOrder])
+  @@map("hrm_onboarding_tasks")
+}
+
+enum HrmReviewCycleStatus {
+  DRAFT
+  ACTIVE
+  CLOSED
+}
+
+enum HrmReviewStatus {
+  NOT_STARTED
+  SELF_SUBMITTED
+  MANAGER_REVIEWED
+  FINALIZED
+}
+
+enum HrmGoalType {
+  KPI
+  OKR
+}
+
+enum HrmFeedbackRelationship {
+  PEER
+  SUBORDINATE
+  MANAGER
+  CROSS_TEAM
+}
+
+enum HrmCourseStatus {
+  OPEN
+  IN_PROGRESS
+  COMPLETED
+  ARCHIVED
+}
+
+enum HrmEnrollmentStatus {
+  ENROLLED
+  IN_PROGRESS
+  COMPLETED
+  DROPPED
+}
+
+model HrmReviewCycle {
+  id          String               @id @default(cuid())
+  name        String
+  periodLabel String               @map("period_label")
+  startDate   String               @map("start_date")
+  endDate     String               @map("end_date")
+  status      HrmReviewCycleStatus @default(ACTIVE)
+  description String?
+  createdById String               @map("created_by_id")
+  createdAt   DateTime             @default(now()) @map("created_at")
+  updatedAt   DateTime             @updatedAt @map("updated_at")
+
+  createdBy User                   @relation("HrmReviewCycleCreator", fields: [createdById], references: [id], onDelete: Cascade)
+  reviews   HrmPerformanceReview[]
+
+  @@index([status, createdAt])
+  @@map("hrm_review_cycles")
+}
+
+model HrmPerformanceReview {
+  id              String          @id @default(cuid())
+  cycleId         String          @map("cycle_id")
+  userId          String          @map("user_id")
+  reviewerId      String?         @map("reviewer_id")
+  status          HrmReviewStatus @default(NOT_STARTED)
+  selfScore       Float?          @map("self_score")
+  managerScore    Float?          @map("manager_score")
+  peerAvgScore    Float?          @map("peer_avg_score")
+  finalScore      Float?          @map("final_score")
+  ratingGrade     String?         @map("rating_grade")
+  selfComment     String?         @map("self_comment")
+  managerComment  String?         @map("manager_comment")
+  developmentPlan String?         @map("development_plan")
+  submittedAt     DateTime?       @map("submitted_at")
+  finalizedAt     DateTime?       @map("finalized_at")
+  createdAt       DateTime        @default(now()) @map("created_at")
+  updatedAt       DateTime        @updatedAt @map("updated_at")
+
+  cycle         HrmReviewCycle       @relation(fields: [cycleId], references: [id], onDelete: Cascade)
+  user          User                 @relation("HrmReviewEmployee", fields: [userId], references: [id], onDelete: Cascade)
+  reviewer      User?                @relation("HrmReviewReviewer", fields: [reviewerId], references: [id], onDelete: SetNull)
+  goals         HrmPerformanceGoal[]
+  peerFeedbacks HrmPeerFeedback[]
+
+  @@unique([cycleId, userId])
+  @@index([userId])
+  @@index([reviewerId])
+  @@map("hrm_performance_reviews")
+}
+
+model HrmPerformanceGoal {
+  id           String      @id @default(cuid())
+  reviewId     String      @map("review_id")
+  type         HrmGoalType @default(KPI)
+  title        String
+  targetMetric String      @map("target_metric")
+  weightPct    Int         @default(25) @map("weight_pct")
+  progressPct  Int         @default(0) @map("progress_pct")
+  selfScore    Float?      @map("self_score")
+  managerScore Float?      @map("manager_score")
+  notes        String?
+  createdAt    DateTime    @default(now()) @map("created_at")
+  updatedAt    DateTime    @updatedAt @map("updated_at")
+
+  review HrmPerformanceReview @relation(fields: [reviewId], references: [id], onDelete: Cascade)
+
+  @@index([reviewId])
+  @@map("hrm_performance_goals")
+}
+
+model HrmPeerFeedback {
+  id           String                  @id @default(cuid())
+  reviewId     String                  @map("review_id")
+  fromUserId   String                  @map("from_user_id")
+  relationship HrmFeedbackRelationship @default(PEER)
+  score        Int
+  strengths    String
+  improvements String?
+  isAnonymous  Boolean                 @default(false) @map("is_anonymous")
+  createdAt    DateTime                @default(now()) @map("created_at")
+
+  review   HrmPerformanceReview @relation(fields: [reviewId], references: [id], onDelete: Cascade)
+  fromUser User                 @relation("HrmPeerFeedbackAuthor", fields: [fromUserId], references: [id], onDelete: Cascade)
+
+  @@unique([reviewId, fromUserId])
+  @@index([reviewId])
+  @@map("hrm_peer_feedbacks")
+}
+
+model HrmTrainingCourse {
+  id            String          @id @default(cuid())
+  code          String          @unique
+  title         String
+  category      String          @default("Chuyên môn")
+  instructor    String?
+  format        String          @default("Online")
+  durationHours Float           @default(4) @map("duration_hours")
+  startDate     String?         @map("start_date")
+  endDate       String?         @map("end_date")
+  maxSeats      Int?            @map("max_seats")
+  description   String
+  isMandatory   Boolean         @default(false) @map("is_mandatory")
+  status        HrmCourseStatus @default(OPEN)
+  createdById   String          @map("created_by_id")
+  createdAt     DateTime        @default(now()) @map("created_at")
+  updatedAt     DateTime        @updatedAt @map("updated_at")
+
+  createdBy   User                    @relation("HrmCourseCreator", fields: [createdById], references: [id], onDelete: Cascade)
+  enrollments HrmTrainingEnrollment[]
+
+  @@index([status, createdAt])
+  @@map("hrm_training_courses")
+}
+
+model HrmTrainingEnrollment {
+  id            String              @id @default(cuid())
+  courseId      String              @map("course_id")
+  userId        String              @map("user_id")
+  status        HrmEnrollmentStatus @default(ENROLLED)
+  progressPct   Int                 @default(0) @map("progress_pct")
+  score         Float?
+  certificateNo String?             @map("certificate_no")
+  completedAt   DateTime?           @map("completed_at")
+  notes         String?
+  enrolledAt    DateTime            @default(now()) @map("enrolled_at")
+  updatedAt     DateTime            @updatedAt @map("updated_at")
+
+  course HrmTrainingCourse @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  user   User              @relation("HrmEnrollmentUser", fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([courseId, userId])
+  @@index([userId])
+  @@map("hrm_training_enrollments")
 }

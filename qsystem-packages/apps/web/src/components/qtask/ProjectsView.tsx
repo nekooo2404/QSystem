@@ -30,8 +30,9 @@ import {
   RotateCcw,
   TrendingUp,
 } from 'lucide-react';
-import { apiFetch } from '../../lib/api/client';
+import { ApiError, apiFetch, invalidateApiCache } from '../../lib/api/client';
 import { addLocalDaysIso, formatDdMmYyyy } from '../../lib/date';
+import { humanizeApiError } from '../../lib/errors/humanize';
 import { EmptyState, ErrorState, KpiGrid, LoadingSkeleton, PageHeader, toast } from '../ui';
 import {
   canUseDevPersistence,
@@ -86,6 +87,13 @@ function toProgressVariant(accent: ProjectAccent, progress: number) {
 
 function formatDdMmOffset(offsetDays: number): string {
   return formatDdMmYyyy(addLocalDaysIso(offsetDays)).slice(0, 5);
+}
+
+function toMemberInitials(name?: string | null): string {
+  const parts = (name ?? '').trim().split(/\s+/).filter(Boolean);
+  if (parts.length === 0) return '';
+  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
+  return `${parts[0][0]}${parts[parts.length - 1][0]}`.toUpperCase();
 }
 
 function getSampleProjectsList(): ProjectItem[] {
@@ -212,28 +220,48 @@ export function ProjectsView() {
   React.useEffect(() => {
     let active = true;
     apiFetch<
-      { id: string; name: string; description: string | null; workPackages: { status: string; progress: number }[] }[]
+      {
+        id: string;
+        name: string;
+        description: string | null;
+        workPackages?: { status: string; progress: number }[];
+        tasks?: { id: string; status: string; assigneeName?: string | null }[];
+      }[]
     >('/api/org/projects', { useCache: true })
       .then((rows) => {
-        if (!active || !Array.isArray(rows) || rows.length === 0) return;
+        if (!active || !Array.isArray(rows)) return;
+        if (rows.length === 0) {
+          setLoadError(null);
+          if (!canUseDevPersistence()) setProjects([]);
+          return;
+        }
         setLoadError(null);
         setProjects(
           rows.map((row) => {
+            const taskRows = Array.isArray(row.tasks) ? row.tasks : null;
             const pkgs = Array.isArray(row.workPackages) ? row.workPackages : [];
-            const totalPkgs = pkgs.length;
-            const donePkgs = pkgs.filter((pkg) => pkg.status === 'COMPLETED').length;
-            const progress = totalPkgs === 0 ? 0 : Math.round((donePkgs / totalPkgs) * 100);
-            const category: ProjectItem['category'] = progress >= 100 ? 'done' : 'active';
+            const totalTasks = taskRows ? taskRows.length : pkgs.length;
+            const doneTasks = taskRows
+              ? taskRows.filter((t) => t.status === 'Hoàn thành').length
+              : pkgs.filter((pkg) => pkg.status === 'COMPLETED').length;
+            const progress = totalTasks === 0 ? 0 : Math.round((doneTasks / totalTasks) * 100);
+            const category: ProjectItem['category'] =
+              totalTasks > 0 && progress >= 100 ? 'done' : 'active';
             const statusLabel =
-              progress >= 100
+              totalTasks > 0 && progress >= 100
                 ? 'Hoàn thành'
                 : progress >= 85
                   ? 'Sắp hoàn thành'
-                  : progress > 0
+                  : totalTasks > 0
                     ? 'Đang triển khai'
                     : 'Chưa bắt đầu';
             const badgeVariant: ProjectItem['badgeVariant'] =
-              progress >= 85 ? 'green' : progress > 0 ? 'blue' : 'amber';
+              totalTasks > 0 && progress >= 85 ? 'green' : totalTasks > 0 ? 'blue' : 'amber';
+            const memberInitials = taskRows
+              ? Array.from(
+                  new Set(taskRows.map((t) => toMemberInitials(t.assigneeName)).filter(Boolean)),
+                ).slice(0, 4)
+              : [];
             return {
               id: row.id,
               name: row.name,
@@ -242,9 +270,9 @@ export function ProjectsView() {
               statusLabel,
               badgeVariant,
               progress,
-              doneTasks: donePkgs,
-              totalTasks: totalPkgs,
-              members: ['MK', 'LA'],
+              doneTasks,
+              totalTasks,
+              members: memberInitials,
               category,
               milestones: [],
             } satisfies ProjectItem;
@@ -398,29 +426,25 @@ export function ProjectsView() {
   const currentTotalTasks = projects.reduce((sum, p) => sum + p.totalTasks, 0);
   const currentDoneTasks = projects.reduce((sum, p) => sum + p.doneTasks, 0);
 
-  const activePortfolioCount = projectsAvailable ? Math.max(0, 4 + nonArchivedCount) : 0;
+  const activePortfolioCount = projectsAvailable ? Math.max(0, 4 + nonArchivedCount) : nonArchivedCount;
   const attentionCount = projectsAvailable
     ? Math.max(0, 2 + (currentAtRiskCount - baseAtRiskCount))
-    : 0;
+    : currentAtRiskCount;
   const onTrackCount = Math.max(0, activePortfolioCount - attentionCount);
   const onTrackPct =
     activePortfolioCount === 0 ? 0 : Math.round((onTrackCount / activePortfolioCount) * 100);
   const portfolioTotalTasks = projectsAvailable
     ? Math.max(0, 128 + (currentTotalTasks - baseTotalTasks))
-    : 0;
+    : currentTotalTasks;
   const portfolioDoneTasks = projectsAvailable
     ? Math.max(0, 93 + (currentDoneTasks - baseDoneTasks))
-    : 0;
+    : currentDoneTasks;
   const activeNoteCount = projectsAvailable
     ? Math.max(0, 4 + (activeCount - baseActiveCount))
-    : 0;
+    : activeCount;
 
   async function handleCreateProject(event: React.FormEvent) {
     event.preventDefault();
-    if (!projectsAvailable) {
-      toast.error('Tính năng dự án chưa được kết nối với máy chủ.');
-      return;
-    }
     const trimmed = newName.trim();
     if (!trimmed) {
       setFormError('Vui lòng nhập tên dự án.');
@@ -437,6 +461,7 @@ export function ProjectsView() {
             headers: { 'Content-Type': 'application/json' },
           },
         );
+        invalidateApiCache('/api/org/projects');
         const created: ProjectItem = {
           id: saved.id,
           name: saved.name,
@@ -447,7 +472,7 @@ export function ProjectsView() {
           progress: 0,
           doneTasks: 0,
           totalTasks: 0,
-          members: ['MK', 'LA'],
+          members: [],
           category: 'active',
           milestones: [],
         };
@@ -455,9 +480,13 @@ export function ProjectsView() {
         toast.success(`Đã tạo dự án ${created.name}`);
         closeCreateModal();
         return;
-      } catch {
+      } catch (err) {
         if (!canUseDevPersistence()) {
-          toast.error('Không kết nối được máy chủ. Dự án chưa được lưu.');
+          toast.error(
+            err instanceof ApiError
+              ? humanizeApiError(err.code, err.status)
+              : 'Không kết nối được máy chủ. Dự án chưa được lưu.',
+          );
           return;
         }
       }
@@ -693,11 +722,17 @@ export function ProjectsView() {
                   vAlign="center"
                   xstyle={qtaskStyles.dividerTopBlock}
                 >
-                  <AvatarGroup size="sm" aria-label="Thành viên tham gia">
-                    {proj.members.map((memberCode) => (
-                      <Avatar key={memberCode} name={memberCode} tooltip={false} />
-                    ))}
-                  </AvatarGroup>
+                  {proj.members.length > 0 ? (
+                    <AvatarGroup size="sm" aria-label="Thành viên tham gia">
+                      {proj.members.map((memberCode) => (
+                        <Avatar key={memberCode} name={memberCode} tooltip={false} />
+                      ))}
+                    </AvatarGroup>
+                  ) : (
+                    <Text type="supporting" color="secondary">
+                      Chưa phân công
+                    </Text>
+                  )}
                   <Text type="supporting" color="secondary" hasTabularNumbers>
                     {`${proj.doneTasks}/${proj.totalTasks} đầu việc`}
                   </Text>
@@ -714,7 +749,7 @@ export function ProjectsView() {
           if (!nextOpen) closeCreateModal();
         }}
         width={520}
-        padding={0}
+        padding={5}
         purpose="form"
       >
         <form
@@ -728,7 +763,6 @@ export function ProjectsView() {
           {...stylex.props(qtaskStyles.formColumn)}
         >
           <Layout
-            height="auto"
             header={
               <DialogHeader
                 title="Tạo dự án mới"
@@ -775,7 +809,7 @@ export function ProjectsView() {
               </LayoutContent>
             }
             footer={
-              <LayoutFooter padding={4} hasDivider>
+              <LayoutFooter hasDivider>
                 <div {...stylex.props(qtaskStyles.modalFooterBar)}>
                   <Button variant="secondary" label="Hủy" onClick={closeCreateModal} />
                   <Button
@@ -797,12 +831,11 @@ export function ProjectsView() {
           if (!nextOpen) closeDetailModal();
         }}
         width={560}
-        padding={0}
+        padding={5}
         purpose="info"
       >
         {selectedProject ? (
           <Layout
-            height="auto"
             header={
               <DialogHeader
                 title={selectedProject.name}
@@ -887,7 +920,7 @@ export function ProjectsView() {
               </LayoutContent>
             }
             footer={
-              <LayoutFooter padding={4} hasDivider>
+              <LayoutFooter hasDivider>
                 <div {...stylex.props(qtaskStyles.projModalActions)}>
                   <HStack gap={2} wrap="wrap">
                     <Button

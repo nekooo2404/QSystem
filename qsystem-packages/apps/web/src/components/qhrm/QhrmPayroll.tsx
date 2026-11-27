@@ -1,0 +1,657 @@
+'use client';
+
+import * as React from 'react';
+import {
+  Calculator,
+  CheckCircle2,
+  CreditCard,
+  Download,
+  FileSpreadsheet,
+  Lock,
+  Save,
+} from 'lucide-react';
+import { Badge, type BadgeVariant } from '@astryxdesign/core/Badge';
+import { Button } from '@astryxdesign/core/Button';
+import { Card } from '@astryxdesign/core/Card';
+import { Heading } from '@astryxdesign/core/Heading';
+import { Text } from '@astryxdesign/core/Text';
+import { TextInput } from '@astryxdesign/core/TextInput';
+import type { HrmPayrollStatus, MeResponse } from '@qsystem/contracts';
+import {
+  DetailDrawer,
+  EmptyState,
+  KpiGrid,
+  LoadingSkeleton,
+  PageHeader,
+  toast,
+} from '../ui';
+import {
+  formatVnd,
+  generateHrmPayroll,
+  getHrmPayroll,
+  HRM_PAYROLL_STATUS_LABELS,
+  updateHrmPayrollStatus,
+  updateHrmPayslip,
+  type HrmPayrollPeriodItem,
+  type HrmPayslipItem,
+} from '../../lib/adapters/hrm.adapter';
+import { ApiError } from '../../lib/api/client';
+import { humanizeApiError } from '../../lib/errors/humanize';
+
+function errMsg(err: unknown): string {
+  return humanizeApiError(
+    err instanceof ApiError ? err.code : undefined,
+    err instanceof ApiError ? err.status : undefined,
+  );
+}
+
+function statusBadgeVariant(status: HrmPayrollStatus): BadgeVariant {
+  if (status === 'PAID') return 'success';
+  if (status === 'FINALIZED') return 'info';
+  return 'warning';
+}
+
+function defaultMonthString(): string {
+  const now = new Date();
+  return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
+}
+
+export interface QhrmPayrollProps {
+  me: MeResponse;
+}
+
+export function QhrmPayroll({ me }: QhrmPayrollProps) {
+  const canManage = me.role === 'DIRECTOR' || me.role === 'MANAGER';
+  const isDirector = me.role === 'DIRECTOR';
+
+  const [month, setMonth] = React.useState(defaultMonthString);
+  const [period, setPeriod] = React.useState<HrmPayrollPeriodItem | null>(null);
+  const [payslips, setPayslips] = React.useState<HrmPayslipItem[]>([]);
+  const [loading, setLoading] = React.useState(true);
+  const [generating, setGenerating] = React.useState(false);
+  const [updatingStatus, setUpdatingStatus] = React.useState(false);
+
+  const [selectedSlipId, setSelectedSlipId] = React.useState<string | null>(null);
+  const [baseDraft, setBaseDraft] = React.useState('0');
+  const [allowanceDraft, setAllowanceDraft] = React.useState('0');
+  const [bonusDraft, setBonusDraft] = React.useState('0');
+  const [deductionDraft, setDeductionDraft] = React.useState('0');
+  const [notesDraft, setNotesDraft] = React.useState('');
+  const [savingSlip, setSavingSlip] = React.useState(false);
+
+  const tableCaptionId = React.useId();
+
+  const loadPayroll = React.useCallback((targetMonth: string) => {
+    setLoading(true);
+    void getHrmPayroll(targetMonth)
+      .then((res) => {
+        setPeriod(res.period);
+        setPayslips(res.payslips);
+      })
+      .catch((err) => toast.error(errMsg(err)))
+      .finally(() => setLoading(false));
+  }, []);
+
+  React.useEffect(() => {
+    loadPayroll(month);
+  }, [month, loadPayroll]);
+
+  const selectedSlip = React.useMemo(
+    () => (selectedSlipId ? (payslips.find((s) => s.id === selectedSlipId) ?? null) : null),
+    [selectedSlipId, payslips],
+  );
+
+  React.useEffect(() => {
+    if (!selectedSlip) return;
+    setBaseDraft(String(selectedSlip.baseSalaryVnd));
+    setAllowanceDraft(String(selectedSlip.allowanceVnd));
+    setBonusDraft(String(selectedSlip.bonusVnd));
+    setDeductionDraft(String(selectedSlip.otherDeductionVnd));
+    setNotesDraft(selectedSlip.notes ?? '');
+  }, [selectedSlip]);
+
+  async function handleGenerate() {
+    setGenerating(true);
+    try {
+      const res = await generateHrmPayroll(month);
+      setPeriod(res.period);
+      setPayslips(res.payslips);
+      toast.success(`Đã tính bảng lương tháng ${month} (${res.payslips.length} phiếu lương)`);
+    } catch (err) {
+      toast.error(errMsg(err));
+    } finally {
+      setGenerating(false);
+    }
+  }
+
+  async function handleStatusChange(nextStatus: HrmPayrollStatus) {
+    setUpdatingStatus(true);
+    try {
+      const res = await updateHrmPayrollStatus(month, nextStatus);
+      setPeriod(res.period);
+      setPayslips(res.payslips);
+      toast.success(
+        nextStatus === 'FINALIZED'
+          ? `Đã chốt bảng lương tháng ${month}`
+          : `Đã đánh dấu chi trả bảng lương tháng ${month}`,
+      );
+    } catch (err) {
+      toast.error(errMsg(err));
+    } finally {
+      setUpdatingStatus(false);
+    }
+  }
+
+  async function handleSavePayslip(event: React.FormEvent) {
+    event.preventDefault();
+    if (!selectedSlip) return;
+    setSavingSlip(true);
+    try {
+      const updated = await updateHrmPayslip(selectedSlip.id, {
+        baseSalaryVnd: Math.max(0, Math.round(Number(baseDraft) || 0)),
+        allowanceVnd: Math.max(0, Math.round(Number(allowanceDraft) || 0)),
+        bonusVnd: Math.max(0, Math.round(Number(bonusDraft) || 0)),
+        otherDeductionVnd: Math.max(0, Math.round(Number(deductionDraft) || 0)),
+        notes: notesDraft.trim() || null,
+      });
+      setPayslips((cur) => cur.map((s) => (s.id === updated.id ? updated : s)));
+      // Reload period totals from server so KPI summary stays exact
+      const refreshed = await getHrmPayroll(month);
+      setPeriod(refreshed.period);
+      setPayslips(refreshed.payslips);
+      toast.success(`Đã cập nhật phiếu lương ${updated.employeeName}`);
+    } catch (err) {
+      toast.error(errMsg(err));
+    } finally {
+      setSavingSlip(false);
+    }
+  }
+
+  function handleExportCsv() {
+    if (payslips.length === 0) {
+      toast.info('Chưa có phiếu lương để xuất');
+      return;
+    }
+    const headers = [
+      'Mã NV',
+      'Họ tên',
+      'Phòng ban',
+      'Công chuẩn',
+      'Ngày công',
+      'Lương cơ bản',
+      'Phụ cấp',
+      'Giờ OT',
+      'Lương OT',
+      'Thưởng',
+      'Tổng Gross',
+      'BHXH NLĐ (8%)',
+      'BHYT NLĐ (1.5%)',
+      'BHTN NLĐ (1%)',
+      'Tổng BH NLĐ (10.5%)',
+      'Số NPT',
+      'Thu nhập tính thuế',
+      'Thuế TNCN',
+      'Khấu trừ khác',
+      'Thực lĩnh (Net)',
+      'BH phần DN (21.5%)',
+      'Ngân hàng',
+      'Số tài khoản',
+    ];
+    const escapeCell = (v: string | number | null) => {
+      const s = v === null ? '' : String(v);
+      return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+    };
+    const rows = payslips.map((s) =>
+      [
+        s.employeeCode ?? '',
+        s.employeeName,
+        s.departmentName ?? '',
+        s.standardWorkDays,
+        s.workedDays,
+        s.baseSalaryVnd,
+        s.allowanceVnd,
+        s.otHours,
+        s.overtimePayVnd,
+        s.bonusVnd,
+        s.grossSalaryVnd,
+        s.empBhxhVnd,
+        s.empBhytVnd,
+        s.empBhtnVnd,
+        s.empInsuranceTotalVnd,
+        s.dependentsCount,
+        s.taxableIncomeVnd,
+        s.pitTaxVnd,
+        s.otherDeductionVnd,
+        s.netSalaryVnd,
+        s.erInsuranceTotalVnd,
+        s.bankName ?? '',
+        s.bankAccount ?? '',
+      ]
+        .map(escapeCell)
+        .join(','),
+    );
+    const csv = `\uFEFF${headers.map(escapeCell).join(',')}\n${rows.join('\n')}`;
+    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `bang-luong-${month}.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
+    toast.success(`Đã xuất bang-luong-${month}.csv`);
+  }
+
+  // Compute scoped totals from visible payslips (matches full period for Director, scoped team/self for Manager/Employee)
+  const totals = React.useMemo(
+    () =>
+      payslips.reduce(
+        (acc, s) => {
+          acc.gross += s.grossSalaryVnd;
+          acc.net += s.netSalaryVnd;
+          acc.erIns += s.erInsuranceTotalVnd;
+          acc.pit += s.pitTaxVnd;
+          return acc;
+        },
+        { gross: 0, net: 0, erIns: 0, pit: 0 },
+      ),
+    [payslips],
+  );
+
+  const canEditDraft = canManage && period?.status === 'DRAFT';
+
+  return (
+    <div style={{ display: 'grid', gap: 16 }}>
+      <PageHeader
+        title="Bảng lương & Phiếu lương"
+        subtitle="Tính lương theo Luật Việt Nam: BHXH 8% · BHYT 1.5% · BHTN 1% (NLĐ), 21.5% (DN), OT 150%/200%/300%, giảm trừ gia cảnh 11tr + 4.4tr/NPT và thuế TNCN lũy tiến 7 bậc."
+        actions={
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+            <input
+              type="month"
+              aria-label="Chọn kỳ lương"
+              value={month}
+              onChange={(e) => {
+                if (e.target.value) setMonth(e.target.value);
+              }}
+              className="qhrm-field-control"
+              style={{ width: 'auto' }}
+            />
+            {period ? (
+              <Badge
+                variant={statusBadgeVariant(period.status)}
+                label={HRM_PAYROLL_STATUS_LABELS[period.status]}
+              />
+            ) : null}
+            {canManage && (!period || period.status === 'DRAFT') ? (
+              <Button
+                variant="primary"
+                size="sm"
+                icon={<Calculator size={15} />}
+                label={
+                  generating
+                    ? 'Đang tính lương...'
+                    : period
+                      ? 'Tính lại bảng lương'
+                      : 'Tạo bảng lương'
+                }
+                isDisabled={generating}
+                onClick={() => void handleGenerate()}
+              />
+            ) : null}
+            {isDirector && period?.status === 'DRAFT' ? (
+              <Button
+                variant="secondary"
+                size="sm"
+                icon={<Lock size={15} />}
+                label={updatingStatus ? 'Đang chốt...' : 'Chốt bảng lương'}
+                isDisabled={updatingStatus}
+                onClick={() => void handleStatusChange('FINALIZED')}
+              />
+            ) : null}
+            {isDirector && period?.status === 'FINALIZED' ? (
+              <Button
+                variant="primary"
+                size="sm"
+                icon={<CheckCircle2 size={15} />}
+                label={updatingStatus ? 'Đang cập nhật...' : 'Đánh dấu đã chi trả'}
+                isDisabled={updatingStatus}
+                onClick={() => void handleStatusChange('PAID')}
+              />
+            ) : null}
+            {payslips.length > 0 ? (
+              <Button
+                variant="ghost"
+                size="sm"
+                icon={<Download size={15} />}
+                label="Xuất CSV"
+                onClick={handleExportCsv}
+              />
+            ) : null}
+          </div>
+        }
+      />
+
+      {period ? (
+        <KpiGrid
+          ariaLabel={`Tổng hợp kỳ lương tháng ${month}`}
+          items={[
+            {
+              id: 'payroll-gross',
+              label: 'Tổng quỹ lương (Gross)',
+              value: formatVnd(totals.gross),
+              note: `${payslips.length} nhân sự · ${period.standardWorkDays} ngày công chuẩn`,
+            },
+            {
+              id: 'payroll-net',
+              label: 'Tổng thực lĩnh (Net)',
+              value: formatVnd(totals.net),
+              note: 'Sau BHXH/BHYT/BHTN & thuế TNCN',
+            },
+            {
+              id: 'payroll-er-ins',
+              label: 'BH phần doanh nghiệp (21.5%)',
+              value: formatVnd(totals.erIns),
+              note: 'BHXH 17.5% · BHYT 3% · BHTN 1%',
+            },
+            {
+              id: 'payroll-pit',
+              label: 'Tổng thuế TNCN khấu trừ',
+              value: formatVnd(totals.pit),
+              note: 'Biểu thuế lũy tiến 7 bậc (5%–35%)',
+            },
+          ]}
+        />
+      ) : null}
+
+      <Card padding={0}>
+        {loading ? (
+          <div style={{ padding: 20 }}>
+            <LoadingSkeleton rows={5} label="Đang tải bảng lương" />
+          </div>
+        ) : !period || payslips.length === 0 ? (
+          <EmptyState
+            inline
+            title={`Chưa có bảng lương tháng ${month}`}
+            description={
+              canManage
+                ? 'Nhấn "Tạo bảng lương" để hệ thống tự động tổng hợp lương hợp đồng, giờ OT đã duyệt, BHXH/BHYT/BHTN và thuế TNCN.'
+                : 'Phòng nhân sự chưa khởi tạo kỳ lương cho tháng này.'
+            }
+          />
+        ) : (
+          <div
+            tabIndex={0}
+            role="region"
+            aria-labelledby={tableCaptionId}
+            className="qhrm-responsive-table-wrap"
+          >
+            <table className="qhrm-data-table">
+              <caption id={tableCaptionId} className="qsocial-sr-only">
+                Bảng lương tháng {month}
+              </caption>
+              <thead>
+                <tr>
+                  <th scope="col">Nhân sự</th>
+                  <th scope="col">Công</th>
+                  <th scope="col">Lương cơ bản</th>
+                  <th scope="col">Phụ cấp</th>
+                  <th scope="col">Lương OT</th>
+                  <th scope="col">Thưởng</th>
+                  <th scope="col">Tổng Gross</th>
+                  <th scope="col">BH NLĐ (10.5%)</th>
+                  <th scope="col">Thuế TNCN</th>
+                  <th scope="col">Thực lĩnh (Net)</th>
+                  <th scope="col">Thao tác</th>
+                </tr>
+              </thead>
+              <tbody>
+                {payslips.map((slip) => (
+                  <tr key={slip.id} className="qs-deferred-row">
+                    <th scope="row">
+                      <div style={{ fontWeight: 600 }}>{slip.employeeName}</div>
+                      <Text as="span" size="sm" color="secondary">
+                        {[slip.employeeCode, slip.departmentName].filter(Boolean).join(' · ') ||
+                          'Nhân sự'}
+                      </Text>
+                    </th>
+                    <td data-label="Công">
+                      {slip.workedDays}/{slip.standardWorkDays}
+                      {slip.otHours > 0 ? (
+                        <div>
+                          <Text as="span" size="sm" color="secondary">
+                            OT {slip.otHours}h ({slip.otWeightedHours}h quy đổi)
+                          </Text>
+                        </div>
+                      ) : null}
+                    </td>
+                    <td data-label="Lương cơ bản">{formatVnd(slip.baseSalaryVnd)}</td>
+                    <td data-label="Phụ cấp">{formatVnd(slip.allowanceVnd)}</td>
+                    <td data-label="Lương OT">{formatVnd(slip.overtimePayVnd)}</td>
+                    <td data-label="Thưởng">{formatVnd(slip.bonusVnd)}</td>
+                    <td data-label="Tổng Gross" style={{ fontWeight: 600 }}>{formatVnd(slip.grossSalaryVnd)}</td>
+                    <td data-label="BH NLĐ (10.5%)">{formatVnd(slip.empInsuranceTotalVnd)}</td>
+                    <td data-label="Thuế TNCN">{formatVnd(slip.pitTaxVnd)}</td>
+                    <td data-label="Thực lĩnh (Net)" style={{ fontWeight: 700 }}>{formatVnd(slip.netSalaryVnd)}</td>
+                    <td data-label="Thao tác">
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        icon={<FileSpreadsheet size={14} aria-hidden="true" />}
+                        label="Phiếu lương"
+                        onClick={() => setSelectedSlipId(slip.id)}
+                      />
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </Card>
+
+      <DetailDrawer
+        open={Boolean(selectedSlip)}
+        onOpenChange={(open) => {
+          if (!open) setSelectedSlipId(null);
+        }}
+        title={selectedSlip ? `Phiếu lương · ${selectedSlip.employeeName}` : 'Phiếu lương'}
+        subtitle={
+          selectedSlip
+            ? `Kỳ lương ${month} · ${[selectedSlip.employeeCode, selectedSlip.departmentName].filter(Boolean).join(' · ') || 'QSystem HRM'}`
+            : undefined
+        }
+      >
+        {selectedSlip ? (
+          <div style={{ display: 'grid', gap: 16 }}>
+            <section className="qhrm-drawer-section">
+              <div
+                style={{
+                  display: 'flex',
+                  justifyContent: 'space-between',
+                  alignItems: 'center',
+                  gap: 12,
+                  flexWrap: 'wrap',
+                }}
+              >
+                <div>
+                  <Text as="p" size="sm" color="secondary">
+                    Thực lĩnh chuyển khoản (Net)
+                  </Text>
+                  <Heading level={2}>{formatVnd(selectedSlip.netSalaryVnd)}</Heading>
+                </div>
+                {period ? (
+                  <Badge
+                    variant={statusBadgeVariant(period.status)}
+                    label={HRM_PAYROLL_STATUS_LABELS[period.status]}
+                  />
+                ) : null}
+              </div>
+              {selectedSlip.bankName || selectedSlip.bankAccount ? (
+                <div
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: 6,
+                    fontSize: 13,
+                    color: 'var(--color-text-secondary)',
+                  }}
+                >
+                  <CreditCard size={14} aria-hidden="true" />
+                  <span>
+                    {[selectedSlip.bankName, selectedSlip.bankAccount].filter(Boolean).join(' · ')}
+                  </span>
+                </div>
+              ) : null}
+            </section>
+
+            <section className="qhrm-drawer-section">
+              <Heading level={3}>1. Thu nhập trước khấu trừ (Gross)</Heading>
+              <div style={{ display: 'grid', gap: 8, fontSize: 13 }}>
+                <RowLine label="Lương cơ bản hợp đồng" value={formatVnd(selectedSlip.baseSalaryVnd)} />
+                <RowLine label="Phụ cấp" value={formatVnd(selectedSlip.allowanceVnd)} />
+                <RowLine
+                  label={`Lương làm thêm giờ (${selectedSlip.otHours}h thực tế / ${selectedSlip.otWeightedHours}h quy đổi)`}
+                  value={formatVnd(selectedSlip.overtimePayVnd)}
+                />
+                <RowLine label="Thưởng & khoản bổ sung" value={formatVnd(selectedSlip.bonusVnd)} />
+                <RowLine
+                  label="Tổng thu nhập Gross"
+                  value={formatVnd(selectedSlip.grossSalaryVnd)}
+                  bold
+                />
+              </div>
+            </section>
+
+            <section className="qhrm-drawer-section">
+              <Heading level={3}>2. Bảo hiểm bắt buộc (Trần đóng: 46.800.000 đ)</Heading>
+              <Text as="p" size="sm" color="secondary">
+                Mức lương đóng BH: {formatVnd(selectedSlip.insuranceBaseVnd)}
+              </Text>
+              <div style={{ display: 'grid', gap: 8, fontSize: 13 }}>
+                <RowLine label="BHXH người lao động (8%)" value={`-${formatVnd(selectedSlip.empBhxhVnd)}`} />
+                <RowLine label="BHYT người lao động (1.5%)" value={`-${formatVnd(selectedSlip.empBhytVnd)}`} />
+                <RowLine label="BHTN người lao động (1%)" value={`-${formatVnd(selectedSlip.empBhtnVnd)}`} />
+                <RowLine
+                  label="Tổng bảo hiểm trừ vào lương (10.5%)"
+                  value={`-${formatVnd(selectedSlip.empInsuranceTotalVnd)}`}
+                  bold
+                />
+                <hr style={{ border: 0, borderTop: '1px solid var(--color-border)', margin: '4px 0' }} />
+                <RowLine
+                  label="Phần doanh nghiệp đóng thêm (BHXH 17.5% · BHYT 3% · BHTN 1%)"
+                  value={formatVnd(selectedSlip.erInsuranceTotalVnd)}
+                />
+              </div>
+            </section>
+
+            <section className="qhrm-drawer-section">
+              <Heading level={3}>3. Thuế TNCN lũy tiến 7 bậc & Khấu trừ</Heading>
+              <div style={{ display: 'grid', gap: 8, fontSize: 13 }}>
+                <RowLine
+                  label="Giảm trừ gia cảnh bản thân"
+                  value={formatVnd(selectedSlip.personalDeductionVnd)}
+                />
+                <RowLine
+                  label={`Giảm trừ người phụ thuộc (${selectedSlip.dependentsCount} NPT × 4.400.000 đ)`}
+                  value={formatVnd(selectedSlip.dependentDeductionVnd)}
+                />
+                <RowLine
+                  label="Thu nhập tính thuế TNCN"
+                  value={formatVnd(selectedSlip.taxableIncomeVnd)}
+                />
+                <RowLine
+                  label="Thuế TNCN phải nộp"
+                  value={`-${formatVnd(selectedSlip.pitTaxVnd)}`}
+                  bold
+                />
+                <RowLine
+                  label="Khấu trừ khác"
+                  value={`-${formatVnd(selectedSlip.otherDeductionVnd)}`}
+                />
+                <RowLine
+                  label="Thực lĩnh (Net)"
+                  value={formatVnd(selectedSlip.netSalaryVnd)}
+                  bold
+                />
+              </div>
+            </section>
+
+            {canEditDraft ? (
+              <section className="qhrm-drawer-section">
+                <Heading level={3}>Điều chỉnh phiếu lương (Bản nháp)</Heading>
+                <Text as="p" size="sm" color="secondary">
+                  Thay đổi sẽ tự động tính lại BHXH/BHYT/BHTN, thuế TNCN 7 bậc và tổng quỹ lương kỳ này.
+                </Text>
+                <form
+                  onSubmit={(e) => void handleSavePayslip(e)}
+                  style={{ display: 'grid', gap: 10 }}
+                >
+                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(150px, 100%), 1fr))', gap: 10 }}>
+                    <TextInput
+                      label="Lương cơ bản (VNĐ)"
+                      value={baseDraft}
+                      onChange={setBaseDraft}
+                    />
+                    <TextInput
+                      label="Phụ cấp (VNĐ)"
+                      value={allowanceDraft}
+                      onChange={setAllowanceDraft}
+                    />
+                  </div>
+                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(150px, 100%), 1fr))', gap: 10 }}>
+                    <TextInput
+                      label="Thưởng (VNĐ)"
+                      value={bonusDraft}
+                      onChange={setBonusDraft}
+                    />
+                    <TextInput
+                      label="Khấu trừ khác (VNĐ)"
+                      value={deductionDraft}
+                      onChange={setDeductionDraft}
+                    />
+                  </div>
+                  <TextInput
+                    label="Ghi chú phiếu lương"
+                    value={notesDraft}
+                    onChange={setNotesDraft}
+                    placeholder="VD: Thưởng hoàn thành dự án Q4"
+                  />
+                  <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
+                    <Button
+                      type="submit"
+                      variant="primary"
+                      size="sm"
+                      icon={<Save size={14} aria-hidden="true" />}
+                      label={savingSlip ? 'Đang lưu...' : 'Lưu & tính lại'}
+                      isDisabled={savingSlip}
+                    />
+                  </div>
+                </form>
+              </section>
+            ) : selectedSlip.notes ? (
+              <section className="qhrm-drawer-section">
+                <Heading level={3}>Ghi chú</Heading>
+                <Text as="p" size="sm" color="secondary">
+                  {selectedSlip.notes}
+                </Text>
+              </section>
+            ) : null}
+          </div>
+        ) : null}
+      </DetailDrawer>
+    </div>
+  );
+}
+
+function RowLine({ label, value, bold = false }: { label: string; value: string; bold?: boolean }) {
+  return (
+    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', gap: 12 }}>
+      <span style={{ color: bold ? 'inherit' : 'var(--color-text-secondary)', fontWeight: bold ? 600 : 400 }}>
+        {label}
+      </span>
+      <span style={{ fontWeight: bold ? 700 : 500, whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums' }}>
+        {value}
+      </span>
+    </div>
+  );
+}

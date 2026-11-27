@@ -730,6 +730,21 @@ export async function installApiMocks(page: Page, options: MockApiOptions = {}):
       return;
     }
 
+    if (pathname === '/api/me' && method === 'PATCH') {
+      const body = await readJsonBody<{ name?: string }>(route);
+      const nextName = typeof body.name === 'string' ? body.name.trim() : '';
+      if (!nextName) {
+        await route.fulfill({
+          status: 400,
+          json: { code: 'INVALID_INPUT', message: 'Vui lòng nhập họ và tên.' },
+        });
+        return;
+      }
+      state.me = { ...state.me, name: nextName };
+      await route.fulfill({ status: 200, json: { name: nextName } });
+      return;
+    }
+
     if (pathname === '/api/me/password' && method === 'PATCH') {
       const body = await readJsonBody<{ oldPassword?: string; newPassword?: string }>(route);
       if (!body.oldPassword || !body.newPassword || body.newPassword.length < 8) {
@@ -740,6 +755,14 @@ export async function installApiMocks(page: Page, options: MockApiOptions = {}):
         return;
       }
       await route.fulfill({ status: 200, json: { ok: true } });
+      return;
+    }
+
+    if (pathname === '/api/me/avatar' && method === 'PATCH') {
+      const body = await readJsonBody<{ avatarUrl?: string | null }>(route);
+      const nextAvatarUrl = body.avatarUrl ?? null;
+      state.me = { ...state.me, avatarUrl: nextAvatarUrl };
+      await route.fulfill({ status: 200, json: { avatarUrl: nextAvatarUrl } });
       return;
     }
 
@@ -826,7 +849,18 @@ export async function installApiMocks(page: Page, options: MockApiOptions = {}):
     }
 
     if (pathname === '/api/org/projects' && method === 'GET') {
-      await route.fulfill({ status: 200, json: [] });
+      await route.fulfill({
+        status: 200,
+        json: [
+          {
+            id: 'proj-core',
+            name: 'QSystem Core',
+            description: 'Nền tảng quản trị doanh nghiệp',
+            workPackages: [],
+            tasks: [],
+          },
+        ],
+      });
       return;
     }
 

@@ -373,8 +373,14 @@ export function CrmOverviewView({
               <EmptyState title="Chưa có cơ hội đang mở sắp đến hạn chốt" />
             ) : (
               <ul {...stylex.props(qcrmStyles.overviewList)}>
-                {upcomingOpportunities.map((opp) => (
-                  <li key={opp.id} {...stylex.props(qcrmStyles.overviewListItem)}>
+                {upcomingOpportunities.map((opp, index) => (
+                  <li
+                    key={opp.id}
+                    {...stylex.props(
+                      qcrmStyles.overviewListItem,
+                      index >= 3 && qcrmStyles.overviewListItemDeferred,
+                    )}
+                  >
                     <VStack gap={0.5} xstyle={qcrmStyles.overviewListMain}>
                       <Text size="sm" weight="semibold" maxLines={1} hasTabularNumbers>
                         {`${opp.code} · ${opp.name}`}
@@ -420,8 +426,14 @@ export function CrmOverviewView({
               <EmptyState title="Chưa có tương tác đầu mối nào được ghi nhận" />
             ) : (
               <ul {...stylex.props(qcrmStyles.overviewList)}>
-                {recentContacts.map((ct) => (
-                  <li key={ct.id} {...stylex.props(qcrmStyles.overviewListItem)}>
+                {recentContacts.map((ct, index) => (
+                  <li
+                    key={ct.id}
+                    {...stylex.props(
+                      qcrmStyles.overviewListItem,
+                      index >= 3 && qcrmStyles.overviewListItemDeferred,
+                    )}
+                  >
                     <VStack gap={0.5} xstyle={qcrmStyles.overviewListMain}>
                       <Text size="sm" weight="semibold" maxLines={1}>
                         {`${ct.fullName} · ${ct.jobTitle}`}

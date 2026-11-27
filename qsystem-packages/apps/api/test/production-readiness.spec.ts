@@ -26,6 +26,7 @@ describe('Production Readiness: Hardening, QTask, Missing APIs & RLS', () => {
 
   let deptAId = '';
   let deptBId = '';
+  let projectId = '';
   let directorId = '';
   let managerAId = '';
   let employeeAId = '';
@@ -122,6 +123,11 @@ describe('Production Readiness: Hardening, QTask, Missing APIs & RLS', () => {
     employeeBId = empB.id;
     createdUserIds.push(dir.id, mgr.id, empA.id, empB.id);
 
+    const proj = await ownerPrisma.project.create({
+      data: { name: `PR Project ${runId}`, ownerId: dir.id },
+    });
+    projectId = proj.id;
+
     directorToken = (await loginViaApi(directorEmail, `pr-init-dir-${runId}`)).accessToken;
     managerToken = (await loginViaApi(managerEmail, `pr-init-mgr-${runId}`)).accessToken;
     empAToken = (await loginViaApi(empAEmail, `pr-init-empa-${runId}`)).accessToken;
@@ -138,6 +144,9 @@ describe('Production Readiness: Hardening, QTask, Missing APIs & RLS', () => {
     }
     if (createdTaskIds.length > 0) {
       await ownerPrisma.task.deleteMany({ where: { id: { in: createdTaskIds } } });
+    }
+    if (projectId) {
+      await ownerPrisma.project.deleteMany({ where: { id: projectId } });
     }
     if (createdUserIds.length > 0) {
       await ownerPrisma.refreshToken.deleteMany({ where: { userId: { in: createdUserIds } } });
@@ -197,10 +206,41 @@ describe('Production Readiness: Hardening, QTask, Missing APIs & RLS', () => {
   });
 
   it('persists QTask records in Postgres with pagination, filters, and Employee/Manager/Director RLS', async () => {
-    // Employee B creates own task in Dept B -> succeeds
-    const empBCreate = await request(app.getHttpServer())
+    // Non-DIRECTOR roles (EMPLOYEE & MANAGER) cannot create tasks for themselves -> 403
+    await request(app.getHttpServer())
       .post('/org/tasks')
       .set('Authorization', `Bearer ${empBToken}`)
+      .send({
+        title: `Self Task EmpB ${runId}`,
+        what: `Khong duoc tu tao ${runId}`,
+        who: employeeBId,
+        when: '2026-11-25',
+        where: 'QTask',
+        assigneeId: employeeBId,
+        departmentId: deptBId,
+        projectId,
+      })
+      .expect(403);
+
+    await request(app.getHttpServer())
+      .post('/org/tasks')
+      .set('Authorization', `Bearer ${managerToken}`)
+      .send({
+        title: `Self Task MgrA ${runId}`,
+        what: `Quan ly tu giao cho minh ${runId}`,
+        who: managerAId,
+        when: '2026-11-25',
+        where: 'QTask',
+        assigneeId: managerAId,
+        departmentId: deptAId,
+        projectId,
+      })
+      .expect(403);
+
+    // Director assigns task to Employee B in Dept B -> succeeds
+    const empBCreate = await request(app.getHttpServer())
+      .post('/org/tasks')
+      .set('Authorization', `Bearer ${directorToken}`)
       .send({
         title: `Task EmpB ${runId}`,
         what: `Kiem tra don hang B ${runId}`,
@@ -210,6 +250,7 @@ describe('Production Readiness: Hardening, QTask, Missing APIs & RLS', () => {
         status: 'Đang làm',
         assigneeId: employeeBId,
         departmentId: deptBId,
+        projectId,
       })
       .expect(201);
     const taskBId = empBCreate.body.task.id as string;
@@ -256,6 +297,7 @@ describe('Production Readiness: Hardening, QTask, Missing APIs & RLS', () => {
         status: 'Đang làm',
         assigneeId: employeeAId,
         departmentId: deptAId,
+        projectId,
       })
       .expect(201);
     const taskA1Id = mgrCreate1.body.task.id as string;
@@ -263,7 +305,7 @@ describe('Production Readiness: Hardening, QTask, Missing APIs & RLS', () => {
 
     const mgrCreate2 = await request(app.getHttpServer())
       .post('/org/tasks')
-      .set('Authorization', `Bearer ${managerToken}`)
+      .set('Authorization', `Bearer ${directorToken}`)
       .send({
         title: `Task DeptA Beta ${runId}`,
         what: `Duyet ho so Beta ${runId}`,
@@ -273,6 +315,7 @@ describe('Production Readiness: Hardening, QTask, Missing APIs & RLS', () => {
         status: 'Chờ duyệt',
         assigneeId: managerAId,
         departmentId: deptAId,
+        projectId,
       })
       .expect(201);
     const taskA2Id = mgrCreate2.body.task.id as string;

@@ -41,6 +41,7 @@ export const qcrmStyles = stylex.create({
     width: '100%',
     minWidth: 0,
     overflow: 'hidden',
+    contain: 'layout style',
   },
   cardHeadBar: {
     display: 'flex',
@@ -87,16 +88,24 @@ export const qcrmStyles = stylex.create({
     alignItems: 'flex-end',
     justifyContent: 'space-between',
     gap: spacingVars['--spacing-3'],
-    paddingTop: spacingVars['--spacing-3'],
-    paddingInline: spacingVars['--spacing-5'],
+    paddingTop: spacingVars['--spacing-2'],
+    paddingInline: spacingVars['--spacing-3'],
     borderBottomWidth: borderVars['--border-width'],
     borderBottomStyle: 'solid',
     borderBottomColor: colorVars['--color-border'],
   },
   tabStripWrap: {
     minWidth: 0,
+    width: '100%',
     flexGrow: 1,
     flexShrink: 1,
+  },
+  headerSearchItem: {
+    width: '100%',
+    '@media (min-width: 640px)': {
+      width: '230px',
+      flexShrink: 0,
+    },
   },
   toolbarSearch: {
     width: '100%',
@@ -109,6 +118,12 @@ export const qcrmStyles = stylex.create({
   tableScroll: {
     width: '100%',
     overflowX: 'auto',
+  },
+  titleColCell: {
+    minWidth: '180px',
+  },
+  cellSubtext: {
+    marginTop: spacingVars['--spacing-0-5'],
   },
   emptyPad: {
     paddingBlock: spacingVars['--spacing-6'],
@@ -307,6 +322,10 @@ export const qcrmStyles = stylex.create({
     borderColor: colorVars['--color-border'],
     borderRadius: radiusVars['--radius-element'],
     backgroundColor: colorVars['--color-background-muted'],
+  },
+  overviewListItemDeferred: {
+    contentVisibility: 'auto',
+    containIntrinsicSize: 'auto 68px',
   },
   overviewListMain: {
     minWidth: 0,

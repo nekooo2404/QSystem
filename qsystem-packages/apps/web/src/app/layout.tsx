@@ -2,10 +2,21 @@ import './layers.css';
 import './globals.css';
 import * as stylex from '@stylexjs/stylex';
 import type { Metadata } from 'next';
-import { headers } from 'next/headers';
+import { cookies, headers } from 'next/headers';
 import { Be_Vietnam_Pro, IBM_Plex_Mono, IBM_Plex_Sans } from 'next/font/google';
 import { ToastRegion } from '../components/ToastHost';
 import { ThemeProvider } from '../lib/theme';
+import {
+  THEME_PRESET_STORAGE_KEY,
+  THEME_RESOLVED_COOKIE,
+  THEME_STORAGE_KEY,
+  parseThemeMode,
+  parseThemePreference,
+  parseThemePreset,
+  type ThemeMode,
+  type ThemePreference,
+  type ThemePresetSlug,
+} from '../lib/theme-constants';
 
 const layoutStyles = stylex.create({
   body: {
@@ -44,14 +55,23 @@ export const metadata: Metadata = {
 };
 
 // Runs before first paint so an existing light, system, or preset preference never flashes.
-// Synchronizes `data-theme`, `data-astryx-theme`, and `<meta name="color-scheme">` immediately.
-const THEME_SCRIPT = `(function(){var p='dark',t='dark',c='dark',pr='qsystem';try{var s=localStorage.getItem('qsystem-theme');if(s==='light'){p='light';t='light';c='light';}else if(s==='system'){p='system';c='light dark';t=window.matchMedia&&window.matchMedia('(prefers-color-scheme: light)').matches?'light':'dark';}var sp=localStorage.getItem('qsystem-theme-preset');if(sp==='qsystem'||sp==='stone'||sp==='neutral'){pr=sp;}}catch(e){}document.documentElement.setAttribute('data-theme',t);document.documentElement.setAttribute('data-astryx-theme',pr);var m=document.querySelector('meta[name="color-scheme"]');if(m)m.setAttribute('content',c);})();`;
+// Synchronizes `data-theme`, `data-astryx-theme`, `<meta name="color-scheme">`, and SSR cookies.
+const THEME_SCRIPT = `(function(){var p='dark',t='dark',c='dark',pr='qsystem';try{var s=localStorage.getItem('qsystem-theme');if(s==='light'){p='light';t='light';c='light';}else if(s==='system'){p='system';c='light dark';t=window.matchMedia&&window.matchMedia('(prefers-color-scheme: light)').matches?'light':'dark';}var sp=localStorage.getItem('qsystem-theme-preset');if(sp==='qsystem'||sp==='stone'||sp==='neutral'){pr=sp;}var sec=location.protocol==='https:'?'; Secure':'';document.cookie='qsystem-theme='+p+'; path=/; max-age=31536000; SameSite=Lax'+sec;document.cookie='qsystem-theme-resolved='+t+'; path=/; max-age=31536000; SameSite=Lax'+sec;document.cookie='qsystem-theme-preset='+pr+'; path=/; max-age=31536000; SameSite=Lax'+sec;}catch(e){}document.documentElement.setAttribute('data-theme',t);document.documentElement.setAttribute('data-astryx-theme',pr);var m=document.querySelector('meta[name="color-scheme"]');if(m)m.setAttribute('content',c);})();`;
 
 export default async function RootLayout({ children }: { children: React.ReactNode }) {
   let nonce: string | undefined;
+  let initialPreference: ThemePreference = 'dark';
+  let initialTheme: ThemeMode = 'dark';
+  let initialPreset: ThemePresetSlug = 'qsystem';
   try {
-    const hdrs = await headers();
+    const [hdrs, cookieStore] = await Promise.all([headers(), cookies()]);
     nonce = hdrs.get('x-nonce') ?? undefined;
+    initialPreference = parseThemePreference(cookieStore.get(THEME_STORAGE_KEY)?.value);
+    initialTheme =
+      initialPreference === 'system'
+        ? parseThemeMode(cookieStore.get(THEME_RESOLVED_COOKIE)?.value, 'dark')
+        : initialPreference;
+    initialPreset = parseThemePreset(cookieStore.get(THEME_PRESET_STORAGE_KEY)?.value);
   } catch {
     nonce = undefined;
   }
@@ -59,18 +79,22 @@ export default async function RootLayout({ children }: { children: React.ReactNo
   return (
     <html
       lang="vi"
-      data-theme="dark"
-      data-astryx-theme="qsystem"
+      data-theme={initialTheme}
+      data-astryx-theme={initialPreset}
       className={`${ibmPlexSans.variable} ${beVietnamPro.variable} ${ibmPlexMono.variable}`}
       suppressHydrationWarning
     >
       <head>
-        <meta name="color-scheme" content="dark light" />
+        <meta name="color-scheme" content={initialPreference === 'system' ? 'light dark' : initialTheme} />
         <meta name="text-scale" content="scale" />
         <script nonce={nonce} suppressHydrationWarning dangerouslySetInnerHTML={{ __html: THEME_SCRIPT }} />
       </head>
       <body {...stylex.props(layoutStyles.body)}>
-        <ThemeProvider>
+        <ThemeProvider
+          initialPreference={initialPreference}
+          initialTheme={initialTheme}
+          initialPreset={initialPreset}
+        >
           {children}
           <ToastRegion position="bottom-right" />
         </ThemeProvider>

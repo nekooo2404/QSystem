@@ -1,8 +1,9 @@
 'use client';
 
 import * as React from 'react';
+import dynamic from 'next/dynamic';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
-import { ChevronLeft, ChevronRight, Download, Plus, Search } from 'lucide-react';
+import { Building2, ChevronLeft, ChevronRight, Download, Plus, Search } from 'lucide-react';
 import { Avatar } from '@astryxdesign/core/Avatar';
 import { Badge, type BadgeVariant } from '@astryxdesign/core/Badge';
 import { Button } from '@astryxdesign/core/Button';
@@ -34,9 +35,43 @@ import { formatRole } from '../../lib/adapters/notifications.adapter';
 import { getLocalDateIso } from '../../lib/date';
 import { EmptyState, ErrorState, KpiGrid, LoadingSkeleton, PageHeader, toast } from '../ui';
 import { CreateUserModal } from './CreateUserModal';
-import { QhrmAttendance } from './QhrmAttendance';
-import { QhrmLeave } from './QhrmLeave';
-import { QhrmOverview } from './QhrmOverview';
+import { HrmEmployeeProfileDrawer } from './HrmEmployeeProfileDrawer';
+import { HrmOrgChart } from './HrmOrgChart';
+
+const QhrmAttendance = dynamic(
+  () => import('./QhrmAttendance').then((mod) => mod.QhrmAttendance),
+  { loading: () => <LoadingSkeleton rows={5} label="Đang tải bảng chấm công" /> },
+);
+
+const QhrmLeave = dynamic(
+  () => import('./QhrmLeave').then((mod) => mod.QhrmLeave),
+  { loading: () => <LoadingSkeleton rows={5} label="Đang tải đơn nghỉ phép" /> },
+);
+
+const QhrmOverview = dynamic(
+  () => import('./QhrmOverview').then((mod) => mod.QhrmOverview),
+  { loading: () => <LoadingSkeleton rows={5} label="Đang tải tổng quan nhân sự" /> },
+);
+
+const QhrmPayroll = dynamic(
+  () => import('./QhrmPayroll').then((mod) => mod.QhrmPayroll),
+  { loading: () => <LoadingSkeleton rows={5} label="Đang tải bảng lương" /> },
+);
+
+const QhrmRecruitment = dynamic(
+  () => import('./QhrmRecruitment').then((mod) => mod.QhrmRecruitment),
+  { loading: () => <LoadingSkeleton rows={5} label="Đang tải tuyển dụng & onboarding" /> },
+);
+
+const QhrmPerformance = dynamic(
+  () => import('./QhrmPerformance').then((mod) => mod.QhrmPerformance),
+  { loading: () => <LoadingSkeleton rows={5} label="Đang tải đánh giá hiệu suất & đào tạo" /> },
+);
+
+const QhrmAnalytics = dynamic(
+  () => import('./QhrmAnalytics').then((mod) => mod.QhrmAnalytics),
+  { loading: () => <LoadingSkeleton rows={5} label="Đang tải báo cáo nhân sự" /> },
+);
 import {
   ATTENDANCE_STORAGE_KEY,
   computeLeaveBalances,
@@ -343,7 +378,15 @@ const SAMPLE_USERS: OrgUser[] = [
   },
 ];
 
-type OrgMuc = 'tong-quan' | 'phong-ban' | 'cham-cong' | 'nghi-phep';
+type OrgMuc =
+  | 'tong-quan'
+  | 'phong-ban'
+  | 'cham-cong'
+  | 'nghi-phep'
+  | 'bang-luong'
+  | 'tuyen-dung'
+  | 'hieu-suat'
+  | 'bao-cao';
 
 const MUC_META: Record<
   OrgMuc,
@@ -372,6 +415,30 @@ const MUC_META: Record<
     sub: 'Danh sách nhân sự đang nghỉ phép trong ngày',
     cardPrefix: 'Nghỉ phép',
     badge: 'Đang nghỉ phép',
+  },
+  'bang-luong': {
+    heading: 'Bảng lương & Phiếu lương',
+    sub: 'Quản lý bảng lương, BHXH/BHYT/BHTN và thuế TNCN lũy tiến 7 bậc theo Luật Việt Nam',
+    cardPrefix: 'Bảng lương',
+    badge: 'Kỳ lương tháng',
+  },
+  'tuyen-dung': {
+    heading: 'Tuyển dụng & Onboarding',
+    sub: 'Quản lý tin tuyển dụng, hồ sơ ứng viên, phỏng vấn và checklist hội nhập / bàn giao',
+    cardPrefix: 'Tuyển dụng',
+    badge: 'Tuyển dụng & Hội nhập',
+  },
+  'hieu-suat': {
+    heading: 'Hiệu suất & Đào tạo',
+    sub: 'Đánh giá hiệu suất KPI/OKR, phản hồi 360° và đào tạo nội bộ',
+    cardPrefix: 'Hiệu suất',
+    badge: 'KPI/OKR & Đào tạo',
+  },
+  'bao-cao': {
+    heading: 'Báo cáo & Phân tích HRM',
+    sub: 'Dashboard chỉ số nhân sự tổng hợp và quản trị lưu trữ dữ liệu',
+    cardPrefix: 'Báo cáo',
+    badge: 'Báo cáo HRM',
   },
 };
 
@@ -419,12 +486,11 @@ function EmployeeDetailDialog({
         if (!open) onClose();
       }}
       width={480}
-      padding={0}
+      padding={5}
       purpose="info"
     >
       {row ? (
         <Layout
-          height="auto"
           header={
             <DialogHeader
               title="Hồ sơ nhân sự"
@@ -472,7 +538,7 @@ function EmployeeDetailDialog({
             </LayoutContent>
           }
           footer={
-            <LayoutFooter padding={4} hasDivider>
+            <LayoutFooter hasDivider>
               <div {...stylex.props(qhrmStyles.modalFooterBar)}>
                 <Button
                   variant="secondary"
@@ -521,6 +587,8 @@ export function QhrmDirectory({ me }: { me: MeResponse }) {
   const [loadError, setLoadError] = React.useState<string | null>(null);
   const [extraCreatedCount, setExtraCreatedCount] = React.useState(0);
   const [sampleActiveDelta, setSampleActiveDelta] = React.useState(0);
+  const [hrmProfileUserId, setHrmProfileUserId] = React.useState<string | null>(null);
+  const [showOrgChart, setShowOrgChart] = React.useState(false);
   const [sampleLeaveDelta, setSampleLeaveDelta] = React.useState(0);
   const [extraDeptCounts, setExtraDeptCounts] = React.useState<Record<string, number>>({});
 
@@ -544,7 +612,11 @@ export function QhrmDirectory({ me }: { me: MeResponse }) {
     rawMuc === 'tong-quan' ||
     rawMuc === 'phong-ban' ||
     rawMuc === 'cham-cong' ||
-    rawMuc === 'nghi-phep'
+    rawMuc === 'nghi-phep' ||
+    rawMuc === 'bang-luong' ||
+    rawMuc === 'tuyen-dung' ||
+    rawMuc === 'hieu-suat' ||
+    rawMuc === 'bao-cao'
       ? rawMuc
       : null;
 
@@ -859,6 +931,7 @@ export function QhrmDirectory({ me }: { me: MeResponse }) {
           body: JSON.stringify({ name: trimmed }),
         });
         const nextDepts = [...(departments ?? []), created];
+        invalidateApiCache('/api/org/departments');
         setDepartments(nextDepts);
         setNewDeptName('');
         setAddingDept(false);
@@ -1268,6 +1341,22 @@ export function QhrmDirectory({ me }: { me: MeResponse }) {
     );
   }
 
+  if (activeMuc === 'bang-luong') {
+    return <QhrmPayroll me={me} />;
+  }
+
+  if (activeMuc === 'tuyen-dung') {
+    return <QhrmRecruitment me={me} users={usersForStore} departments={departments} />;
+  }
+
+  if (activeMuc === 'hieu-suat') {
+    return <QhrmPerformance me={me} users={usersForStore} />;
+  }
+
+  if (activeMuc === 'bao-cao') {
+    return <QhrmAnalytics me={me} />;
+  }
+
   if (activeMuc === 'tong-quan') {
     return (
       <>
@@ -1323,8 +1412,13 @@ export function QhrmDirectory({ me }: { me: MeResponse }) {
     return [
       {
         id: 'detail',
-        label: 'Xem hồ sơ chi tiết',
+        label: 'Xem thông tin nhanh',
         onClick: () => setDetailUserId(row.user.id),
+      },
+      {
+        id: 'hrm-profile',
+        label: 'Hồ sơ nhân sự (CCCD, HĐLĐ, Tài liệu)',
+        onClick: () => setHrmProfileUserId(row.user.id),
       },
       {
         id: 'copy-email',
@@ -1362,6 +1456,12 @@ export function QhrmDirectory({ me }: { me: MeResponse }) {
         actions={
           <>
             <Button
+              variant={showOrgChart ? 'primary' : 'secondary'}
+              label={showOrgChart ? 'Danh bạ nhân sự' : 'Sơ đồ tổ chức'}
+              icon={<Building2 size={16} strokeWidth={1.5} aria-hidden="true" />}
+              onClick={() => setShowOrgChart((v) => !v)}
+            />
+            <Button
               variant="secondary"
               label="Xuất danh sách"
               icon={<Download size={16} strokeWidth={1.5} aria-hidden="true" />}
@@ -1378,6 +1478,10 @@ export function QhrmDirectory({ me }: { me: MeResponse }) {
           </>
         }
       />
+
+      {showOrgChart ? (
+        <HrmOrgChart onSelectUser={(uid) => setHrmProfileUserId(uid)} />
+      ) : null}
 
       <KpiGrid
         ariaLabel="Thống kê nhân sự"
@@ -1676,6 +1780,11 @@ export function QhrmDirectory({ me }: { me: MeResponse }) {
       />
 
       {createUserModalNode}
+      <HrmEmployeeProfileDrawer
+        userId={hrmProfileUserId}
+        me={me}
+        onClose={() => setHrmProfileUserId(null)}
+      />
     </section>
   );
 }

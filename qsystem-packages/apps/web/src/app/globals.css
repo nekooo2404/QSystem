@@ -4,7 +4,14 @@
 
 @layer app {
   :root {
+    color-scheme: light dark;
     accent-color: var(--color-accent);
+    caret-color: var(--color-accent);
+  }
+
+  ::selection {
+    background: var(--color-accent-muted);
+    color: var(--color-text-primary);
   }
 
   html,
@@ -17,14 +24,40 @@
     color: var(--color-text-primary);
   }
 
+  h1,
+  h2,
+  h3,
+  h4,
+  h5,
+  h6,
+  th {
+    text-wrap: balance;
+  }
+
+  p,
+  blockquote,
+  .qsocial-story-viewer-caption {
+    text-wrap: pretty;
+  }
+
+  dialog:modal,
+  dialog::backdrop {
+    overscroll-behavior: contain;
+  }
+
   @supports (scrollbar-color: auto) {
     html {
-      scrollbar-width: thin;
-      scrollbar-color: var(--color-border-emphasized) transparent;
+      scrollbar-width: auto;
+      scrollbar-color: var(--color-text-secondary) transparent;
     }
   }
 
   @supports not (scrollbar-color: auto) {
+    html,
+    body {
+      scrollbar-width: auto;
+    }
+
     html::-webkit-scrollbar,
     body::-webkit-scrollbar {
       width: 10px;
@@ -39,15 +72,15 @@
     html::-webkit-scrollbar-thumb,
     body::-webkit-scrollbar-thumb {
       min-height: 44px;
-      border: 3px solid transparent;
+      border: 2px solid transparent;
       border-radius: 999px;
-      background: var(--color-border-emphasized);
+      background: var(--color-text-secondary);
       background-clip: padding-box;
     }
 
     html::-webkit-scrollbar-thumb:hover,
     body::-webkit-scrollbar-thumb:hover {
-      background: var(--color-text-secondary);
+      background: var(--color-text-primary);
       background-clip: padding-box;
     }
 
@@ -59,6 +92,57 @@
     }
   }
 
+  /* Keep Astryx theme badge & destructive button color pairs intact when app
+     StyleX atomic fill rules emit unlayered above `@layer astryx-theme`. */
+  :is([data-astryx-theme='qsystem'], [data-astryx-theme='stone'])
+    .astryx-badge[data-variant='info'] {
+    --color-info: var(--color-background-blue);
+    --color-on-info: var(--color-text-blue);
+  }
+
+  :is([data-astryx-theme='qsystem'], [data-astryx-theme='stone'], [data-astryx-theme='neutral'])
+    .astryx-badge[data-variant='neutral'] {
+    --color-neutral: var(--color-background-gray);
+    --color-text-primary: var(--color-text-gray);
+  }
+
+  :is([data-astryx-theme='qsystem'], [data-astryx-theme='stone'])
+    .astryx-badge[data-variant='success'],
+  :is([data-astryx-theme='qsystem'], [data-astryx-theme='stone'])
+    .astryx-field-status[data-type='success'] {
+    --color-success: var(--color-background-green);
+    --color-on-success: var(--color-text-green);
+    --color-success-muted: var(--color-background-green);
+    --color-on-success-muted: var(--color-text-green);
+  }
+
+  :is([data-astryx-theme='qsystem'], [data-astryx-theme='stone'])
+    .astryx-badge[data-variant='warning'],
+  :is([data-astryx-theme='qsystem'], [data-astryx-theme='stone'])
+    .astryx-field-status[data-type='warning'] {
+    --color-warning: var(--color-background-yellow);
+    --color-on-warning: var(--color-text-yellow);
+    --color-warning-muted: var(--color-background-yellow);
+    --color-on-warning-muted: var(--color-text-yellow);
+  }
+
+  :is([data-astryx-theme='qsystem'], [data-astryx-theme='stone'])
+    .astryx-badge[data-variant='error'],
+  :is([data-astryx-theme='qsystem'], [data-astryx-theme='stone'])
+    .astryx-field-status[data-type='error'],
+  :is([data-astryx-theme='qsystem'], [data-astryx-theme='stone'])
+    .astryx-button[data-variant='destructive'] {
+    --color-error: var(--color-background-red);
+    --color-on-error: var(--color-text-red);
+    --color-error-muted: var(--color-background-red);
+    --color-on-error-muted: var(--color-text-red);
+  }
+
+  [data-astryx-theme='neutral'] .astryx-button[data-variant='destructive'] {
+    --color-error: var(--color-error-muted);
+    --color-on-error: var(--color-on-error-muted);
+  }
+
   /* Codes, dates, timestamps and counters align digit-to-digit everywhere. */
   code,
   time,
@@ -67,4 +151,1793 @@
   table th {
     font-variant-numeric: tabular-nums;
   }
+
+/* QSocial Reaction Picker Popover (modern-web-guidance: viewport-aware-dropdowns) */
+.qsocial-reaction-wrap {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
 }
+
+.qsocial-reaction-emoji-inline {
+  font-size: 1rem;
+  line-height: 1;
+}
+
+.qsocial-reaction-picker-trigger {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--color-icon-secondary, currentColor);
+  cursor: pointer;
+}
+
+.qsocial-reaction-picker-trigger:hover {
+  background: var(--color-overlay-hover, rgba(127, 127, 127, 0.12));
+  color: var(--color-text-primary, currentColor);
+}
+
+.qsocial-reaction-summary {
+  font-size: 0.85rem;
+  line-height: 1;
+  letter-spacing: -1px;
+}
+
+.qsocial-reaction-popover {
+  padding: 6px 8px;
+  border: 1px solid var(--color-border, #d4d4d8);
+  border-radius: 999px;
+  background: var(--color-background-surface, #ffffff);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.14);
+}
+
+.qsocial-reaction-popover:is(:popover-open, .\:popover-open),
+.qsocial-reaction-popover.qsocial-reaction-popover-open {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.qsocial-reaction-popover:not(:popover-open):not(.\:popover-open):not(.qsocial-reaction-popover-open) {
+  display: none;
+}
+
+@supports (position-area: block-start) {
+  .qsocial-reaction-popover[popover] {
+    inset: auto;
+    margin: 0 0 6px 0;
+    position-area: block-start span-inline-end;
+    position-try-fallbacks: flip-block, flip-inline, flip-block flip-inline;
+  }
+}
+
+@supports not (position-area: block-start) {
+  .qsocial-reaction-popover.qsocial-reaction-popover-open {
+    position: absolute;
+    bottom: calc(100% + 6px);
+    left: 0;
+    z-index: 30;
+  }
+}
+
+.qsocial-reaction-option {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: 999px;
+  background: transparent;
+  font-size: 1.125rem;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.qsocial-reaction-option:hover {
+  background: var(--color-overlay-hover, rgba(127, 127, 127, 0.12));
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .qsocial-reaction-option {
+    transition: transform 120ms ease, background-color 120ms ease;
+  }
+
+  .qsocial-reaction-option:hover {
+    transform: scale(1.18);
+  }
+}
+
+.qsocial-reaction-option-active {
+  background: var(--color-accent-muted, rgba(59, 130, 246, 0.14));
+  border-color: var(--color-accent, #2563eb);
+}
+
+.qsocial-hashtag-token {
+  appearance: none;
+  border: 0;
+  padding: 0;
+  background: transparent;
+  color: var(--color-text-accent, #2563eb);
+  font: inherit;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.qsocial-hashtag-token:hover {
+  text-decoration: underline;
+}
+
+.qsocial-mention-token {
+  color: var(--color-text-accent, #2563eb);
+  font-weight: 600;
+}
+
+
+/* QSocial Media Gallery & Light-Dismiss Dialog (modern-web-guidance: light-dismiss-a-dialog, optimize-image-priority) */
+.qsocial-media-block {
+  display: grid;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.qsocial-media-grid {
+  display: grid;
+  gap: 6px;
+}
+
+.qsocial-media-grid-1 {
+  grid-template-columns: 1fr;
+}
+
+.qsocial-media-grid-multi {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.qsocial-media-tile {
+  position: relative;
+  overflow: hidden;
+  border-radius: 10px;
+  background: var(--color-background-muted, #f4f4f5);
+}
+
+.qsocial-media-img-btn {
+  appearance: none;
+  display: block;
+  width: 100%;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+}
+
+.qsocial-media-img,
+.qsocial-media-video {
+  display: block;
+  width: 100%;
+  max-height: 360px;
+  object-fit: cover;
+  border-radius: 10px;
+}
+
+.qsocial-media-grid-multi .qsocial-media-img,
+.qsocial-media-grid-multi .qsocial-media-video {
+  aspect-ratio: 4 / 3;
+  max-height: 220px;
+}
+
+.qsocial-media-overflow {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  background: rgba(0, 0, 0, 0.55);
+  color: #ffffff;
+  font-size: 1.5rem;
+  font-weight: 700;
+}
+
+.qsocial-file-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.qsocial-file-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 10px;
+  border: 1px solid var(--color-border, #d4d4d8);
+  border-radius: 8px;
+  background: var(--color-background-muted, #f4f4f5);
+  color: var(--color-text-primary, inherit);
+  font-size: 0.875rem;
+  text-decoration: none;
+}
+
+.qsocial-file-link:hover {
+  text-decoration: underline;
+}
+
+.qsocial-lightbox-dialog {
+  max-width: min(92vw, 960px);
+  max-height: 90vh;
+  padding: 0;
+  border: 1px solid var(--color-border, #3f3f46);
+  border-radius: 12px;
+  background: var(--color-background-surface, #18181b);
+  color: var(--color-text-primary, #f4f4f5);
+  overflow: hidden;
+}
+
+.qsocial-lightbox-dialog::backdrop {
+  background-color: rgba(0, 0, 0, 0.72);
+  backdrop-filter: blur(2px);
+}
+
+.qsocial-lightbox-inner {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+}
+
+.qsocial-lightbox-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 14px;
+  border-bottom: 1px solid var(--color-border, #27272a);
+}
+
+.qsocial-lightbox-caption {
+  font-size: 0.875rem;
+  font-weight: 500;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.qsocial-lightbox-close,
+.qsocial-lightbox-nav {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 34px;
+  border: 1px solid var(--color-border, #3f3f46);
+  border-radius: 999px;
+  background: var(--color-background-muted, rgba(255, 255, 255, 0.08));
+  color: inherit;
+  cursor: pointer;
+}
+
+.qsocial-lightbox-stage {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  padding: 16px;
+}
+
+.qsocial-lightbox-media {
+  max-width: min(76vw, 820px);
+  max-height: 74vh;
+  object-fit: contain;
+  border-radius: 8px;
+}
+
+/* QSocial Phase 5 — Realtime Chat UI
+   (modern-web-guidance: scroll-target-on-load, customize-scrollbar-color-and-thickness, form-fields-automatically-fit-contents) */
+.qsocial-chat-shell {
+  display: grid;
+  grid-template-columns: minmax(260px, 320px) minmax(0, 1fr);
+  gap: 16px;
+  height: calc(100dvh - 128px);
+  min-height: 520px;
+}
+
+@media (max-width: 860px) {
+  .qsocial-chat-shell {
+    grid-template-columns: 1fr;
+    height: auto;
+    min-height: 540px;
+  }
+}
+
+.qsocial-chat-pane {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+  min-height: 0;
+  border: 1px solid var(--color-border, #e4e4e7);
+  border-radius: 12px;
+  background: var(--color-background-surface, #ffffff);
+  overflow: hidden;
+}
+
+.qsocial-chat-thread-pane {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  min-height: 0;
+  border: 1px solid var(--color-border, #e4e4e7);
+  border-radius: 12px;
+  background: var(--color-background-surface, #ffffff);
+  overflow: hidden;
+}
+
+.qsocial-chat-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 16px;
+  border-bottom: 1px solid var(--color-border, #e4e4e7);
+}
+
+.qsocial-chat-scroller {
+  --scrollbar-thumb: var(--color-text-secondary);
+  --scrollbar-track: transparent;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: auto;
+  scrollbar-color: var(--scrollbar-thumb) var(--scrollbar-track);
+}
+
+@supports not (scrollbar-color: auto) {
+  .qsocial-chat-scroller {
+    scrollbar-width: auto;
+  }
+
+  .qsocial-chat-scroller::-webkit-scrollbar {
+    width: 8px;
+    height: 8px;
+  }
+
+  .qsocial-chat-scroller::-webkit-scrollbar-thumb {
+    border-radius: 999px;
+    background: var(--scrollbar-thumb);
+  }
+
+  .qsocial-chat-scroller::-webkit-scrollbar-track {
+    background: var(--scrollbar-track);
+  }
+}
+
+.qsocial-chat-conv-btn {
+  appearance: none;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 10px 14px;
+  border: 0;
+  border-bottom: 1px solid var(--color-border);
+  background: transparent;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.qsocial-chat-conv-btn:hover {
+  background: var(--color-overlay-hover, rgba(127, 127, 127, 0.08));
+}
+
+.qsocial-chat-conv-btn-active {
+  background: var(--color-accent-muted, rgba(37, 99, 235, 0.1));
+}
+
+.qsocial-chat-messages {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 16px;
+}
+
+.qsocial-chat-msg-row {
+  display: flex;
+  align-items: flex-end;
+  gap: 8px;
+  max-width: 82%;
+}
+
+.qsocial-chat-msg-row-own {
+  align-self: flex-end;
+  flex-direction: row-reverse;
+}
+
+.qsocial-chat-msg-latest {
+  scroll-initial-target: nearest;
+}
+
+.qsocial-chat-bubble {
+  padding: 9px 13px;
+  border-radius: 14px;
+  background: var(--color-background-muted, #f4f4f5);
+  color: var(--color-text-primary, inherit);
+  font-size: 0.9375rem;
+  line-height: 1.45;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.qsocial-chat-bubble-own {
+  background: var(--color-accent, #2563eb);
+  color: var(--color-on-accent, #ffffff);
+}
+
+.qsocial-chat-bubble-revoked {
+  background: transparent;
+  border: 1px dashed var(--color-border, #d4d4d8);
+  color: var(--color-text-secondary, #71717a);
+  font-style: italic;
+}
+
+.qsocial-chat-media-img {
+  display: block;
+  width: 240px;
+  max-width: 100%;
+  aspect-ratio: 4 / 3;
+  object-fit: cover;
+  border-radius: 10px;
+  margin-top: 6px;
+}
+
+.qsocial-chat-composer {
+  display: flex;
+  align-items: flex-end;
+  gap: 8px;
+  padding: 12px 16px;
+  border-top: 1px solid var(--color-border, #e4e4e7);
+  background: var(--color-background-surface, #ffffff);
+}
+
+.qsocial-chat-composer-input {
+  field-sizing: content;
+  width: 100%;
+  height: auto;
+  min-block-size: 2.5lh;
+  max-block-size: 8lh;
+  padding: 8px 12px;
+  border: 1px solid var(--color-border, #d4d4d8);
+  border-radius: 10px;
+  background: var(--color-background-body, #ffffff);
+  color: var(--color-text-primary, inherit);
+  font: inherit;
+  line-height: 1.45;
+  resize: none;
+}
+
+.qsocial-chat-composer-input:focus-visible {
+  outline: 2px solid var(--color-accent, #2563eb);
+  outline-offset: 1px;
+}
+
+.qsocial-sr-only:where(:not(:focus-within, :active)) {
+  position: absolute;
+  inline-size: 1px;
+  block-size: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* QSocial Phase 5 — Facebook-style Floating Messenger Dock, Windows & Chat Heads */
+.qsocial-messenger-top-dot {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  width: 8px;
+  height: 8px;
+  border-radius: 999px;
+  background: var(--color-accent, #2563eb);
+  box-shadow: 0 0 0 2px var(--color-background-surface, #ffffff);
+  pointer-events: none;
+}
+
+.qsocial-messenger-dock {
+  position: fixed;
+  right: 16px;
+  bottom: 0;
+  z-index: 60;
+  display: flex;
+  align-items: flex-end;
+  gap: 12px;
+  pointer-events: none;
+}
+
+.qsocial-messenger-windows {
+  display: flex;
+  align-items: flex-end;
+  gap: 12px;
+  pointer-events: none;
+}
+
+.qsocial-messenger-win {
+  --messenger-accent: var(--color-accent);
+  --messenger-accent-gradient: var(--color-accent);
+  pointer-events: auto;
+  display: flex;
+  flex-direction: column;
+  width: 328px;
+  height: 446px;
+  max-height: calc(100dvh - 76px);
+  border: 1px solid var(--color-border, #d4d4d8);
+  border-bottom: 0;
+  border-radius: 12px 12px 0 0;
+  background: var(--color-background-surface, #ffffff);
+  color: var(--color-text-primary, inherit);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.22);
+  overflow: hidden;
+}
+
+.qsocial-messenger-win[data-theme='purple'] {
+  --messenger-accent: #7c3aed;
+  --messenger-accent-gradient: linear-gradient(135deg, #7c3aed, #5b21b6);
+}
+
+.qsocial-messenger-win[data-theme='emerald'] {
+  --messenger-accent: #059669;
+  --messenger-accent-gradient: linear-gradient(135deg, #059669, #047857);
+}
+
+.qsocial-messenger-win-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 10px;
+  border-bottom: 1px solid var(--color-border, #e4e4e7);
+  background: var(--color-background-surface, #ffffff);
+}
+
+.qsocial-messenger-win-user {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  flex: 1;
+}
+
+.qsocial-messenger-online-dot {
+  position: absolute;
+  right: -1px;
+  bottom: -1px;
+  width: 9px;
+  height: 9px;
+  border-radius: 999px;
+  background: #22c55e;
+  border: 2px solid var(--color-background-surface, #ffffff);
+}
+
+.qsocial-messenger-win-title {
+  font-size: 0.875rem;
+  font-weight: 600;
+  line-height: 1.25;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.qsocial-messenger-win-sub {
+  font-size: 0.75rem;
+  color: var(--color-text-secondary, #71717a);
+  line-height: 1.2;
+}
+
+.qsocial-messenger-win-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  flex-shrink: 0;
+}
+
+.qsocial-messenger-icon-btn {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--messenger-accent);
+  cursor: pointer;
+}
+
+.qsocial-messenger-icon-btn:hover {
+  background: var(--color-overlay-hover, rgba(127, 127, 127, 0.14));
+}
+
+.qsocial-messenger-subbar {
+  display: grid;
+  gap: 6px;
+  padding: 8px 10px;
+  border-bottom: 1px solid var(--color-border, #e4e4e7);
+  background: var(--color-background-muted, #f4f4f5);
+}
+
+.qsocial-messenger-thread {
+  flex: 1;
+  min-height: 0;
+  padding: 10px;
+  background: var(--color-background-body, #fafafa);
+}
+
+.qsocial-messenger-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 100%;
+  text-align: center;
+  padding: 20px;
+}
+
+.qsocial-messenger-msg-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.qsocial-messenger-time-divider {
+  align-self: center;
+  margin: 6px 0 2px;
+  font-size: 0.7rem;
+  color: var(--color-text-secondary, #71717a);
+  font-variant-numeric: tabular-nums;
+}
+
+.qsocial-messenger-row {
+  display: flex;
+  align-items: flex-end;
+  gap: 6px;
+  max-width: 86%;
+}
+
+.qsocial-messenger-row-own {
+  align-self: flex-end;
+  flex-direction: row-reverse;
+}
+
+.qsocial-messenger-bubble-col {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+
+.qsocial-messenger-sender {
+  font-size: 0.72rem;
+  color: var(--color-text-secondary, #71717a);
+  padding-inline: 6px;
+}
+
+.qsocial-messenger-bubble {
+  padding: 8px 12px;
+  border-radius: 18px;
+  background: var(--color-background-muted, #e4e4e7);
+  color: var(--color-text-primary, #18181b);
+  font-size: 0.875rem;
+  line-height: 1.4;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.qsocial-messenger-bubble-own {
+  background: var(--messenger-accent-gradient);
+  color: var(--color-on-accent);
+}
+
+.qsocial-messenger-bubble-revoked {
+  background: transparent;
+  border: 1px dashed var(--color-border, #d4d4d8);
+  color: var(--color-text-secondary, #71717a);
+  font-style: italic;
+}
+
+.qsocial-messenger-media-btn {
+  appearance: none;
+  display: block;
+  border: 0;
+  padding: 0;
+  background: transparent;
+  cursor: pointer;
+}
+
+.qsocial-messenger-media-img {
+  display: block;
+  width: 210px;
+  max-width: 100%;
+  aspect-ratio: 4 / 3;
+  object-fit: cover;
+  border-radius: 12px;
+  margin-top: 4px;
+}
+
+.qsocial-messenger-msg-more {
+  opacity: 0.35;
+  transition: opacity 120ms ease;
+}
+
+.qsocial-messenger-row:hover .qsocial-messenger-msg-more,
+.qsocial-messenger-row:focus-within .qsocial-messenger-msg-more {
+  opacity: 1;
+}
+
+.qsocial-messenger-seen {
+  align-self: flex-end;
+  font-size: 0.72rem;
+  color: var(--color-text-secondary, #71717a);
+  padding-inline: 4px;
+}
+
+.qsocial-messenger-typing {
+  font-size: 0.75rem;
+  color: var(--color-text-secondary, #71717a);
+  padding-inline: 4px;
+}
+
+.qsocial-messenger-attach-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 10px;
+  border-top: 1px solid var(--color-border, #e4e4e7);
+  background: var(--color-background-muted, #f4f4f5);
+}
+
+.qsocial-messenger-foot {
+  display: flex;
+  align-items: flex-end;
+  gap: 6px;
+  padding: 8px 10px;
+  border-top: 1px solid var(--color-border, #e4e4e7);
+  background: var(--color-background-surface, #ffffff);
+}
+
+.qsocial-messenger-foot-btn {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--messenger-accent);
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.qsocial-messenger-foot-btn:hover {
+  background: var(--color-overlay-hover, rgba(127, 127, 127, 0.14));
+}
+
+.qsocial-messenger-input-wrap {
+  position: relative;
+  display: flex;
+  align-items: flex-end;
+  flex: 1;
+  min-width: 0;
+  border-radius: 18px;
+  background: var(--color-background-muted, #f4f4f5);
+  padding: 2px 4px 2px 12px;
+}
+
+.qsocial-messenger-input {
+  field-sizing: content;
+  width: 100%;
+  height: auto;
+  min-block-size: 1.5lh;
+  max-block-size: 5lh;
+  padding: 5px 4px 5px 0;
+  border: 0;
+  background: transparent;
+  color: var(--color-text-primary, inherit);
+  font: inherit;
+  font-size: 0.875rem;
+  line-height: 1.35;
+  resize: none;
+}
+
+.qsocial-messenger-input:focus {
+  outline: none;
+}
+
+.qsocial-messenger-heads {
+  pointer-events: auto;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  padding-bottom: 68px;
+}
+
+.qsocial-chat-head-wrap {
+  position: relative;
+}
+
+.qsocial-chat-head-btn {
+  appearance: none;
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 48px;
+  height: 48px;
+  padding: 0;
+  border: 2px solid var(--color-background-surface, #ffffff);
+  border-radius: 999px;
+  background: var(--color-background-surface, #ffffff);
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.24);
+  cursor: pointer;
+}
+
+.qsocial-chat-head-btn > * {
+  pointer-events: none;
+}
+
+.qsocial-chat-head-unread {
+  position: absolute;
+  top: -2px;
+  left: -2px;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: #ef4444;
+  color: #ffffff;
+  font-size: 0.7rem;
+  font-weight: 700;
+  line-height: 18px;
+  text-align: center;
+}
+
+.qsocial-chat-head-close {
+  appearance: none;
+  position: absolute;
+  top: -6px;
+  right: -6px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 1px solid var(--color-border);
+  border-radius: 999px;
+  background: var(--color-background-surface);
+  color: var(--color-text-primary);
+  cursor: pointer;
+  opacity: 0;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .qsocial-chat-head-close {
+    transition: opacity 120ms ease;
+  }
+}
+
+.qsocial-chat-head-wrap:hover .qsocial-chat-head-close,
+.qsocial-chat-head-wrap:focus-within .qsocial-chat-head-close {
+  opacity: 1;
+}
+
+.qsocial-chat-compose-fab {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 48px;
+  height: 48px;
+  border: 1px solid var(--color-border, #d4d4d8);
+  border-radius: 999px;
+  background: var(--color-background-surface, #ffffff);
+  color: var(--color-text-primary, inherit);
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.22);
+  cursor: pointer;
+}
+
+.qsocial-chat-compose-fab:hover {
+  background: var(--color-background-muted, #f4f4f5);
+}
+
+@media (max-width: 640px) {
+  .qsocial-messenger-dock {
+    right: 8px;
+    left: 8px;
+    justify-content: flex-end;
+  }
+
+  .qsocial-messenger-win {
+    width: min(328px, calc(100vw - 74px));
+    height: min(420px, calc(100dvh - 80px));
+  }
+
+  .qsocial-messenger-win:nth-child(n + 2) {
+    display: none;
+  }
+}
+
+/* QSocial Phase 6 — Stories 24h Carousel, Story Viewer Dialog & Poll Progress Bar
+   (modern-web-guidance: carousel, progress, light-dismiss-a-dialog) */
+.qsocial-stories-carousel {
+  position: relative;
+  margin-bottom: 12px;
+}
+
+.qsocial-stories-controls {
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding-inline: 8px;
+  pointer-events: none;
+}
+
+.qsocial-stories-nav-btn {
+  appearance: none;
+  pointer-events: auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 38px;
+  height: 38px;
+  padding: 0;
+  border: 1px solid var(--color-border, #d4d4d8);
+  border-radius: 999px;
+  background: var(--color-background-surface, rgba(255, 255, 255, 0.94));
+  color: var(--color-text-primary, #18181b);
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.2);
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.qsocial-stories-nav-btn:focus-visible {
+  outline: 2px solid var(--color-accent, #2563eb);
+  outline-offset: 2px;
+}
+
+.qsocial-stories-nav-btn[hidden] {
+  display: none;
+}
+
+.qsocial-stories-track {
+  display: flex;
+  gap: 8px;
+  overflow-x: auto;
+  scroll-snap-type: x proximity;
+  overscroll-behavior-x: contain;
+  touch-action: manipulation;
+  padding-bottom: 4px;
+  scrollbar-width: none;
+}
+
+.qsocial-stories-track::-webkit-scrollbar {
+  display: none;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .qsocial-stories-track {
+    scroll-behavior: smooth;
+  }
+}
+
+.qsocial-stories-track > * {
+  flex: 0 0 112px;
+  scroll-snap-align: start;
+}
+
+.qsocial-story-card {
+  appearance: none;
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  width: 112px;
+  height: 200px;
+  padding: 0;
+  border: 1px solid var(--color-border);
+  border-radius: 12px;
+  overflow: hidden;
+  background: #1e293b;
+  color: #ffffff;
+  text-align: left;
+  cursor: pointer;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .qsocial-story-card {
+    transition: transform 150ms ease;
+  }
+
+  .qsocial-story-card:hover {
+    transform: translateY(-2px);
+  }
+}
+
+.qsocial-story-card:focus-visible {
+  outline: 2px solid var(--color-accent, #2563eb);
+  outline-offset: 2px;
+}
+
+.qsocial-story-card[data-bg='blue'],
+.qsocial-story-preview-box[data-bg='blue'],
+.qsocial-story-viewer[data-bg='blue'],
+.qsocial-story-swatch[data-bg='blue'] {
+  background: linear-gradient(155deg, #2563eb 0%, #1d4ed8 55%, #1e1b4b 100%);
+}
+
+.qsocial-story-card[data-bg='purple'],
+.qsocial-story-preview-box[data-bg='purple'],
+.qsocial-story-viewer[data-bg='purple'],
+.qsocial-story-swatch[data-bg='purple'] {
+  background: linear-gradient(155deg, #9333ea 0%, #6d28d9 55%, #3b0764 100%);
+}
+
+.qsocial-story-card[data-bg='sunset'],
+.qsocial-story-preview-box[data-bg='sunset'],
+.qsocial-story-viewer[data-bg='sunset'],
+.qsocial-story-swatch[data-bg='sunset'] {
+  background: linear-gradient(155deg, #f97316 0%, #e11d48 55%, #4c0519 100%);
+}
+
+.qsocial-story-card[data-bg='emerald'],
+.qsocial-story-preview-box[data-bg='emerald'],
+.qsocial-story-viewer[data-bg='emerald'],
+.qsocial-story-swatch[data-bg='emerald'] {
+  background: linear-gradient(155deg, #10b981 0%, #047857 55%, #064e3b 100%);
+}
+
+.qsocial-story-card[data-bg='dark'],
+.qsocial-story-preview-box[data-bg='dark'],
+.qsocial-story-viewer[data-bg='dark'],
+.qsocial-story-swatch[data-bg='dark'] {
+  background: linear-gradient(155deg, #3f3f46 0%, #18181b 100%);
+}
+
+.qsocial-story-create-card {
+  background: var(--color-background-surface, #ffffff);
+  color: var(--color-text-primary, #18181b);
+}
+
+.qsocial-story-create-top {
+  position: relative;
+  flex: 1 1 70%;
+  width: 100%;
+  overflow: hidden;
+  background: var(--color-background-muted, #f4f4f5);
+}
+
+.qsocial-story-create-avatar-fallback {
+  display: grid;
+  place-items: center;
+  width: 100%;
+  height: 100%;
+}
+
+.qsocial-story-create-bottom {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-end;
+  height: 56px;
+  padding-bottom: 10px;
+  background: var(--color-background-surface, #ffffff);
+}
+
+.qsocial-story-plus-badge {
+  position: absolute;
+  top: -18px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  border-radius: 999px;
+  border: 3px solid var(--color-background-surface);
+  background: var(--color-accent);
+  color: var(--color-on-accent);
+}
+
+.qsocial-story-create-label {
+  font-size: 0.8125rem;
+  font-weight: 600;
+}
+
+.qsocial-story-bg-img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.qsocial-story-text-preview {
+  position: relative;
+  z-index: 1;
+  display: grid;
+  place-items: center;
+  height: 100%;
+  padding: 46px 10px 36px;
+  font-size: 0.78rem;
+  font-weight: 600;
+  line-height: 1.3;
+  text-align: center;
+  color: #ffffff;
+  overflow: hidden;
+}
+
+.qsocial-story-scrim {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(180deg, rgba(0, 0, 0, 0.25) 0%, transparent 45%, rgba(0, 0, 0, 0.72) 100%);
+  pointer-events: none;
+}
+
+.qsocial-story-ring {
+  position: absolute;
+  top: 10px;
+  left: 10px;
+  z-index: 2;
+  display: inline-flex;
+  padding: 2px;
+  border-radius: 999px;
+  border: 3px solid var(--color-accent);
+  background: var(--color-background-surface);
+}
+
+.qsocial-story-ring-seen {
+  border-color: rgba(255, 255, 255, 0.55);
+}
+
+.qsocial-story-author {
+  position: absolute;
+  left: 8px;
+  right: 8px;
+  bottom: 8px;
+  z-index: 2;
+  font-size: 0.78rem;
+  font-weight: 600;
+  line-height: 1.25;
+  color: #ffffff;
+  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.65);
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.qsocial-story-dialog {
+  width: min(92vw, 440px);
+  max-height: 90vh;
+  padding: 0;
+  border: 1px solid var(--color-border, #3f3f46);
+  border-radius: 14px;
+  background: var(--color-background-surface, #ffffff);
+  color: var(--color-text-primary, inherit);
+  overflow: hidden;
+}
+
+.qsocial-story-dialog::backdrop {
+  background: rgba(0, 0, 0, 0.72);
+  backdrop-filter: blur(2px);
+}
+
+.qsocial-story-modal-body {
+  display: grid;
+  gap: 12px;
+  padding: 16px;
+}
+
+.qsocial-story-modal-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.qsocial-story-preview-box {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 9 / 12;
+  max-height: 300px;
+  border-radius: 12px;
+  overflow: hidden;
+  display: grid;
+  place-items: center;
+  padding: 20px;
+  color: #ffffff;
+}
+
+.qsocial-story-preview-text {
+  position: relative;
+  z-index: 1;
+  font-size: 1rem;
+  font-weight: 600;
+  text-align: center;
+  line-height: 1.45;
+  white-space: pre-wrap;
+}
+
+.qsocial-story-swatch {
+  appearance: none;
+  width: 26px;
+  height: 26px;
+  border-radius: 999px;
+  border: 2px solid transparent;
+  cursor: pointer;
+}
+
+.qsocial-story-swatch-active {
+  border-color: var(--color-text-primary, #18181b);
+  box-shadow: 0 0 0 2px var(--color-background-surface, #ffffff) inset;
+}
+
+.qsocial-story-viewer {
+  display: grid;
+  grid-template-rows: auto auto minmax(0, 1fr) auto;
+  height: min(82vh, 620px);
+  padding: 12px 14px;
+  color: #ffffff;
+}
+
+.qsocial-story-segments {
+  display: flex;
+  gap: 4px;
+  margin-bottom: 10px;
+}
+
+.qsocial-story-progress {
+  appearance: none;
+  flex: 1;
+  height: 4px;
+  border: 0 solid;
+  border-radius: 999px;
+  overflow: clip;
+  background: rgba(255, 255, 255, 0.3);
+}
+
+.qsocial-story-progress::-webkit-progress-bar {
+  background: transparent;
+}
+
+.qsocial-story-progress::-webkit-progress-value {
+  background: #ffffff;
+  border-radius: 999px;
+}
+
+.qsocial-story-progress::-moz-progress-bar {
+  background: #ffffff;
+  border-radius: 999px;
+}
+
+.qsocial-story-viewer-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.qsocial-story-viewer-stage {
+  display: grid;
+  grid-template-columns: 38px minmax(0, 1fr) 38px;
+  align-items: center;
+  gap: 8px;
+  min-height: 0;
+  padding-block: 12px;
+}
+
+.qsocial-story-viewer-content {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  max-height: 100%;
+}
+
+.qsocial-story-viewer-media {
+  max-width: 100%;
+  max-height: 380px;
+  border-radius: 10px;
+  object-fit: contain;
+}
+
+.qsocial-story-viewer-caption {
+  margin: 0;
+  font-size: 1.05rem;
+  font-weight: 600;
+  line-height: 1.45;
+  text-align: center;
+  white-space: pre-wrap;
+}
+
+.qsocial-story-viewer-foot {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.8125rem;
+  opacity: 0.9;
+}
+
+/* Poll Card & Native <progress> (modern-web-guidance: progress) */
+.qsocial-poll-card {
+  display: grid;
+  gap: 10px;
+  margin-top: 12px;
+  padding: 12px 14px;
+  border: 1px solid var(--color-border, #e4e4e7);
+  border-radius: 10px;
+  background: var(--color-background-muted, #f4f4f5);
+}
+
+.qsocial-poll-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.qsocial-poll-options {
+  display: grid;
+  gap: 8px;
+}
+
+.qsocial-poll-option {
+  appearance: none;
+  display: grid;
+  gap: 6px;
+  width: 100%;
+  padding: 8px 10px;
+  border: 1px solid var(--color-border, #d4d4d8);
+  border-radius: 8px;
+  background: var(--color-background-surface, #ffffff);
+  color: var(--color-text-primary, inherit);
+  text-align: left;
+  cursor: pointer;
+}
+
+.qsocial-poll-option-voted {
+  border-color: var(--color-accent, #2563eb);
+}
+
+.qsocial-poll-option-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 0.875rem;
+}
+
+.qsocial-poll-option-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-weight: 500;
+}
+
+.qsocial-poll-option-stat {
+  font-size: 0.8125rem;
+  color: var(--color-text-secondary, #71717a);
+  font-variant-numeric: tabular-nums;
+}
+
+.qsocial-poll-progress {
+  appearance: none;
+  width: 100%;
+  height: 8px;
+  border: 0 solid;
+  border-radius: 999px;
+  overflow: clip;
+  background: var(--color-background-muted, #e4e4e7);
+}
+
+.qsocial-poll-progress::-webkit-progress-bar {
+  background: transparent;
+}
+
+.qsocial-poll-progress::-webkit-progress-value {
+  background: var(--color-accent);
+  border-radius: 999px;
+}
+
+.qsocial-poll-progress::-moz-progress-bar {
+  background: var(--color-accent);
+  border-radius: 999px;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .qsocial-poll-progress::-webkit-progress-value {
+    transition: inline-size 0.25s ease;
+  }
+
+  .qsocial-poll-progress::-moz-progress-bar {
+    transition: inline-size 0.25s ease;
+  }
+}
+
+/* Facebook-style Compact 1-Row Composer Bar */
+.qsocial-fb-composer-bar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.qsocial-fb-composer-pill {
+  appearance: none;
+  flex: 1;
+  min-width: 0;
+  padding: 10px 16px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--color-background-muted, #f4f4f5);
+  color: var(--color-text-secondary, #71717a);
+  font: inherit;
+  font-size: 0.9375rem;
+  text-align: left;
+  cursor: pointer;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.qsocial-fb-composer-pill:hover {
+  background: var(--color-overlay-hover, rgba(127, 127, 127, 0.14));
+}
+
+.qsocial-fb-composer-quick {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+}
+
+.qsocial-fb-quick-btn {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--color-accent, #2563eb);
+  cursor: pointer;
+}
+
+.qsocial-fb-quick-btn:hover {
+  background: var(--color-overlay-hover, rgba(127, 127, 127, 0.12));
+}
+
+/* Right Sidebar Friends Contacts & Online/Offline Dot */
+.qsocial-contacts-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 4px;
+}
+
+.qsocial-contact-btn {
+  appearance: none;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 6px 8px;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.qsocial-contact-btn:hover {
+  background: var(--color-overlay-hover, rgba(127, 127, 127, 0.1));
+}
+
+.qsocial-contact-avatar-wrap {
+  position: relative;
+  display: inline-flex;
+  flex-shrink: 0;
+}
+
+.qsocial-presence-dot {
+  position: absolute;
+  right: -1px;
+  bottom: -1px;
+  width: 10px;
+  height: 10px;
+  border-radius: 999px;
+  border: 2px solid var(--color-background-surface, #ffffff);
+}
+
+.qsocial-presence-online {
+  background: #22c55e;
+}
+
+.qsocial-presence-offline {
+  background: #9ca3af;
+}
+
+.qsocial-contact-meta {
+  display: grid;
+  min-width: 0;
+}
+
+/* HRM Phase 2 — Monthly Timesheet Responsive Table (modern-web-guidance: responsive-table) */
+.qhrm-responsive-table-wrap {
+  overflow: auto;
+  max-inline-size: 100%;
+  max-block-size: min(560px, 75vh);
+  container-type: inline-size;
+}
+
+.qhrm-timesheet-table {
+  width: 100%;
+  border-collapse: separate;
+  border-spacing: 0;
+  font-size: 0.875rem;
+  --label-2: "Phòng ban";
+  --label-3: "Ca làm việc";
+  --label-4: "Ngày công";
+  --label-5: "Đi muộn";
+  --label-6: "Về sớm";
+  --label-7: "Giờ làm";
+  --label-8: "Tăng ca (OT)";
+  --label-9: "Nghỉ phép";
+}
+
+.qhrm-timesheet-table thead {
+  position: sticky;
+  inset-block-start: 0;
+  z-index: 2;
+  background: var(--color-background-muted, #f4f4f5);
+}
+
+.qhrm-timesheet-table th,
+.qhrm-timesheet-table td {
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--color-border, #e4e4e7);
+  text-align: left;
+  white-space: nowrap;
+}
+
+.qhrm-timesheet-table tbody th {
+  position: sticky;
+  inset-inline-start: 0;
+  z-index: 1;
+  background: var(--color-background-surface, #ffffff);
+  font-weight: 600;
+}
+
+@container (width < 680px) {
+  .qhrm-timesheet-table,
+  .qhrm-timesheet-table thead,
+  .qhrm-timesheet-table tbody,
+  .qhrm-timesheet-table tr,
+  .qhrm-timesheet-table th,
+  .qhrm-timesheet-table td {
+    display: block;
+    white-space: normal;
+  }
+
+  .qhrm-timesheet-table thead {
+    display: none;
+  }
+
+  .qhrm-timesheet-table tr {
+    margin: 10px;
+    border: 1px solid var(--color-border);
+    border-radius: 10px;
+    overflow: clip;
+  }
+
+  .qhrm-timesheet-table tbody th {
+    position: sticky;
+    inset-block-start: 0;
+    z-index: 2;
+    background: var(--color-background-muted);
+  }
+
+  .qhrm-timesheet-table td:nth-child(2)::before { content: var(--label-2) ": "; font-weight: 600; }
+  .qhrm-timesheet-table td:nth-child(3)::before { content: var(--label-3) ": "; font-weight: 600; }
+  .qhrm-timesheet-table td:nth-child(4)::before { content: var(--label-4) ": "; font-weight: 600; }
+  .qhrm-timesheet-table td:nth-child(5)::before { content: var(--label-5) ": "; font-weight: 600; }
+  .qhrm-timesheet-table td:nth-child(6)::before { content: var(--label-6) ": "; font-weight: 600; }
+  .qhrm-timesheet-table td:nth-child(7)::before { content: var(--label-7) ": "; font-weight: 600; }
+  .qhrm-timesheet-table td:nth-child(8)::before { content: var(--label-8) ": "; font-weight: 600; }
+  .qhrm-timesheet-table td:nth-child(9)::before { content: var(--label-9) ": "; font-weight: 600; }
+}
+
+/* Generic responsive HRM data table using per-cell `data-label` on mobile */
+.qhrm-data-table {
+  width: 100%;
+  border-collapse: separate;
+  border-spacing: 0;
+  font-size: 0.875rem;
+}
+
+.qhrm-data-table thead {
+  position: sticky;
+  inset-block-start: 0;
+  z-index: 2;
+  background: var(--color-background-muted);
+}
+
+.qhrm-data-table th,
+.qhrm-data-table td {
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--color-border);
+  text-align: left;
+  white-space: nowrap;
+}
+
+.qhrm-data-table tbody th {
+  position: sticky;
+  inset-inline-start: 0;
+  z-index: 1;
+  background: var(--color-background-surface);
+  font-weight: 600;
+}
+
+@container (width < 680px) {
+  .qhrm-data-table,
+  .qhrm-data-table thead,
+  .qhrm-data-table tbody,
+  .qhrm-data-table tr,
+  .qhrm-data-table th,
+  .qhrm-data-table td {
+    display: block;
+    white-space: normal;
+  }
+
+  .qhrm-data-table thead {
+    display: none;
+  }
+
+  .qhrm-data-table tr {
+    margin: 10px;
+    border: 1px solid var(--color-border);
+    border-radius: 10px;
+    overflow: clip;
+  }
+
+  .qhrm-data-table tbody th {
+    position: sticky;
+    inset-block-start: 0;
+    z-index: 2;
+    background: var(--color-background-muted);
+  }
+
+  .qhrm-data-table td[data-label]::before {
+    content: attr(data-label) ": ";
+    font-weight: 600;
+    color: var(--color-text-secondary);
+  }
+}
+
+/* Native form controls (select, date, month, datetime-local) styled with Astryx tokens */
+.qhrm-field-control {
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 36px;
+  padding: 6px 10px;
+  border: 1px solid var(--color-border);
+  border-radius: 8px;
+  background: var(--color-background-surface);
+  color: var(--color-text-primary);
+  font: inherit;
+  font-size: 0.875rem;
+  line-height: 1.4;
+}
+
+.qhrm-field-control:focus-visible {
+  outline: 2px solid var(--color-accent);
+  outline-offset: 1px;
+}
+
+/* Shared accessible progress bar (Light & Dark via Astryx tokens) */
+.qhrm-progress {
+  appearance: none;
+  width: 100%;
+  height: 7px;
+  border: 0;
+  border-radius: 999px;
+  overflow: clip;
+  background: var(--color-background-muted);
+}
+
+.qhrm-progress::-webkit-progress-bar {
+  background: transparent;
+}
+
+.qhrm-progress::-webkit-progress-value {
+  background: var(--color-accent);
+  border-radius: 999px;
+}
+
+.qhrm-progress::-moz-progress-bar {
+  background: var(--color-accent);
+  border-radius: 999px;
+}
+
+/* Flat sections inside DetailDrawer (avoids Card-in-Card nesting) */
+.qhrm-drawer-section {
+  display: grid;
+  gap: 10px;
+  padding-bottom: 14px;
+  border-bottom: 1px solid var(--color-border);
+}
+
+.qhrm-drawer-section:last-child {
+  padding-bottom: 0;
+  border-bottom: 0;
+}
+
+/* Defer off-screen rendering for long lists/tables (modern-web-guidance: defer-rendering-heavy-content) */
+.qs-deferred-row {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 56px;
+}
+
+/* Focus-visible outlines & coarse-pointer 44px hit targets for custom QSocial controls */
+:is(
+  .qsocial-reaction-picker-trigger,
+  .qsocial-reaction-option,
+  .qsocial-hashtag-token,
+  .qsocial-media-img-btn,
+  .qsocial-lightbox-close,
+  .qsocial-lightbox-nav,
+  .qsocial-chat-conv-btn,
+  .qsocial-messenger-icon-btn,
+  .qsocial-messenger-foot-btn,
+  .qsocial-chat-head-btn,
+  .qsocial-chat-head-close,
+  .qsocial-chat-compose-fab,
+  .qsocial-story-swatch,
+  .qsocial-poll-option,
+  .qsocial-fb-composer-pill,
+  .qsocial-fb-quick-btn,
+  .qsocial-contact-btn
+):focus-visible {
+  outline: 2px solid var(--color-accent);
+  outline-offset: 2px;
+}
+
+@media (pointer: coarse) {
+  :is(
+    .qsocial-reaction-picker-trigger,
+    .qsocial-reaction-option,
+    .qsocial-lightbox-close,
+    .qsocial-lightbox-nav,
+    .qsocial-messenger-icon-btn,
+    .qsocial-messenger-foot-btn,
+    .qsocial-fb-quick-btn
+  ) {
+    min-width: 44px;
+    min-height: 44px;
+  }
+}
+
+} /* end @layer app */

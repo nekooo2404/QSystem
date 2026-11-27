@@ -391,4 +391,42 @@ describe('IamModule (Task 3)', () => {
       .expect(200);
     void cookie;
   });
+
+  it('PATCH /me/avatar validates safe raster data URLs, persists via GET /me, and allows clearing', async () => {
+    const server = app.getHttpServer() as unknown as Parameters<typeof request>[0];
+    const loginRes = await request(server)
+      .post('/auth/login')
+      .send({ email: `${RUN}-emp@qsystem.local`, password: PASSWORD })
+      .expect(201);
+    const access = (loginRes.body as { accessToken: string }).accessToken as string;
+
+    const badRes = await request(server)
+      .patch('/me/avatar')
+      .set('Authorization', `Bearer ${access}`)
+      .send({ avatarUrl: 'data:image/svg+xml;base64,PHN2Zz4=' })
+      .expect(400);
+    expect((badRes.body as { code: string }).code).toBe('INVALID_AVATAR');
+
+    const validDataUrl =
+      'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO7Z0K0AAAAASUVORK5CYII=';
+    const okRes = await request(server)
+      .patch('/me/avatar')
+      .set('Authorization', `Bearer ${access}`)
+      .send({ avatarUrl: validDataUrl })
+      .expect(200);
+    expect((okRes.body as { avatarUrl: string | null }).avatarUrl).toBe(validDataUrl);
+
+    const meRes = await request(server)
+      .get('/me')
+      .set('Authorization', `Bearer ${access}`)
+      .expect(200);
+    expect((meRes.body as { avatarUrl?: string | null }).avatarUrl).toBe(validDataUrl);
+
+    const cleared = await request(server)
+      .patch('/me/avatar')
+      .set('Authorization', `Bearer ${access}`)
+      .send({ avatarUrl: null })
+      .expect(200);
+    expect((cleared.body as { avatarUrl: string | null }).avatarUrl).toBeNull();
+  });
 });

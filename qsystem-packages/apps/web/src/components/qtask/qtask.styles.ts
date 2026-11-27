@@ -39,6 +39,7 @@ export const qtaskStyles = stylex.create({
   sectionCard: {
     width: '100%',
     minWidth: 0,
+    contain: 'layout style',
   },
   cardHeadBar: {
     display: 'flex',
@@ -210,6 +211,10 @@ export const qtaskStyles = stylex.create({
   taskCardSelected: {
     borderColor: colorVars['--color-accent'],
     backgroundColor: colorVars['--color-accent-muted'],
+  },
+  taskCardDeferred: {
+    contentVisibility: 'auto',
+    containIntrinsicSize: 'auto 200px',
   },
   taskCardBody: {
     display: 'flex',
@@ -1130,6 +1135,7 @@ export const qtaskStyles = stylex.create({
     },
   },
   kanbanColumnContained: {
+    contain: 'layout style',
     contentVisibility: 'auto',
     containIntrinsicSize: 'auto 260px auto 480px',
   },

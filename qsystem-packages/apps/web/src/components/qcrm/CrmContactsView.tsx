@@ -27,7 +27,7 @@ import { TextArea } from '@astryxdesign/core/TextArea';
 import { TextInput } from '@astryxdesign/core/TextInput';
 import * as stylex from '@stylexjs/stylex';
 import { getLocalDateIso } from '../../lib/date';
-import { ConfirmDialog, DetailDrawer, EmptyState, KpiGrid, PageHeader, toast } from '../ui';
+import { ConfirmDialog, DetailDrawer, EmptyState, KpiGrid, PageHeader, toast, useDesktopViewport } from '../ui';
 import { CrmRowMenu } from './CrmRowMenu';
 import {
   CONTACT_CHANNELS,
@@ -89,7 +89,7 @@ function CreateContactModal({
       isOpen={open}
       onOpenChange={onOpenChange}
       width={560}
-      padding={0}
+      padding={5}
       purpose="form"
     >
       {open ? (
@@ -379,7 +379,7 @@ function CreateContactDialog({
           </LayoutContent>
         }
         footer={
-          <LayoutFooter padding={4} hasDivider>
+          <LayoutFooter hasDivider>
             <div {...stylex.props(qcrmStyles.modalFooterBar)}>
               <Button variant="secondary" label="Hủy" onClick={close} />
               <Button
@@ -532,6 +532,7 @@ export function CrmContactsView({
 
   const tabIdPrefix = React.useId();
   const panelId = React.useId();
+  const isDesktopSplit = useDesktopViewport();
 
   const customerFilterOptions = React.useMemo<SelectorOptionItem[]>(
     () => [
@@ -627,6 +628,7 @@ export function CrmContactsView({
   const detailContact = detailContactId
     ? (contacts.find((c) => c.id === detailContactId) ?? null)
     : null;
+  const isSplitOpen = Boolean(detailContact) && isDesktopSplit;
 
   const roleTabs: Array<{ id: RoleTabFilter; label: string; count: number }> = [
     { id: 'all', label: 'Tất cả', count: contacts.length },
@@ -697,6 +699,20 @@ export function CrmContactsView({
                 <Badge variant="neutral" label={formatViCount(visibleContacts.length)} />
               </div>
               <div {...stylex.props(qcrmStyles.filterControls)}>
+                <div {...stylex.props(qcrmStyles.headerSearchItem)}>
+                  <TextInput
+                    type="search"
+                    label="Tìm đầu mối liên hệ"
+                    isLabelHidden
+                    size="sm"
+                    width="100%"
+                    hasClear
+                    startIcon={<Search size={15} strokeWidth={1.5} aria-hidden="true" />}
+                    value={search}
+                    onChange={setSearch}
+                    placeholder="Tìm tên đầu mối, SĐT, email"
+                  />
+                </div>
                 <div {...stylex.props(qcrmStyles.filterSelectItem)}>
                   <Selector
                     label="Lọc theo khách hàng"
@@ -747,21 +763,6 @@ export function CrmContactsView({
                   ))}
                 </TabList>
               </div>
-
-              <div {...stylex.props(qcrmStyles.toolbarSearch)}>
-                <TextInput
-                  type="search"
-                  label="Tìm đầu mối liên hệ"
-                  isLabelHidden
-                  size="sm"
-                  width="100%"
-                  hasClear
-                  startIcon={<Search size={15} strokeWidth={1.5} aria-hidden="true" />}
-                  value={search}
-                  onChange={setSearch}
-                  placeholder="Tìm tên đầu mối, SĐT, email"
-                />
-              </div>
             </div>
 
             <div id={panelId} role="tabpanel" aria-labelledby={`${tabIdPrefix}-${roleTab}`}>
@@ -780,14 +781,14 @@ export function CrmContactsView({
                     <TableHeader>
                       <TableRow isHeaderRow>
                         <TableHeaderCell>Họ tên đầu mối</TableHeaderCell>
-                        <TableHeaderCell>Vai trò / Chức vụ</TableHeaderCell>
-                        <TableHeaderCell>Khách hàng</TableHeaderCell>
-                        <TableHeaderCell>Số điện thoại</TableHeaderCell>
-                        <TableHeaderCell>Email</TableHeaderCell>
+                        {!isSplitOpen ? <TableHeaderCell>Vai trò / Chức vụ</TableHeaderCell> : null}
+                        {!isSplitOpen ? <TableHeaderCell>Khách hàng</TableHeaderCell> : null}
+                        {!isSplitOpen ? <TableHeaderCell>Số điện thoại</TableHeaderCell> : null}
+                        {!isSplitOpen ? <TableHeaderCell>Email</TableHeaderCell> : null}
                         <TableHeaderCell>Vai trò đầu mối</TableHeaderCell>
-                        <TableHeaderCell>Kênh chính</TableHeaderCell>
+                        {!isSplitOpen ? <TableHeaderCell>Kênh chính</TableHeaderCell> : null}
                         <TableHeaderCell>Tương tác gần nhất</TableHeaderCell>
-                        <TableHeaderCell>Phụ trách</TableHeaderCell>
+                        {!isSplitOpen ? <TableHeaderCell>Phụ trách</TableHeaderCell> : null}
                         <TableHeaderCell aria-label="Thao tác" />
                       </TableRow>
                     </TableHeader>
@@ -811,7 +812,7 @@ export function CrmContactsView({
                               setDetailContactId(ct.id);
                             }}
                           >
-                            <TableCell>
+                            <TableCell xstyle={qcrmStyles.titleColCell}>
                               <button
                                 type="button"
                                 aria-current={selected ? 'true' : undefined}
@@ -823,41 +824,60 @@ export function CrmContactsView({
                               >
                                 {ct.fullName}
                               </button>
+                              {isSplitOpen ? (
+                                <div {...stylex.props(qcrmStyles.cellSubtext)}>
+                                  <Text type="supporting" color="secondary">
+                                    {`${ct.jobTitle} · ${ct.customerName}`}
+                                  </Text>
+                                </div>
+                              ) : null}
                             </TableCell>
-                            <TableCell>
-                              <Text size="sm">{ct.jobTitle}</Text>
-                            </TableCell>
-                            <TableCell>
-                              <Text size="sm">{ct.customerName}</Text>
-                            </TableCell>
+                            {!isSplitOpen ? (
+                              <TableCell>
+                                <Text size="sm">{ct.jobTitle}</Text>
+                              </TableCell>
+                            ) : null}
+                            {!isSplitOpen ? (
+                              <TableCell>
+                                <Text size="sm">{ct.customerName}</Text>
+                              </TableCell>
+                            ) : null}
+                            {!isSplitOpen ? (
+                              <TableCell xstyle={qcrmStyles.nowrapCell}>
+                                <Text size="sm" hasTabularNumbers>
+                                  {ct.phone}
+                                </Text>
+                              </TableCell>
+                            ) : null}
+                            {!isSplitOpen ? (
+                              <TableCell>
+                                <Text size="sm">{ct.email}</Text>
+                              </TableCell>
+                            ) : null}
                             <TableCell xstyle={qcrmStyles.nowrapCell}>
-                              <Text size="sm" hasTabularNumbers>
-                                {ct.phone}
-                              </Text>
-                            </TableCell>
-                            <TableCell>
-                              <Text size="sm">{ct.email}</Text>
-                            </TableCell>
-                            <TableCell>
                               <Badge
                                 variant={CONTACT_ROLE_BADGE_VARIANT[ct.contactRole]}
                                 label={ct.contactRole}
                               />
                             </TableCell>
-                            <TableCell>
-                              <Text size="sm">{ct.channel}</Text>
-                            </TableCell>
+                            {!isSplitOpen ? (
+                              <TableCell>
+                                <Text size="sm">{ct.channel}</Text>
+                              </TableCell>
+                            ) : null}
                             <TableCell xstyle={qcrmStyles.nowrapCell}>
                               <Text size="sm" hasTabularNumbers>
                                 {relativeDate}
                               </Text>
                             </TableCell>
-                            <TableCell>
-                              <HStack gap={2} vAlign="center">
-                                <Avatar name={ct.ownerName} size="xsm" tooltip={false} />
-                                <Text size="sm">{ct.ownerName}</Text>
-                              </HStack>
-                            </TableCell>
+                            {!isSplitOpen ? (
+                              <TableCell xstyle={qcrmStyles.nowrapCell}>
+                                <HStack gap={2} vAlign="center">
+                                  <Avatar name={ct.ownerName} size="xsm" tooltip={false} />
+                                  <Text size="sm">{ct.ownerName}</Text>
+                                </HStack>
+                              </TableCell>
+                            ) : null}
                             <TableCell xstyle={qcrmStyles.nowrapCell}>
                               <div
                                 {...stylex.props(qcrmStyles.interactiveSlot)}

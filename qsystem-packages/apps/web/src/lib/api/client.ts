@@ -59,6 +59,15 @@ function refreshOnce(): Promise<string | null> {
   return refreshPromise;
 }
 
+/**
+ * Proactively exchanges the httpOnly refresh cookie for an in-memory access token
+ * on initial browser boot so the first `/api/me` request succeeds without a 401 round-trip.
+ */
+export function ensureAccessToken(): Promise<string | null> {
+  if (accessToken) return Promise.resolve(accessToken);
+  return refreshOnce();
+}
+
 export interface ApiFetchInit<T> extends RequestInit {
   /** Any Zod schema (or anything with `parse`); the return type is its output. */
   schema?: ValueSchema<T>;

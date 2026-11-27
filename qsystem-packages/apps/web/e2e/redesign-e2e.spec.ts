@@ -101,28 +101,40 @@ test.describe('F1: Auth & /login Flows', () => {
     errors.assertNoRuntimeErrors();
   });
 
-  test('forgot password modal validation, submission, Escape close and focus return', async ({ page }) => {
+  test('forgot password OTP workflow from /login through /forget-password to /reset-password', async ({
+    page,
+  }) => {
     const errors = attachErrorCollectors(page);
     await installApiMocks(page, { unauthenticated: true });
     await navigateAndReady(page, '/login');
 
-    const trigger = page.getByRole('button', { name: 'Quên mật khẩu?' });
-    await trigger.click();
-    const dialog = page.getByRole('dialog', { name: 'Khôi phục mật khẩu' });
-    await expect(dialog).toBeVisible();
+    await page.getByRole('link', { name: 'Quên mật khẩu?' }).click();
+    await page.waitForURL(/\/forget-password/);
 
-    await dialog.getByRole('button', { name: 'Gửi yêu cầu' }).click();
-    await expect(getAppAlert(dialog)).toContainText('Vui lòng nhập địa chỉ email công việc hợp lệ.');
+    await page.getByLabel(/Gmail \/ Email công việc/).fill('khoi.nguyen@gmail.com');
+    await page.getByRole('button', { name: 'Gửi mã OTP' }).click();
 
-    await dialog.getByLabel('Email nhận hướng dẫn').fill('khoi.nguyen@qsystem.vn');
-    await dialog.getByRole('button', { name: 'Gửi yêu cầu' }).click();
+    const confirmDialog = page.getByRole('dialog', { name: 'Xác nhận gửi mã OTP' });
+    await expect(confirmDialog).toBeVisible();
+    await expect(confirmDialog).toContainText('khoi.nguyen@gmail.com');
+    await confirmDialog.getByRole('button', { name: 'Xác nhận gửi mã OTP' }).click();
+
+    const otpBanner = page
+      .getByRole('status')
+      .filter({ hasText: 'Đã gửi mã OTP tới khoi.nguyen@gmail.com' });
+    await expect(otpBanner).toBeVisible();
+
+    await page.getByLabel(/Mã OTP/).fill('482910');
+    await page.getByRole('button', { name: 'Xác nhận mã OTP' }).click();
+
+    await page.waitForURL(/\/reset-password/);
+    await page.getByLabel(/^Mật khẩu mới/).fill('MatKhauMoi@2026');
+    await page.getByLabel(/^Xác nhận mật khẩu mới/).fill('MatKhauMoi@2026');
+    await page.getByRole('button', { name: 'Cập nhật mật khẩu' }).click();
+
     await expect(
-      dialog.getByRole('status').filter({ hasText: 'Yêu cầu khôi phục mật khẩu đã được ghi nhận' }),
+      page.getByRole('status').filter({ hasText: 'Đặt lại mật khẩu thành công' }),
     ).toBeVisible();
-
-    await page.keyboard.press('Escape');
-    await expect(dialog).toHaveCount(0);
-    await expect(trigger).toBeFocused();
     errors.assertNoRuntimeErrors();
   });
 
@@ -919,11 +931,9 @@ test.describe('F7: Shared Pages (/account, /files, /notifications)', () => {
     await switchPresetOnAccount(page, 'qsystem');
 
     await navigateAndReady(page, '/account?muc=bao-mat');
-    await page.getByRole('button', { name: 'Đổi mật khẩu' }).click();
-    await page.getByRole('group', { name: /Mật khẩu hiện tại/ }).locator('input').fill('OldPass123!');
-    await page.getByRole('group', { name: /Mật khẩu mới/ }).locator('input').fill('short');
-    await page.getByRole('button', { name: 'Cập nhật mật khẩu' }).click();
-    await expect(getAppAlert(page)).toContainText('Mật khẩu mới cần ít nhất 8 ký tự.');
+    await page.getByRole('link', { name: 'Đổi mật khẩu' }).click();
+    await page.waitForURL(/\/forget-password.*from=account/);
+    await expect(page.getByRole('button', { name: 'Gửi mã OTP' })).toBeVisible();
     errors.assertNoRuntimeErrors();
   });
 

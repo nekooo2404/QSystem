@@ -91,6 +91,10 @@ beforeAll(async () => {
       tenantId: null,
     },
   });
+  const proj = await owner.project.create({
+    data: { name: `${RUN}-proj`, ownerId: director.id, tenantId: null },
+  });
+  (FULL_4W as Record<string, unknown>).projectId = proj.id;
   const mgrA = await owner.user.create({
     data: {
       email: `${RUN}-mgra@qsystem.local`,

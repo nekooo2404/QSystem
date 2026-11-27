@@ -21,6 +21,7 @@ const MESSAGES: Record<string, string> = {
   INVALID_BUCKET: 'Thư mục lưu trữ không hợp lệ.',
   INVALID_KEY: 'Tên tệp không hợp lệ.',
   INVALID_SIZE: 'Dung lượng tệp vượt quá giới hạn cho phép.',
+  INVALID_AVATAR: 'Ảnh đại diện phải là tệp PNG, JPG, WebP hoặc GIF hợp lệ.',
   INTERNAL: 'Hệ thống đang gặp sự cố. Vui lòng thử lại sau ít phút.',
   NETWORK: 'Không kết nối được tới máy chủ. Vui lòng kiểm tra mạng và thử lại.',
 };

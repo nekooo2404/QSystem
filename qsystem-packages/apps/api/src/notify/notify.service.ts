@@ -46,6 +46,7 @@ export class NotifyService {
   async listFor(viewer: ScopeViewer): Promise<Notification[]> {
     return this.prisma.forUser(viewer).notification.findMany({
       orderBy: { createdAt: 'desc' },
+      take: 100,
     });
   }
 

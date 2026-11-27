@@ -86,3 +86,23 @@ it('supports creating a folder and deleting a file via ConfirmDialog', async () 
   await user.click(screen.getByRole('button', { name: 'Xóa tài liệu' }));
   expect(await screen.findByText('Chưa có tệp nào')).toBeInTheDocument();
 });
+
+it('calculates real storage usage and folder counts without fake hardcoded metrics', async () => {
+  apiFetch.mockResolvedValueOnce([
+    {
+      id: 'f-real-1',
+      key: 'uploads/Bao-cao.pdf',
+      size: 2048,
+      uploaderName: 'Nguyễn Minh Tuấn',
+      createdAt: new Date().toISOString(),
+    },
+  ]);
+
+  renderFilesPage();
+  expect(await screen.findByText('Bao-cao.pdf')).toBeInTheDocument();
+  expect(screen.getByText('Nguyễn Minh Tuấn')).toBeInTheDocument();
+  expect(screen.getByText(/1 tệp · Dung lượng sử dụng 2 KB \/ 10 GB/)).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: '<1% dung lượng' })).toBeInTheDocument();
+  expect(document.body.textContent ?? '').not.toContain('1,8 / 10 GB');
+  expect(document.body.textContent ?? '').not.toContain('Minh Khôi');
+});

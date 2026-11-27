@@ -4,9 +4,12 @@ import * as React from 'react';
 import Link from 'next/link';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import {
+  Award,
+  Banknote,
   BarChart3,
   Bell,
   Bookmark,
+  Briefcase,
   Building2,
   CalendarCheck,
   CalendarDays,
@@ -17,16 +20,16 @@ import {
   Folder,
   Hash,
   Home,
+  KeyRound,
   LineChart,
   LogOut,
   Megaphone,
   MoreHorizontal,
   Newspaper,
+  Palette,
   Phone,
-  Plus,
   Search,
   Settings,
-  ShieldCheck,
   SquareCheck,
   Target,
   User,
@@ -58,17 +61,20 @@ import type { MeResponse } from '@qsystem/contracts';
 import { toast } from '../ui';
 import { AppLauncher, APP_MODULES, canAccessModule, type ModuleId } from './AppLauncher';
 import { GlobalCommandHost } from '../search/GlobalCommandHost';
-import { CreateTaskModal, type AssigneeOption } from '../qtask/CreateTaskModal';
-import {
-  canUseDevPersistence,
-  loadStoredWorkspaceId,
-  recordCreatedTaskInStorage,
-  saveStoredWorkspaceId,
-} from '../qtask/qtask.storage';
-import { SAMPLE_PEOPLE } from '../qtask/TaskDetailContent';
+import { MessengerHeaderPopover, MessengerProvider } from '../qsocial/MessengerDock';
+import { NotificationPopover } from './NotificationPopover';
+import { loadStoredWorkspaceId, saveStoredWorkspaceId } from '../qtask/qtask.storage';
 import { listTasksPage } from '../../lib/adapters/tasks.adapter';
-import { countUnread, formatRole, startPolling, type NotificationItem } from '../../lib/adapters/notifications.adapter';
+import {
+  countUnread,
+  formatRole,
+  markAllRead,
+  markRead,
+  startPolling,
+  type NotificationItem,
+} from '../../lib/adapters/notifications.adapter';
 import { apiFetch, clearApiCache, setAccessToken } from '../../lib/api/client';
+import { useSession } from '../../lib/auth/session-context';
 import { shellStyles } from './shell.styles';
 
 interface NavItem {
@@ -109,8 +115,8 @@ const MODULE_NAV_BY_ID: Record<ModuleId, { navLabel: string; nav: NavItem[] }> =
       { label: 'Tổng quan', href: '/?muc=tong-quan', icon: Home, match: '/?tong-quan' },
       { label: 'Tất cả công việc', href: '/', icon: SquareCheck, match: '/' },
       { label: 'Công việc của tôi', href: '/tasks', icon: Check, match: '/tasks' },
-      { label: 'Calendar', href: '/calendar', icon: CalendarDays, match: '/calendar' },
-      { label: 'Analytics', href: '/analytics', icon: BarChart3, match: '/analytics' },
+      { label: 'Lịch biểu', href: '/calendar', icon: CalendarDays, match: '/calendar' },
+      { label: 'Phân tích', href: '/analytics', icon: BarChart3, match: '/analytics' },
       { label: 'Dự án', href: '/projects', icon: Folder, match: '/projects' },
     ],
   },
@@ -122,6 +128,10 @@ const MODULE_NAV_BY_ID: Record<ModuleId, { navLabel: string; nav: NavItem[] }> =
       { label: 'Phòng ban', href: '/org?muc=phong-ban', icon: Building2, match: '/org?phong-ban' },
       { label: 'Chấm công', href: '/org?muc=cham-cong', icon: Clock, match: '/org?cham-cong' },
       { label: 'Nghỉ phép', href: '/org?muc=nghi-phep', icon: CalendarCheck, match: '/org?nghi-phep' },
+      { label: 'Bảng lương', href: '/org?muc=bang-luong', icon: Banknote, match: '/org?bang-luong' },
+      { label: 'Tuyển dụng', href: '/org?muc=tuyen-dung', icon: Briefcase, match: '/org?tuyen-dung' },
+      { label: 'Hiệu suất & Đào tạo', href: '/org?muc=hieu-suat', icon: Award, match: '/org?hieu-suat' },
+      { label: 'Báo cáo HRM', href: '/org?muc=bao-cao', icon: BarChart3, match: '/org?bao-cao' },
     ],
   },
   qcrm: {
@@ -140,6 +150,7 @@ const MODULE_NAV_BY_ID: Record<ModuleId, { navLabel: string; nav: NavItem[] }> =
       { label: 'Bảng tin', href: '/social', icon: Newspaper, match: '/social' },
       { label: 'Thông báo chung', href: '/social?muc=thong-bao', icon: Megaphone, match: '/social?thong-bao' },
       { label: 'Nhóm & chủ đề', href: '/social?muc=nhom', icon: Hash, match: '/social?nhom' },
+      { label: 'Sự kiện', href: '/social?muc=su-kien', icon: CalendarDays, match: '/social?su-kien' },
       { label: 'Đã lưu', href: '/social?muc=da-luu', icon: Bookmark, match: '/social?da-luu' },
     ],
   },
@@ -152,17 +163,6 @@ const MODULES: BusinessModuleDef[] = APP_MODULES.map((entry) => ({
   ...MODULE_NAV_BY_ID[entry.id],
 }));
 
-const ACCOUNT_NAV: ModuleDef = {
-  id: 'account',
-  name: 'Tài khoản & bảo mật',
-  home: '/account',
-  navLabel: 'Tài khoản / Điều hướng',
-  nav: [
-    { label: 'Thông tin cá nhân', href: '/account', icon: User, match: '/account' },
-    { label: 'Bảo mật & đăng nhập', href: '/account?muc=bao-mat', icon: ShieldCheck, match: '/account?bao-mat' },
-  ],
-};
-
 const SYSTEM_NAV: ModuleDef = {
   id: 'system',
   name: 'QSystem',
@@ -171,7 +171,28 @@ const SYSTEM_NAV: ModuleDef = {
   nav: [
     { label: 'Tài liệu', href: '/files', icon: FileText, match: '/files' },
     { label: 'Thông báo', href: '/notifications', icon: Bell, match: '/notifications' },
-    { label: 'Tài khoản & bảo mật', href: '/account', icon: User, match: '/account' },
+  ],
+};
+
+const ACCOUNT_NAV: ModuleDef = {
+  id: 'account',
+  name: 'QSystem',
+  home: '/account',
+  navLabel: 'Tài khoản / Điều hướng',
+  nav: [
+    { label: 'Thông tin cá nhân', href: '/account', icon: User, match: '/account' },
+  ],
+};
+
+const SETTING_NAV: ModuleDef = {
+  id: 'setting',
+  name: 'Cài đặt',
+  home: '/setting',
+  navLabel: 'Cài đặt / Điều hướng',
+  nav: [
+    { label: 'Giao diện hiển thị', href: '/setting', icon: Palette, match: '/setting' },
+    { label: 'Bảo mật & đăng nhập', href: '/setting?muc=bao-mat', icon: KeyRound, match: '/setting?bao-mat' },
+    { label: 'Thông báo', href: '/setting?muc=thong-bao', icon: Bell, match: '/setting?thong-bao' },
   ],
 };
 
@@ -184,7 +205,7 @@ const SHORTCUTS: NavItem[] = [
 const PAGE_TITLES: Record<string, [string, string]> = {
   '/files': ['QSystem', 'Tài liệu'],
   '/notifications': ['QSystem', 'Thông báo'],
-  '/account': ['QSystem', 'Tài khoản & bảo mật'],
+  '/account': ['QSystem', 'Thông tin cá nhân'],
 };
 
 function normalizePathname(pathname: string): string {
@@ -212,12 +233,6 @@ function activeModule(pathname: string): BusinessModuleDef | null {
   return MODULES.find((entry) => entry.id !== 'qtask' && matchesRoute(clean, entry.home)) ?? null;
 }
 
-function resolveContextualNav(pathname: string, module: BusinessModuleDef | null): ModuleDef {
-  if (module) return module;
-  if (matchesRoute(pathname, '/account')) return ACCOUNT_NAV;
-  return SYSTEM_NAV;
-}
-
 function resolvePageTitle(pathname: string): [string, string] | undefined {
   for (const [route, title] of Object.entries(PAGE_TITLES)) {
     if (matchesRoute(pathname, route)) return title;
@@ -241,7 +256,9 @@ export interface AppWorkspaceShellProps {
   allowedModuleIds?: readonly string[];
 }
 
-export function AppWorkspaceShell({ children, me, allowedModuleIds }: AppWorkspaceShellProps) {
+export function AppWorkspaceShell({ children, me: propMe, allowedModuleIds }: AppWorkspaceShellProps) {
+  const { me: sessionMe } = useSession();
+  const me = sessionMe ?? propMe;
   const pathname = usePathname();
   const router = useRouter();
   const searchParams = useSearchParams();
@@ -252,18 +269,26 @@ export function AppWorkspaceShell({ children, me, allowedModuleIds }: AppWorkspa
   const [myTaskCount, setMyTaskCount] = React.useState<number | null>(null);
   const [workspace, setWorkspace] = React.useState<WorkspaceProfile>(WORKSPACES[0]);
   const [paletteOpen, setPaletteOpen] = React.useState(false);
-  const [quickTaskOpen, setQuickTaskOpen] = React.useState(false);
-  const [quickPeople, setQuickPeople] = React.useState<AssigneeOption[]>(() =>
-    canUseDevPersistence() ? SAMPLE_PEOPLE : [],
-  );
+  const [notifOpen, setNotifOpen] = React.useState(false);
+  const [markingAllNotifs, setMarkingAllNotifs] = React.useState(false);
   const [navOpen, setNavOpen] = React.useState(false);
   const [logoError, setLogoError] = React.useState(false);
 
   const cleanPathname = normalizePathname(pathname);
   const module = activeModule(cleanPathname);
-  const contextualNav = resolveContextualNav(cleanPathname, module);
+  const contextualNav =
+    module ??
+    (matchesRoute(cleanPathname, '/setting')
+      ? SETTING_NAV
+      : matchesRoute(cleanPathname, '/account')
+        ? ACCOUNT_NAV
+        : SYSTEM_NAV);
   const section = searchParams?.get('muc');
-  const normalizedSection = matchesRoute(cleanPathname, '/account') && section === 'ho-so' ? null : section;
+  const normalizedSection =
+    (matchesRoute(cleanPathname, '/account') && section === 'ho-so') ||
+    (matchesRoute(cleanPathname, '/setting') && section === 'giao-dien')
+      ? null
+      : section;
   const matchKey = normalizedSection ? `${cleanPathname}?${normalizedSection}` : cleanPathname;
 
   React.useEffect(() => startPolling(setItems), []);
@@ -293,7 +318,10 @@ export function AppWorkspaceShell({ children, me, allowedModuleIds }: AppWorkspa
     };
   }, [me?.id]);
 
-  React.useEffect(() => setNavOpen(false), [pathname, section]);
+  React.useEffect(() => {
+    setNavOpen(false);
+    setNotifOpen(false);
+  }, [pathname, section]);
 
   React.useEffect(() => {
     if (!isBelowLg) {
@@ -302,6 +330,7 @@ export function AppWorkspaceShell({ children, me, allowedModuleIds }: AppWorkspa
   }, [isBelowLg]);
 
   React.useEffect(() => {
+    if (process.env.NODE_ENV !== 'production') return;
     const idlePrefetch = () => {
       const routes = ['/tasks', '/', '/projects'];
       if (canAccessModule('qhrm', me?.role, allowedModuleIds)) routes.push('/org');
@@ -342,25 +371,6 @@ export function AppWorkspaceShell({ children, me, allowedModuleIds }: AppWorkspa
   }, []);
 
   React.useEffect(() => {
-    if (!quickTaskOpen) return;
-    let active = true;
-    void apiFetch<Array<{ id?: string; name?: string }>>('/api/org/users')
-      .then((rows) => {
-        if (!active || !Array.isArray(rows) || rows.length === 0) return;
-        const mapped = rows
-          .filter((row): row is { id: string; name: string } => Boolean(row.id && row.name))
-          .map((row) => ({ id: row.id, name: row.name }));
-        if (mapped.length > 0) setQuickPeople(mapped);
-      })
-      .catch(() => {
-        // Keep environment-appropriate fallback assignees.
-      });
-    return () => {
-      active = false;
-    };
-  }, [quickTaskOpen]);
-
-  React.useEffect(() => {
     const onToast = (event: Event) => {
       const detail = (event as CustomEvent<string>).detail;
       if (typeof detail === 'string' && detail.trim()) {
@@ -370,6 +380,34 @@ export function AppWorkspaceShell({ children, me, allowedModuleIds }: AppWorkspa
     window.addEventListener('qsystem:toast', onToast);
     return () => window.removeEventListener('qsystem:toast', onToast);
   }, []);
+
+  async function handleMarkNotificationRead(item: NotificationItem) {
+    if (item.readAt) return;
+    try {
+      const updated = await markRead(item.id);
+      setItems((prev) =>
+        prev.map((entry) =>
+          entry.id === item.id ? { ...entry, readAt: updated?.readAt ?? new Date().toISOString() } : entry,
+        ),
+      );
+    } catch {
+      toast.error('Không cập nhật được trạng thái thông báo.');
+    }
+  }
+
+  async function handleMarkAllNotificationsRead() {
+    if (markingAllNotifs) return;
+    setMarkingAllNotifs(true);
+    try {
+      const result = await markAllRead();
+      const readAt = result?.readAt ?? new Date().toISOString();
+      setItems((prev) => prev.map((entry) => (entry.readAt ? entry : { ...entry, readAt })));
+    } catch {
+      toast.error('Không đánh dấu đã đọc được toàn bộ thông báo.');
+    } finally {
+      setMarkingAllNotifs(false);
+    }
+  }
 
   async function handleLogout() {
     try {
@@ -406,9 +444,13 @@ export function AppWorkspaceShell({ children, me, allowedModuleIds }: AppWorkspa
   const current = contextualNav.nav.find((item) => item.match === matchKey);
   const crumb = resolvePageTitle(cleanPathname) ?? [contextualNav.name, current?.label ?? contextualNav.nav[0].label];
   const contextualHrefs = new Set(contextualNav.nav.map((item) => item.href));
-  const visibleShortcuts = SHORTCUTS.filter((item) => !contextualHrefs.has(item.href));
-  const userName = me?.name ?? 'Minh Khôi';
-  const userRole = me ? formatRole(me.role) : 'Quản trị viên';
+  const visibleShortcuts = SHORTCUTS.filter(
+    (item) =>
+      !contextualHrefs.has(item.href) &&
+      !(matchesRoute(cleanPathname, '/account') && item.href === '/notifications'),
+  );
+  const userName = me?.name || 'Người dùng';
+  const userRole = me ? formatRole(me.role) : 'Thành viên';
 
   const renderNavItem = (item: NavItem) => {
     const Icon = item.icon;
@@ -464,6 +506,7 @@ export function AppWorkspaceShell({ children, me, allowedModuleIds }: AppWorkspa
             alt=""
             width={32}
             height={32}
+            decoding="async"
             {...stylex.props(shellStyles.brandImg)}
             onError={() => setLogoError(true)}
           />
@@ -527,7 +570,7 @@ export function AppWorkspaceShell({ children, me, allowedModuleIds }: AppWorkspa
       />
       <DropdownMenuItem
         label="Cài đặt không gian"
-        href="/account"
+        href="/setting"
         icon={<Settings size={16} strokeWidth={1.5} aria-hidden="true" />}
         onClick={() => setNavOpen(false)}
       />
@@ -536,7 +579,7 @@ export function AppWorkspaceShell({ children, me, allowedModuleIds }: AppWorkspa
 
   const sideNavFooter = (
     <div {...stylex.props(shellStyles.sideFooterRow)}>
-      <Avatar name={userName} size={32} tooltip={false} />
+      <Avatar name={userName} src={me?.avatarUrl ?? undefined} size={32} tooltip={false} />
       <div {...stylex.props(shellStyles.sideFooterMeta)}>
         <span {...stylex.props(shellStyles.sideFooterName)}>{userName}</span>
         <span {...stylex.props(shellStyles.sideFooterRole)}>{userRole}</span>
@@ -592,28 +635,16 @@ export function AppWorkspaceShell({ children, me, allowedModuleIds }: AppWorkspa
           >
             <span {...stylex.props(shellStyles.searchTriggerLabel)}>Tìm trong QSystem</span>
           </Button>
-          <Button
-            variant="secondary"
-            size="sm"
-            isIconOnly={isCompactTopBar}
-            label="Giao việc mới"
-            icon={<Plus size={16} strokeWidth={1.5} aria-hidden="true" />}
-            xstyle={shellStyles.coarseTouchTarget}
-            onClick={() => setQuickTaskOpen(true)}
-          >
-            <span {...stylex.props(shellStyles.createTaskLabel)}>Giao việc mới</span>
-          </Button>
-          <div {...stylex.props(shellStyles.notifWrap)}>
-            <IconButton
-              href="/notifications"
-              variant="ghost"
-              size="sm"
-              label={unread > 0 ? `Thông báo, ${unread} chưa đọc` : 'Thông báo'}
-              icon={<Bell size={18} strokeWidth={1.5} aria-hidden="true" />}
-              xstyle={shellStyles.coarseTouchTarget}
-            />
-            {unread > 0 ? <span {...stylex.props(shellStyles.notifDot)} aria-hidden="true" /> : null}
-          </div>
+          <MessengerHeaderPopover />
+          <NotificationPopover
+            items={items}
+            unread={unread}
+            open={notifOpen}
+            onOpenChange={setNotifOpen}
+            markingAll={markingAllNotifs}
+            onMarkRead={(item) => void handleMarkNotificationRead(item)}
+            onMarkAllRead={() => void handleMarkAllNotificationsRead()}
+          />
           <DropdownMenu
             placement="below"
             alignment="end"
@@ -625,7 +656,7 @@ export function AppWorkspaceShell({ children, me, allowedModuleIds }: AppWorkspa
                 aria-label="Tài khoản"
                 {...stylex.props(shellStyles.accountTrigger)}
               >
-                <Avatar name={userName} size={32} tooltip={false} />
+                <Avatar name={userName} src={me?.avatarUrl ?? undefined} size={32} tooltip={false} />
               </button>
             )}
           >
@@ -634,6 +665,11 @@ export function AppWorkspaceShell({ children, me, allowedModuleIds }: AppWorkspa
                 href="/account"
                 label="Trang tài khoản"
                 icon={<User size={16} strokeWidth={1.5} aria-hidden="true" />}
+              />
+              <DropdownMenuItem
+                href="/setting"
+                label="Cài đặt"
+                icon={<Settings size={16} strokeWidth={1.5} aria-hidden="true" />}
               />
               <DropdownMenuItem
                 label="Đăng xuất"
@@ -667,41 +703,32 @@ export function AppWorkspaceShell({ children, me, allowedModuleIds }: AppWorkspa
 
   return (
     <LinkProvider component={AppLink}>
-      <AppShell
-        variant="elevated"
-        height="fill"
-        contentPadding={0}
-        mobileNav={{
-          breakpoint: 'lg',
-          isOpen: navOpen,
-          onOpenChange: setNavOpen,
-          hasToggle: false,
-        }}
-        topNav={topNavNode}
-        sideNav={sideNavNode}
-      >
-        <div id="qs-main-content" tabIndex={-1} {...stylex.props(shellStyles.mainTarget)}>
-          {children}
-        </div>
-      </AppShell>
+      <MessengerProvider me={me}>
+        <AppShell
+          variant="elevated"
+          height="fill"
+          contentPadding={0}
+          mobileNav={{
+            breakpoint: 'lg',
+            isOpen: navOpen,
+            onOpenChange: setNavOpen,
+            hasToggle: false,
+          }}
+          topNav={topNavNode}
+          sideNav={sideNavNode}
+        >
+          <div id="qs-main-content" tabIndex={-1} {...stylex.props(shellStyles.mainTarget)}>
+            {children}
+          </div>
+        </AppShell>
 
-      <GlobalCommandHost
-        open={paletteOpen}
-        onOpenChange={setPaletteOpen}
-        role={me?.role}
-        allowedModuleIds={allowedModuleIds}
-      />
-
-      <CreateTaskModal
-        open={quickTaskOpen}
-        onOpenChange={setQuickTaskOpen}
-        people={quickPeople}
-        onCreated={(task) => {
-          recordCreatedTaskInStorage(task, 'both');
-          window.dispatchEvent(new CustomEvent('qsystem:task-created', { detail: task }));
-          toast.success(`Đã giao việc "${task.title}"`);
-        }}
-      />
+        <GlobalCommandHost
+          open={paletteOpen}
+          onOpenChange={setPaletteOpen}
+          role={me?.role}
+          allowedModuleIds={allowedModuleIds}
+        />
+      </MessengerProvider>
     </LinkProvider>
   );
 }

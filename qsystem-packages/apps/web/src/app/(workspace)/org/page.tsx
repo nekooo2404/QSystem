@@ -10,41 +10,6 @@ import { ErrorState, LoadingSkeleton } from '../../../components/ui';
 import { QhrmDirectory } from '../../../components/qhrm/QhrmDirectory';
 import { qhrmStyles } from '../../../components/qhrm/qhrm.styles';
 
-const FALLBACK_ME: MeResponse = {
-  id: 'u-1',
-  email: 'minhkhoi@qsystem.vn',
-  name: 'Minh Khôi',
-  role: 'DIRECTOR',
-  departmentId: null,
-  managedDepartmentIds: [],
-};
-
-const PROFILE_STORAGE_KEY = 'qsystem:account:profile:v1';
-
-function readSyncedDevProfile(): MeResponse {
-  if (typeof window === 'undefined') return FALLBACK_ME;
-  try {
-    const raw = window.localStorage.getItem(PROFILE_STORAGE_KEY);
-    if (!raw) return FALLBACK_ME;
-    const parsed = JSON.parse(raw) as Partial<MeResponse>;
-    return {
-      id: typeof parsed.id === 'string' && parsed.id ? parsed.id : FALLBACK_ME.id,
-      email: typeof parsed.email === 'string' && parsed.email ? parsed.email : FALLBACK_ME.email,
-      name: typeof parsed.name === 'string' && parsed.name ? parsed.name : FALLBACK_ME.name,
-      role:
-        parsed.role === 'DIRECTOR' || parsed.role === 'MANAGER' || parsed.role === 'EMPLOYEE'
-          ? parsed.role
-          : FALLBACK_ME.role,
-      departmentId: parsed.departmentId ?? null,
-      managedDepartmentIds: Array.isArray(parsed.managedDepartmentIds)
-        ? parsed.managedDepartmentIds
-        : [],
-    };
-  } catch {
-    return FALLBACK_ME;
-  }
-}
-
 function OrgPageContent() {
   const router = useRouter();
   const { me: sessionMe } = useSession();
@@ -57,33 +22,27 @@ function OrgPageContent() {
       return;
     }
     let active = true;
-    const allowDevFallback =
-      process.env.NODE_ENV !== 'production' || process.env.NEXT_PUBLIC_DEMO_MODE === 'true';
-    const authRequired =
-      typeof window !== 'undefined' && window.location.search.includes('auth=required');
 
     apiFetch<Partial<MeResponse>>('/api/me').then(
       (response) => {
         if (!active) return;
         setMe({
-          id: response.id ?? FALLBACK_ME.id,
-          email: response.email ?? FALLBACK_ME.email,
-          name: response.name ?? FALLBACK_ME.name,
-          role: response.role ?? FALLBACK_ME.role,
+          id: response.id ?? '',
+          email: response.email ?? '',
+          name: response.name ?? '',
+          role: response.role ?? 'EMPLOYEE',
           departmentId: response.departmentId ?? null,
+          departmentName: response.departmentName ?? null,
           managedDepartmentIds: Array.isArray(response.managedDepartmentIds)
             ? response.managedDepartmentIds
             : [],
+          avatarUrl: response.avatarUrl ?? null,
         });
       },
       () => {
         if (!active) return;
-        if (!allowDevFallback || authRequired) {
-          setAuthError('Phiên đăng nhập không hợp lệ hoặc đã hết hạn. Đang chuyển tới trang đăng nhập…');
-          router.replace('/login?next=%2Forg');
-          return;
-        }
-        setMe(readSyncedDevProfile());
+        setAuthError('Phiên đăng nhập không hợp lệ hoặc đã hết hạn. Đang chuyển tới trang đăng nhập…');
+        router.replace('/login?next=%2Forg');
       },
     );
     return () => {

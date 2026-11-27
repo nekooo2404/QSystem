@@ -371,7 +371,6 @@ test('UX-09 mobile coarse pointer provides >= 44x44px hit targets on top navigat
     for (const name of [
       'Mở điều hướng',
       'Tìm mọi thứ trong QSystem',
-      'Giao việc mới',
       /Thông báo/,
       'Tài khoản',
     ]) {

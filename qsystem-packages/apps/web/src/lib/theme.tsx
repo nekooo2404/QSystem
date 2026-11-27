@@ -8,14 +8,37 @@ import { qsystemTheme } from '../themes/qsystem.js';
 import '../themes/qsystem.css';
 import { viMessages } from './astryx-vi';
 
-export type ThemeMode = 'dark' | 'light';
-/** Backward-compatible alias for `ThemeMode`. */
-export type Theme = ThemeMode;
-export type ThemePreference = ThemeMode | 'system';
-export type ThemePresetSlug = 'qsystem' | ThemeSlug;
+import {
+  THEME_PRESET_STORAGE_KEY,
+  THEME_RESOLVED_COOKIE,
+  THEME_STORAGE_KEY,
+  type Theme,
+  type ThemeMode,
+  type ThemePreference,
+  type ThemePresetSlug,
+} from './theme-constants';
 
-export const THEME_STORAGE_KEY = 'qsystem-theme';
-export const THEME_PRESET_STORAGE_KEY = 'qsystem-theme-preset';
+export {
+  THEME_PRESET_STORAGE_KEY,
+  THEME_RESOLVED_COOKIE,
+  THEME_STORAGE_KEY,
+  type Theme,
+  type ThemeMode,
+  type ThemePreference,
+  type ThemePresetSlug,
+};
+
+function writeThemeCookie(name: string, value: string) {
+  if (typeof document === 'undefined') return;
+  const secure = typeof window !== 'undefined' && window.location.protocol === 'https:' ? '; Secure' : '';
+  document.cookie = `${name}=${encodeURIComponent(value)}; path=/; max-age=31536000; SameSite=Lax${secure}`;
+}
+
+function writeThemeCookies(preference: ThemePreference, resolved: ThemeMode, preset: ThemePresetSlug) {
+  writeThemeCookie(THEME_STORAGE_KEY, preference);
+  writeThemeCookie(THEME_RESOLVED_COOKIE, resolved);
+  writeThemeCookie(THEME_PRESET_STORAGE_KEY, preset);
+}
 
 const THEME_REGISTRY = {
   qsystem: qsystemTheme,
@@ -97,12 +120,24 @@ const ThemeContext = React.createContext<ThemeContextValue | null>(null);
 const useIsomorphicLayoutEffect =
   typeof window !== 'undefined' ? React.useLayoutEffect : React.useEffect;
 
-export function ThemeProvider({ children }: { children: React.ReactNode }) {
-  // Initial SSR and hydration pass must match the server's default markup;
-  // `useIsomorphicLayoutEffect` reconciles `localStorage` synchronously before paint.
-  const [preference, setPreferenceState] = React.useState<ThemePreference>('dark');
-  const [theme, setThemeState] = React.useState<ThemeMode>('dark');
-  const [preset, setPresetState] = React.useState<ThemePresetSlug>('qsystem');
+export interface ThemeProviderProps {
+  children: React.ReactNode;
+  initialPreference?: ThemePreference;
+  initialTheme?: ThemeMode;
+  initialPreset?: ThemePresetSlug;
+}
+
+export function ThemeProvider({
+  children,
+  initialPreference = 'dark',
+  initialTheme = 'dark',
+  initialPreset = 'qsystem',
+}: ThemeProviderProps) {
+  // Server passes cookie-derived initial values so SSR first paint matches the user's
+  // saved theme & preset immediately on F5; `useIsomorphicLayoutEffect` reconciles `localStorage`.
+  const [preference, setPreferenceState] = React.useState<ThemePreference>(initialPreference);
+  const [theme, setThemeState] = React.useState<ThemeMode>(initialTheme);
+  const [preset, setPresetState] = React.useState<ThemePresetSlug>(initialPreset);
 
   useIsomorphicLayoutEffect(() => {
     const pref = readStoredPreference();
@@ -112,6 +147,7 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
     setThemeState(resolved);
     setPresetState(storedPreset);
     applyTheme(resolved, pref, storedPreset);
+    writeThemeCookies(pref, resolved, storedPreset);
   }, []);
 
   // Sync across open browser tabs via the `storage` event and OS scheme changes when set to `system`.
@@ -131,6 +167,7 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
       setThemeState(resolved);
       setPresetState(nextPreset);
       applyTheme(resolved, pref, nextPreset);
+      writeThemeCookies(pref, resolved, nextPreset);
     };
     window.addEventListener('storage', onStorage);
 
@@ -142,6 +179,7 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
       const resolved = resolveSystemTheme();
       setThemeState(resolved);
       applyTheme(resolved, 'system', preset);
+      writeThemeCookies('system', resolved, preset);
     };
     mql?.addEventListener?.('change', onSystemChange);
 
@@ -179,6 +217,7 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
       setPreferenceState(next);
       setThemeState(resolved);
       applyTheme(resolved, next, preset);
+      writeThemeCookies(next, resolved, preset);
       try {
         localStorage.setItem(THEME_STORAGE_KEY, next);
       } catch {
@@ -199,6 +238,7 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
     (next: ThemePresetSlug) => {
       setPresetState(next);
       applyTheme(theme, preference, next);
+      writeThemeCookies(preference, theme, next);
       try {
         localStorage.setItem(THEME_PRESET_STORAGE_KEY, next);
       } catch {

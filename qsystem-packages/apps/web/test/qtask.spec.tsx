@@ -451,7 +451,7 @@ describe('QTask workspace', () => {
     vi.setSystemTime(new Date('2026-11-17T09:00:00+07:00'));
 
     const user = userEvent.setup();
-    vi.mocked(tasksAdapter.listTasks).mockResolvedValueOnce([
+    vi.mocked(tasksAdapter.listTasks).mockResolvedValue([
       {
         id: 't-today',
         code: 'CV-2001',
@@ -473,6 +473,31 @@ describe('QTask workspace', () => {
         status: 'Đang làm',
       },
     ]);
+
+    // MANAGER cannot create own task in MyTasksView.
+    const mgrMine = renderWithTheme(<MyTasksView />);
+    expect(await mgrMine.findByText('Việc đến hạn hôm nay')).toBeInTheDocument();
+    expect(mgrMine.queryByRole('button', { name: 'Tạo công việc' })).toBeNull();
+    mgrMine.unmount();
+
+    // DIRECTOR sees Tạo công việc in MyTasksView.
+    const prevFetch = globalThis.fetch;
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        if (String(input) === '/api/me') {
+          return json({
+            id: 'u-dir',
+            email: 'director@qsystem.vn',
+            name: 'Giám đốc',
+            role: 'DIRECTOR',
+            departmentId: null,
+            managedDepartmentIds: [],
+          });
+        }
+        return (prevFetch as typeof fetch)(input, init);
+      }),
+    );
 
     const { container, unmount } = renderWithTheme(<MyTasksView />);
 
@@ -571,6 +596,8 @@ describe('QTask workspace', () => {
         expect.objectContaining({
           assigneeId: 'u-2',
           assigneeName: 'Lê Hoàng Nam',
+          projectId: 'sample-proj-1',
+          project: 'QSystem Core',
           dueDate: '2026-11-17',
           priority: 'Trung bình',
         }),
@@ -595,7 +622,7 @@ describe('QTask workspace', () => {
     vi.setSystemTime(new Date('2026-11-17T09:00:00+07:00'));
 
     const user = userEvent.setup();
-    vi.mocked(tasksAdapter.listTasks).mockResolvedValueOnce([
+    vi.mocked(tasksAdapter.listTasks).mockResolvedValue([
       {
         id: 't-doing',
         code: 'CV-4001',

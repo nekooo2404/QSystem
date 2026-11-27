@@ -243,7 +243,6 @@ function CreateUserDialog({
       {...stylex.props(qhrmStyles.formColumn)}
     >
       <Layout
-        height="auto"
         header={
           <DialogHeader
             title="Thêm nhân sự mới"
@@ -394,7 +393,7 @@ function CreateUserDialog({
           </LayoutContent>
         }
         footer={
-          <LayoutFooter padding={4} hasDivider>
+          <LayoutFooter hasDivider>
             <div {...stylex.props(qhrmStyles.modalFooterBar)}>
               <Button variant="secondary" label="Hủy" onClick={close} isDisabled={saving} />
               <Button
@@ -427,7 +426,7 @@ export function CreateUserModal({
       isOpen={open}
       onOpenChange={onOpenChange}
       width={560}
-      padding={0}
+      padding={5}
       purpose="form"
     >
       {open ? (

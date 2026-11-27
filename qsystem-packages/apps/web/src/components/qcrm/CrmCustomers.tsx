@@ -1,7 +1,9 @@
 'use client';
 
 import * as React from 'react';
+import dynamic from 'next/dynamic';
 import { useSearchParams } from 'next/navigation';
+import { LoadingSkeleton } from '../ui';
 import { cachedApiFetch } from '../../lib/api/client';
 import { getCachedEntry } from '../../lib/api/cache';
 import {
@@ -19,11 +21,27 @@ import {
   type CustomerRow,
   type OpportunityRow,
 } from './crm.storage';
-import { CrmContactsView } from './CrmContactsView';
 import { CrmCustomersView } from './CrmCustomersView';
-import { CrmOpportunitiesView } from './CrmOpportunitiesView';
-import { CrmOverviewView } from './CrmOverviewView';
-import { CrmReportsView } from './CrmReportsView';
+
+const CrmOverviewView = dynamic(
+  () => import('./CrmOverviewView').then((mod) => mod.CrmOverviewView),
+  { loading: () => <LoadingSkeleton rows={5} label="Đang tải tổng quan QCRM" /> },
+);
+
+const CrmOpportunitiesView = dynamic(
+  () => import('./CrmOpportunitiesView').then((mod) => mod.CrmOpportunitiesView),
+  { loading: () => <LoadingSkeleton rows={6} label="Đang tải cơ hội bán hàng" /> },
+);
+
+const CrmContactsView = dynamic(
+  () => import('./CrmContactsView').then((mod) => mod.CrmContactsView),
+  { loading: () => <LoadingSkeleton rows={6} label="Đang tải danh sách liên hệ" /> },
+);
+
+const CrmReportsView = dynamic(
+  () => import('./CrmReportsView').then((mod) => mod.CrmReportsView),
+  { loading: () => <LoadingSkeleton rows={5} label="Đang tải báo cáo kinh doanh" /> },
+);
 
 function useSafeSearchParams() {
   try {

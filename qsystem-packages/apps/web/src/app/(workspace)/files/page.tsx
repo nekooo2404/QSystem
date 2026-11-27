@@ -51,6 +51,7 @@ import {
   toast,
 } from '../../../components/ui';
 import { ApiError, apiFetch } from '../../../lib/api/client';
+import { useSession } from '../../../lib/auth/session-context';
 import { diffCalendarDays, formatRelativeViDate } from '../../../lib/date';
 import { humanizeApiError } from '../../../lib/errors/humanize';
 import { filesStyles } from './files.styles';
@@ -76,6 +77,7 @@ interface FileRow {
   title: string;
   ext: string;
   kind: FileKind;
+  sizeBytes?: number;
   sizeLabel: string;
   uploader: string;
   updatedLabel: string;
@@ -104,13 +106,12 @@ interface DownloadResult {
 }
 
 const BUCKET = 'qsystem-docs';
+const STORAGE_QUOTA_BYTES = 10 * 1024 * 1024 * 1024;
 const STORAGE_FILES_KEY = 'qsystem:files:list:v1';
 const STORAGE_FOLDERS_KEY = 'qsystem:files:folders:v1';
 const STORAGE_QUOTA_KEY = 'qsystem:files:quota:v1';
 
 const isTestEnv = process.env.NODE_ENV === 'test';
-const isStrictProd =
-  process.env.NODE_ENV === 'production' && process.env.NEXT_PUBLIC_DEMO_MODE !== 'true';
 const isDemoMode =
   process.env.NODE_ENV === 'test' || process.env.NEXT_PUBLIC_DEMO_MODE === 'true';
 
@@ -130,9 +131,9 @@ const TYPE_FILTERS: readonly { id: 'ALL' | FileKind; label: string }[] = [
 ];
 
 const INITIAL_FOLDERS: FolderItem[] = [
-  { id: 'chung', name: 'Tài liệu chung', count: 18 },
-  { id: 'du-an', name: 'QSystem / Dự án', count: 27 },
-  { id: 'nhan-su', name: 'Nhân sự / HRM', count: 12 },
+  { id: 'chung', name: 'Tài liệu chung', count: 0 },
+  { id: 'du-an', name: 'QSystem / Dự án', count: 0 },
+  { id: 'nhan-su', name: 'Nhân sự / HRM', count: 0 },
 ];
 
 function kindBadgeStyle(kind: FileKind) {
@@ -176,6 +177,14 @@ function formatBytes(bytes?: number): string {
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 }
 
+function formatQuotaBytes(bytes: number): string {
+  if (bytes <= 0) return '0 B';
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${Math.round(bytes / 1024)} KB`;
+  if (bytes < 1024 * 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+  return `${(bytes / (1024 * 1024 * 1024)).toFixed(1)} GB`;
+}
+
 function formatDateLabel(iso?: string): string {
   if (!iso) return '—';
   const diff = diffCalendarDays(iso);
@@ -186,13 +195,16 @@ function formatDateLabel(iso?: string): string {
 function toRemoteRow(item: ApiFileItem): FileRow {
   const title = item.displayName || item.key.split('/').pop() || item.key;
   const ext = extOf(title);
+  const sizeBytes =
+    typeof item.size === 'number' && !Number.isNaN(item.size) && item.size >= 0 ? item.size : 0;
   return {
     id: item.id,
     title,
     ext,
     kind: kindOf(ext),
+    sizeBytes,
     sizeLabel: formatBytes(item.size),
-    uploader: item.uploaderName ?? 'Minh Khôi',
+    uploader: item.uploaderName?.trim() || 'Thành viên',
     updatedLabel: formatDateLabel(item.createdAt),
     folderId: 'chung',
     recent: true,
@@ -326,6 +338,8 @@ function guardImeEnter(event: React.KeyboardEvent<HTMLFormElement>) {
 }
 
 export default function FilesPage() {
+  const { me } = useSession();
+  const currentUploader = me?.name?.trim() || 'Thành viên';
   const [localRows] = React.useState<FileRow[]>(() =>
     readLocalStorage<FileRow[]>(STORAGE_FILES_KEY, []),
   );
@@ -394,7 +408,7 @@ export default function FilesPage() {
       })
       .catch(() => {
         if (!alive.current) return;
-        if (isTestEnv || isStrictProd) {
+        if (isTestEnv || !isDemoMode) {
           setListStatus('error');
         } else {
           setListStatus('ready');
@@ -439,8 +453,9 @@ export default function FilesPage() {
         title: file.name,
         ext,
         kind: kindOf(ext),
+        sizeBytes: file.size,
         sizeLabel: formatBytes(file.size),
-        uploader: 'Minh Khôi',
+        uploader: currentUploader,
         updatedLabel: 'Hôm nay',
         folderId: selectedFolder ?? 'chung',
         recent: true,
@@ -454,7 +469,7 @@ export default function FilesPage() {
     } catch (err) {
       if (!alive.current) return;
       if (
-        isStrictProd ||
+        !isDemoMode ||
         (err instanceof ApiError &&
           (err.status === 400 || err.status === 401 || err.status === 403 || err.status === 413))
       ) {
@@ -468,8 +483,9 @@ export default function FilesPage() {
           title: file.name,
           ext,
           kind: kindOf(ext),
+          sizeBytes: file.size,
           sizeLabel: formatBytes(file.size),
-          uploader: 'Minh Khôi',
+          uploader: currentUploader,
           updatedLabel: 'Hôm nay',
           folderId: selectedFolder ?? 'chung',
           recent: true,
@@ -506,7 +522,7 @@ export default function FilesPage() {
     } catch (err) {
       if (!alive.current) return;
       if (
-        isStrictProd ||
+        !isDemoMode ||
         (err instanceof ApiError && (err.status === 401 || err.status === 403))
       ) {
         const status = err instanceof ApiError ? err.status : 500;
@@ -664,18 +680,24 @@ export default function FilesPage() {
 
   const activeFolder = folders.find((f) => f.id === selectedFolder) ?? null;
 
-  const isDefaultScope =
-    tab === 'all' &&
-    !selectedFolder &&
-    typeFilter === 'ALL' &&
-    query.trim() === '' &&
-    visibleRows.length === 5 &&
-    uploadedRows.length === 0 &&
-    deletedIds.size === 0;
+  const folderCounts = React.useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const row of baseRows) {
+      counts.set(row.folderId, (counts.get(row.folderId) ?? 0) + 1);
+    }
+    return counts;
+  }, [baseRows]);
 
-  const footerSummary = isDefaultScope
-    ? '5 tệp gần nhất · Dung lượng sử dụng 1,8 / 10 GB'
-    : `${visibleRows.length} tệp · Dung lượng sử dụng 1,8 / 10 GB`;
+  const usedBytes = React.useMemo(
+    () => baseRows.reduce((sum, row) => sum + (row.sizeBytes ?? 0), 0),
+    [baseRows],
+  );
+  const usedLabel = formatQuotaBytes(usedBytes);
+  const rawPct = (usedBytes / STORAGE_QUOTA_BYTES) * 100;
+  const usedPctLabel =
+    usedBytes <= 0 ? '0%' : rawPct < 1 ? '<1%' : `${Math.min(100, Math.round(rawPct))}%`;
+
+  const footerSummary = `${visibleRows.length} tệp · Dung lượng sử dụng ${usedLabel} / 10 GB`;
 
   const renderRowMenu = (row: FileRow) => {
     const isOpening = opening.has(row.id);
@@ -883,7 +905,9 @@ export default function FilesPage() {
                       <Folder size={20} strokeWidth={1.6} {...stylex.props(filesStyles.folderIcon)} aria-hidden="true" />
                       <span {...stylex.props(filesStyles.folderMeta)}>
                         <span {...stylex.props(filesStyles.folderName)}>{folder.name}</span>
-                        <span {...stylex.props(filesStyles.folderCount)}>{folder.count} tài liệu</span>
+                        <span {...stylex.props(filesStyles.folderCount)}>
+                          {folderCounts.get(folder.id) ?? 0} tài liệu
+                        </span>
                       </span>
                       <ChevronRight size={15} strokeWidth={1.7} {...stylex.props(filesStyles.folderChevron)} aria-hidden="true" />
                     </button>
@@ -1064,7 +1088,7 @@ export default function FilesPage() {
                   type="button"
                   variant="secondary"
                   size="sm"
-                  label={quotaRequested ? 'Đã gửi yêu cầu mở rộng' : '18% dung lượng'}
+                  label={quotaRequested ? 'Đã gửi yêu cầu mở rộng' : `${usedPctLabel} dung lượng`}
                   onClick={() => setQuotaModalOpen(true)}
                 />
               </div>
@@ -1080,7 +1104,7 @@ export default function FilesPage() {
           if (!open) setFolderError(null);
         }}
         width={440}
-        padding={0}
+        padding={4}
         purpose="form"
       >
         <form
@@ -1154,7 +1178,7 @@ export default function FilesPage() {
           }
         }}
         width={440}
-        padding={0}
+        padding={4}
         purpose="form"
       >
         {renameTarget ? (
@@ -1226,7 +1250,7 @@ export default function FilesPage() {
           if (!open) setShareTarget(null);
         }}
         width={460}
-        padding={0}
+        padding={4}
         purpose="info"
       >
         {shareTarget ? (
@@ -1299,7 +1323,7 @@ export default function FilesPage() {
         isOpen={quotaModalOpen}
         onOpenChange={setQuotaModalOpen}
         width={440}
-        padding={0}
+        padding={4}
         purpose="info"
       >
         <Layout
@@ -1318,7 +1342,7 @@ export default function FilesPage() {
                     Đã sử dụng
                   </Text>
                   <Text as="span" weight="semibold" hasTabularNumbers>
-                    1,8 GB / 10 GB (18%)
+                    {usedLabel} / 10 GB ({usedPctLabel})
                   </Text>
                 </div>
                 <div {...stylex.props(filesStyles.quotaRow)}>

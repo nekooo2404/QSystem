@@ -5,6 +5,10 @@ const nextConfig = {
   poweredByHeader: false,
   reactStrictMode: true,
   transpilePackages: ['@qsystem/contracts'],
+  onDemandEntries: {
+    maxInactiveAge: 60 * 1000,
+    pagesBufferLength: 2,
+  },
   experimental: {
     optimizePackageImports: ['@astryxdesign/core', 'lucide-react'],
   },

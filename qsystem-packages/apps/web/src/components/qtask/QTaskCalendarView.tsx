@@ -413,7 +413,7 @@ export function QTaskCalendarView() {
           if (!nextOpen) closeEventModal();
         }}
         width={440}
-        padding={0}
+        padding={5}
         purpose="form"
       >
         <form
@@ -427,7 +427,6 @@ export function QTaskCalendarView() {
           {...stylex.props(qtaskStyles.formColumn)}
         >
           <Layout
-            height="auto"
             header={
               <DialogHeader
                 title="Thêm sự kiện"
@@ -467,7 +466,7 @@ export function QTaskCalendarView() {
               </LayoutContent>
             }
             footer={
-              <LayoutFooter padding={4} hasDivider>
+              <LayoutFooter hasDivider>
                 <div {...stylex.props(qtaskStyles.modalFooterBar)}>
                   <Button variant="secondary" label="Hủy" onClick={closeEventModal} />
                   <Button

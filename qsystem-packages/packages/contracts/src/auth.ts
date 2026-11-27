@@ -23,8 +23,7 @@ export const ChangePasswordSchema = z.object({
 export type ChangePasswordInput = z.infer<typeof ChangePasswordSchema>;
 
 /**
- * GET /me response. Verbatim R2 shape: 6 fields
- * {id, email, name, role, departmentId, managedDepartmentIds}.
+ * GET /me response. Verbatim R2 shape: 6 core fields + optional departmentName and avatarUrl.
  */
 export const MeResponseSchema = z.object({
   id: z.string(),
@@ -32,9 +31,23 @@ export const MeResponseSchema = z.object({
   name: z.string(),
   role: RoleSchema,
   departmentId: z.string().nullable(),
+  departmentName: z.string().nullable().optional(),
   managedDepartmentIds: z.array(z.string()),
+  avatarUrl: z.string().nullable().optional(),
 });
 export type MeResponse = z.infer<typeof MeResponseSchema>;
+
+/** PATCH /me body. Updates editable profile fields on the signed-in user. */
+export const UpdateProfileSchema = z.object({
+  name: z.string().trim().min(1).max(120),
+});
+export type UpdateProfileInput = z.infer<typeof UpdateProfileSchema>;
+
+/** PATCH /me/avatar body. Accepts a base64 raster data URL or null to clear. */
+export const UpdateAvatarSchema = z.object({
+  avatarUrl: z.string().max(350_000).nullable(),
+});
+export type UpdateAvatarInput = z.infer<typeof UpdateAvatarSchema>;
 
 /** Standard coded error body {code, message, details?}. */
 export const ApiErrorSchema = z.object({

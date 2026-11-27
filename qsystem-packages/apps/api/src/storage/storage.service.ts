@@ -240,7 +240,7 @@ export class StorageService {
    * persistence across reloads.
    */
   async listFiles(viewer: ScopeViewer) {
-    return this.prisma.forUser(viewer).file.findMany({
+    const rows = await this.prisma.forUser(viewer).file.findMany({
       orderBy: { createdAt: 'desc' },
       select: {
         id: true,
@@ -252,8 +252,13 @@ export class StorageService {
         ownerId: true,
         departmentId: true,
         createdAt: true,
+        owner: { select: { name: true } },
       },
     });
+    return rows.map(({ owner, ...rest }) => ({
+      ...rest,
+      uploaderName: owner?.name ?? null,
+    }));
   }
 
   /**

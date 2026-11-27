@@ -1,99 +1,45 @@
 'use client';
 
 import * as React from 'react';
+import NextLink from 'next/link';
 import {
-  Layers,
   Lock,
   LogIn,
   Mail,
-  MessageSquareMore,
-  Moon,
-  SquareCheck,
-  Sun,
-  Users,
 } from 'lucide-react';
 import { Banner } from '@astryxdesign/core/Banner';
 import { Button } from '@astryxdesign/core/Button';
 import { Card } from '@astryxdesign/core/Card';
 import { CheckboxInput } from '@astryxdesign/core/CheckboxInput';
-import { Dialog, DialogHeader } from '@astryxdesign/core/Dialog';
 import { Divider } from '@astryxdesign/core/Divider';
 import { Grid } from '@astryxdesign/core/Grid';
 import { Heading } from '@astryxdesign/core/Heading';
-import { HStack } from '@astryxdesign/core/HStack';
-import { Layout, LayoutContent } from '@astryxdesign/core/Layout';
 import { Link } from '@astryxdesign/core/Link';
 import { Text } from '@astryxdesign/core/Text';
 import { TextInput } from '@astryxdesign/core/TextInput';
 import { VStack } from '@astryxdesign/core/VStack';
 import * as stylex from '@stylexjs/stylex';
 import { LoginSchema } from '@qsystem/contracts';
+import { AuthShell } from '../../components/auth/AuthShell';
 import { PasswordInput } from '../../components/ui';
 import { apiFetch, setAccessToken, ApiError } from '../../lib/api/client';
 import { humanizeApiError } from '../../lib/errors/humanize';
-import { useTheme } from '../../lib/theme';
 import { loginStyles } from './login.styles';
-
-const MODULES = [
-  { icon: SquareCheck, name: 'QTask', desc: 'Quản lý công việc & dự án' },
-  { icon: Users, name: 'QHRM', desc: 'Nhân sự & tổ chức' },
-  { icon: Layers, name: 'QCRM', desc: 'Khách hàng & kinh doanh' },
-  { icon: MessageSquareMore, name: 'QSocial', desc: 'Kết nối & chia sẻ nội bộ' },
-];
 
 function isDemoModeEnabled(): boolean {
   return false;
 }
 
 export default function LoginPage() {
-  const { theme, setTheme } = useTheme();
   const [email, setEmail] = React.useState('');
   const [password, setPassword] = React.useState('');
   const [remember, setRemember] = React.useState(true);
   const [error, setError] = React.useState<string | null>(null);
   const [fieldErrors, setFieldErrors] = React.useState<{ email?: string; password?: string }>({});
   const [pending, setPending] = React.useState(false);
-  const [logoError, setLogoError] = React.useState(false);
-
-  const [forgotOpen, setForgotOpen] = React.useState(false);
-  const [forgotEmail, setForgotEmail] = React.useState('');
-  const [forgotStatus, setForgotStatus] = React.useState<{
-    kind: 'error' | 'success';
-    message: string;
-  } | null>(null);
 
   const emailInputRef = React.useRef<HTMLInputElement | null>(null);
   const passwordInputRef = React.useRef<HTMLInputElement | null>(null);
-  const forgotInputRef = React.useRef<HTMLInputElement | null>(null);
-
-  const closeForgotDialog = React.useCallback(() => {
-    setForgotOpen(false);
-    setForgotStatus(null);
-  }, []);
-
-  function openForgotDialog() {
-    setForgotEmail((prev) => prev || email);
-    setForgotStatus(null);
-    setForgotOpen(true);
-  }
-
-  function handleForgotSubmit(event: React.FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    const parsedEmail = LoginSchema.shape.email.safeParse(forgotEmail.trim());
-    if (!parsedEmail.success) {
-      setForgotStatus({
-        kind: 'error',
-        message: 'Vui lòng nhập địa chỉ email công việc hợp lệ.',
-      });
-      forgotInputRef.current?.focus();
-      return;
-    }
-    setForgotStatus({
-      kind: 'success',
-      message:
-        'Yêu cầu khôi phục mật khẩu đã được ghi nhận. Nếu email tồn tại trong hệ thống, hướng dẫn đặt lại sẽ được gửi tới hộp thư của bạn.',
-    });
-  }
 
   function clearLoggedOutCookie() {
     const secureFlag =
@@ -189,94 +135,9 @@ export default function LoginPage() {
   }
 
   return (
-    <main {...stylex.props(loginStyles.root)}>
-      <section aria-label="Giới thiệu QSystem" {...stylex.props(loginStyles.brandPane)}>
-        <div {...stylex.props(loginStyles.brandContent)}>
-          <div {...stylex.props(loginStyles.logoRow)}>
-            <span
-              role="img"
-              aria-label="Logo QTS"
-              data-fallback={logoError ? 'true' : undefined}
-              {...stylex.props(loginStyles.logoMark, logoError && loginStyles.logoMarkFallback)}
-            >
-              {logoError ? (
-                'Q'
-              ) : (
-                <img
-                  src="/qts-logo.png"
-                  alt=""
-                  width={48}
-                  height={48}
-                  fetchPriority="high"
-                  {...stylex.props(loginStyles.logoImg)}
-                  onError={() => setLogoError(true)}
-                />
-              )}
-            </span>
-            <span {...stylex.props(loginStyles.logoWord)}>QSystem</span>
-          </div>
-
-          <VStack gap={2}>
-            <Heading level={2} type="display-3">
-              Không gian làm việc <span {...stylex.props(loginStyles.headlineAccent)}>thống nhất</span>
-            </Heading>
-            <Text as="p" color="secondary">
-              Kết nối công việc, con người và dữ liệu trong một nền tảng duy nhất cho doanh nghiệp
-            </Text>
-          </VStack>
-
-          <ul {...stylex.props(loginStyles.modulesList)}>
-            {MODULES.map(({ icon: Icon, name, desc }) => (
-              <li key={name} {...stylex.props(loginStyles.moduleItem)}>
-                <span aria-hidden="true" {...stylex.props(loginStyles.moduleTile)}>
-                  <Icon size={18} strokeWidth={1.5} aria-hidden="true" />
-                </span>
-                <span {...stylex.props(loginStyles.moduleMeta)}>
-                  <span {...stylex.props(loginStyles.moduleName)}>{name}</span>
-                  <span {...stylex.props(loginStyles.moduleDesc)}>{desc}</span>
-                </span>
-              </li>
-            ))}
-          </ul>
-        </div>
-
-        <div {...stylex.props(loginStyles.brandFootnote)}>
-          <Text as="p" type="supporting" color="secondary">
-            Nền tảng vận hành tập trung dành riêng cho doanh nghiệp QTS — bảo mật phiên, phân quyền rõ ràng theo vai trò.
-          </Text>
-        </div>
-      </section>
-
-      <div {...stylex.props(loginStyles.formPane)}>
-        <div {...stylex.props(loginStyles.themeBar)}>
-          <div role="group" aria-label="Chuyển giao diện" {...stylex.props(loginStyles.themeGroup)}>
-            <Button
-              type="button"
-              size="sm"
-              variant={theme === 'light' ? 'secondary' : 'ghost'}
-              aria-pressed={theme === 'light'}
-              label="Chuyển giao diện sáng"
-              icon={<Sun size={16} strokeWidth={1.5} aria-hidden="true" />}
-              onClick={() => setTheme('light')}
-            >
-              Sáng
-            </Button>
-            <Button
-              type="button"
-              size="sm"
-              variant={theme === 'dark' ? 'secondary' : 'ghost'}
-              aria-pressed={theme === 'dark'}
-              label="Chuyển giao diện tối"
-              icon={<Moon size={16} strokeWidth={1.5} aria-hidden="true" />}
-              onClick={() => setTheme('dark')}
-            >
-              Tối
-            </Button>
-          </div>
-        </div>
-
-        <div {...stylex.props(loginStyles.formWrap)}>
-          <Card padding={6} elevation="low" xstyle={loginStyles.card} aria-labelledby="login-title">
+    <>
+      <AuthShell>
+        <Card padding={6} elevation="low" xstyle={loginStyles.card} aria-labelledby="login-title">
             <VStack gap={5} width="100%">
               <VStack gap={1}>
                 <Heading id="login-title" level={1}>
@@ -347,13 +208,16 @@ export default function LoginPage() {
                     value={remember}
                     onChange={(checked) => setRemember(checked)}
                   />
-                  <button
-                    type="button"
+                  <NextLink
+                    href={
+                      email.trim()
+                        ? `/forget-password?email=${encodeURIComponent(email.trim())}`
+                        : '/forget-password'
+                    }
                     {...stylex.props(loginStyles.forgotButton)}
-                    onClick={openForgotDialog}
                   >
                     Quên mật khẩu?
-                  </button>
+                  </NextLink>
                 </div>
 
                 {error ? <Banner status="error" role="alert" title={error} /> : null}
@@ -396,95 +260,8 @@ export default function LoginPage() {
               </Text>
             </VStack>
           </Card>
-        </div>
-
-        <span aria-hidden="true" />
-      </div>
-
-      <Dialog
-        isOpen={forgotOpen}
-        onOpenChange={(isOpen) => {
-          if (!isOpen) closeForgotDialog();
-        }}
-        purpose="info"
-        width={460}
-        padding={0}
-      >
-        <Layout
-          height="auto"
-          header={
-            <DialogHeader
-              title="Khôi phục mật khẩu"
-              onOpenChange={(isOpen) => {
-                if (!isOpen) closeForgotDialog();
-              }}
-            />
-          }
-          content={
-            <LayoutContent padding={4}>
-              <form
-                onSubmit={handleForgotSubmit}
-                noValidate
-                {...stylex.props(loginStyles.forgotForm)}
-              >
-                <Text as="p" type="supporting" color="secondary">
-                  Nhập email công việc của bạn. Nếu tài khoản tồn tại trong hệ thống, hướng dẫn đặt lại mật khẩu sẽ được gửi tới hộp thư này.
-                </Text>
-
-                <TextInput
-                  ref={forgotInputRef}
-                  id="forgot-email"
-                  htmlName="forgotEmail"
-                  type="email"
-                  label="Email nhận hướng dẫn"
-                  autoComplete="email"
-                  hasSpellCheck={false}
-                  hasAutoCorrect={false}
-                  autoCapitalize="none"
-                  hasAutoFocus
-                  placeholder="ten@congty.vn"
-                  width="100%"
-                  startIcon={<Mail size={18} strokeWidth={1.5} aria-hidden="true" />}
-                  value={forgotEmail}
-                  onChange={(nextValue) => {
-                    setForgotEmail(nextValue);
-                    if (
-                      forgotStatus?.kind === 'error' &&
-                      LoginSchema.shape.email.safeParse(nextValue.trim()).success
-                    ) {
-                      setForgotStatus(null);
-                    }
-                  }}
-                  status={
-                    forgotStatus?.kind === 'error'
-                      ? { type: 'error', message: forgotStatus.message }
-                      : undefined
-                  }
-                />
-
-                {forgotStatus ? (
-                  <Banner
-                    status={forgotStatus.kind}
-                    role={forgotStatus.kind === 'error' ? 'alert' : 'status'}
-                    title={forgotStatus.message}
-                  />
-                ) : null}
-
-                <HStack gap={2} hAlign="end">
-                  <Button
-                    type="button"
-                    variant="secondary"
-                    label="Hủy"
-                    onClick={closeForgotDialog}
-                  />
-                  <Button type="submit" variant="primary" label="Gửi yêu cầu" />
-                </HStack>
-              </form>
-            </LayoutContent>
-          }
-        />
-      </Dialog>
-    </main>
+      </AuthShell>
+    </>
   );
 }
 

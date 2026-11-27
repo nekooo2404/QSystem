@@ -29,6 +29,7 @@ import type { MeResponse } from '@qsystem/contracts';
 import { formatRole } from '../../lib/adapters/notifications.adapter';
 import { DetailDrawer, EmptyState, KpiGrid, PageHeader } from '../ui';
 import { CreateLeaveModal } from './CreateLeaveModal';
+import { HrmAnnualLeaveBalancePanel, HrmHolidaysPanel } from './HrmLeaveAdvanced';
 import { formatLeaveDateRange } from './qhrm.storage';
 import { qhrmStyles } from './qhrm.styles';
 import type {
@@ -97,6 +98,7 @@ export function QhrmLeave({
   onRejectLeave,
 }: QhrmLeaveProps) {
   const [activeTab, setActiveTab] = React.useState<LeaveTabId>('all');
+  const [leaveSection, setLeaveSection] = React.useState<'requests' | 'balances' | 'holidays'>('requests');
   const [typeFilter, setTypeFilter] = React.useState<string>('all');
   const [search, setSearch] = React.useState('');
   const [createOpen, setCreateOpen] = React.useState(false);
@@ -263,8 +265,25 @@ export function QhrmLeave({
         }
       />
 
-      <KpiGrid
-        ariaLabel="Quỹ ngày phép của bạn"
+      <TabList
+        value={leaveSection}
+        onChange={(val) => setLeaveSection(val as 'requests' | 'balances' | 'holidays')}
+        size="md"
+        aria-label="Phân mục nghỉ phép"
+      >
+        <Tab id="lv-sec-requests" value="requests" label="Đơn nghỉ phép" />
+        <Tab id="lv-sec-balances" value="balances" label="Số dư phép năm (Luật LĐ VN)" />
+        <Tab id="lv-sec-holidays" value="holidays" label="Lịch nghỉ lễ Việt Nam" />
+      </TabList>
+
+      {leaveSection === 'balances' ? (
+        <HrmAnnualLeaveBalancePanel me={me} />
+      ) : leaveSection === 'holidays' ? (
+        <HrmHolidaysPanel me={me} />
+      ) : (
+        <>
+          <KpiGrid
+            ariaLabel="Quỹ ngày phép của bạn"
         items={[
           {
             id: 'entitled',
@@ -717,7 +736,7 @@ export function QhrmLeave({
           }
         }}
         width={480}
-        padding={0}
+        padding={5}
         purpose="form"
       >
         {rejectTarget ? (
@@ -732,7 +751,6 @@ export function QhrmLeave({
             {...stylex.props(qhrmStyles.formColumn)}
           >
             <Layout
-              height="auto"
               header={
                 <DialogHeader
                   title={`Từ chối đơn ${rejectTarget.code}`}
@@ -769,7 +787,7 @@ export function QhrmLeave({
                 </LayoutContent>
               }
               footer={
-                <LayoutFooter padding={4} hasDivider>
+                <LayoutFooter hasDivider>
                   <div {...stylex.props(qhrmStyles.modalFooterBar)}>
                     <Button
                       variant="secondary"
@@ -784,6 +802,8 @@ export function QhrmLeave({
           </form>
         ) : null}
       </Dialog>
+        </>
+      )}
     </section>
   );
 }

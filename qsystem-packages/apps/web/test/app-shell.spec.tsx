@@ -113,20 +113,27 @@ beforeEach(() => {
   dismissToast();
   vi.stubGlobal(
     'fetch',
-    vi.fn(async (input: RequestInfo | URL) => {
-      if (String(input) === '/api/notifications') {
+    vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url === '/api/notifications') {
         return json(200, [
           {
             id: 'n-1',
             channel: 'EMAIL',
             recipient: 'minhtuan@qsystem.vn',
             recipientId: 'u-1',
-            payload: { title: 'Bạn có việc mới' },
+            payload: { title: 'Bạn có việc mới', body: 'CV-1004 · Kiểm tra quyền hệ thống' },
             status: 'SENT',
             attempts: 1,
             createdAt: new Date(Date.now() + 60_000).toISOString(),
           },
         ]);
+      }
+      if (url === '/api/notifications/n-1/read' && init?.method === 'PATCH') {
+        return json(200, { id: 'n-1', readAt: new Date().toISOString() });
+      }
+      if (url === '/api/notifications/read-all' && init?.method === 'POST') {
+        return json(200, { ok: true, count: 1, readAt: new Date().toISOString() });
       }
       return json(200, { ok: true });
     }),
@@ -177,7 +184,7 @@ describe('AppWorkspaceShell', () => {
     renderShell();
     const topbar = screen.getByRole('banner');
     expect(within(topbar).queryByRole('button', { name: /giao diện|theme|sáng\/tối/i })).toBeNull();
-    expect(within(topbar).getByRole('link', { name: /Thông báo/ })).toBeInTheDocument();
+    expect(within(topbar).getByRole('button', { name: /Thông báo/ })).toBeInTheDocument();
     expect(within(topbar).getByRole('button', { name: 'Tài khoản' })).toBeInTheDocument();
   });
 
@@ -192,7 +199,7 @@ describe('AppWorkspaceShell', () => {
 
     const topbar = screen.getByRole('banner');
     expect(within(topbar).queryByRole('button', { name: /giao diện|theme|sáng\/tối/i })).toBeNull();
-    expect(within(topbar).getByRole('link', { name: /Thông báo/ })).toBeInTheDocument();
+    expect(within(topbar).getByRole('button', { name: /Thông báo/ })).toBeInTheDocument();
     expect(within(topbar).getByRole('button', { name: 'Tài khoản' })).toBeInTheDocument();
   });
 
@@ -202,10 +209,22 @@ describe('AppWorkspaceShell', () => {
 
     await user.click(screen.getByRole('button', { name: 'Tài khoản' }));
     let menu = screen.getByRole('menu', { name: 'Tài khoản' });
-    expect(within(menu).getByText(/Quản trị viên/)).toBeInTheDocument();
-    expect(within(menu).getByRole('menuitem', { name: 'Trang tài khoản' })).toBeInTheDocument();
-    expect(within(menu).getByRole('menuitem', { name: 'Đăng xuất' })).toBeInTheDocument();
+    expect(within(menu).getByText(/Thành viên/)).toBeInTheDocument();
+    const menuItems = within(menu).getAllByRole('menuitem');
+    expect(menuItems.map((el) => el.textContent?.trim())).toEqual([
+      'Trang tài khoản',
+      'Cài đặt',
+      'Đăng xuất',
+    ]);
+    expect(within(menu).getByRole('menuitem', { name: 'Trang tài khoản' })).toHaveAttribute('href', '/account');
+    expect(within(menu).getByRole('menuitem', { name: 'Cài đặt' })).toHaveAttribute('href', '/setting');
     expect(menu.textContent ?? '').not.toMatch(/DIRECTOR|MANAGER|EMPLOYEE|4W|WHO|PENDING|SENT|FAILED|DEAD/);
+
+    await user.keyboard('{Escape}');
+    rerender(shell({ me: makeMe('DIRECTOR') }));
+    await user.click(screen.getByRole('button', { name: 'Tài khoản' }));
+    menu = screen.getByRole('menu', { name: 'Tài khoản' });
+    expect(within(menu).getByText(/Giám đốc/)).toBeInTheDocument();
 
     await user.keyboard('{Escape}');
     rerender(shell({ me: makeMe('MANAGER') }));
@@ -215,9 +234,29 @@ describe('AppWorkspaceShell', () => {
     expect(menu.textContent ?? '').not.toMatch(/DIRECTOR|MANAGER|EMPLOYEE/);
   });
 
-  it('shows the unread notification count as Chưa đọc', async () => {
+  it('opens a bell notification popover without redirecting and links Tất cả thông báo to /notifications', async () => {
+    const user = userEvent.setup();
     renderShell();
-    expect(await screen.findByRole('link', { name: 'Thông báo, 1 chưa đọc' })).toBeInTheDocument();
+
+    const bell = await screen.findByRole('button', { name: 'Thông báo, 1 chưa đọc' });
+    await user.click(bell);
+
+    // Must not redirect on bell click; opens anchored popover instead
+    expect(push).not.toHaveBeenCalledWith('/notifications');
+    const dialog = await screen.findByRole('dialog', { name: 'Thông báo' });
+    expect(within(dialog).getByText('Bạn có việc mới')).toBeInTheDocument();
+    expect(within(dialog).getByText('CV-1004 · Kiểm tra quyền hệ thống')).toBeInTheDocument();
+
+    const allLink = within(dialog).getByRole('link', { name: 'Tất cả thông báo' });
+    expect(allLink).toHaveAttribute('href', '/notifications');
+
+    await user.click(within(dialog).getByRole('button', { name: 'Đánh dấu đã đọc' }));
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: 'Thông báo' })).toBeInTheDocument(),
+    );
+
+    await user.click(allLink);
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Thông báo' })).toBeNull());
   });
 
   it('supports account menu keyboard navigation and restoration', async () => {
@@ -252,7 +291,7 @@ describe('AppWorkspaceShell', () => {
     const breadcrumb = screen.getByRole('navigation', { name: 'Breadcrumb' });
     expect(breadcrumb.textContent ?? '').not.toContain('QTask');
     expect(within(breadcrumb).getByText('QSystem')).toBeInTheDocument();
-    expect(within(breadcrumb).getByText('Tài khoản & bảo mật')).toHaveAttribute('aria-current', 'page');
+    expect(within(breadcrumb).getByText('Thông tin cá nhân')).toHaveAttribute('aria-current', 'page');
 
     const sidebar = screen.getByRole('navigation', { name: 'Điều hướng chính' });
     expect(within(sidebar).queryByRole('group', { name: 'Phân hệ' })).toBeNull();
@@ -264,16 +303,14 @@ describe('AppWorkspaceShell', () => {
 
     const accountNav = within(sidebar).getByRole('group', { name: 'Tài khoản / Điều hướng' });
     expect(within(accountNav).getByRole('link', { name: 'Thông tin cá nhân' })).toHaveAttribute('aria-current', 'page');
-    expect(within(accountNav).getByRole('link', { name: 'Bảo mật & đăng nhập' })).toHaveAttribute(
-      'href',
-      '/account?muc=bao-mat',
-    );
+    expect(within(accountNav).queryByRole('link', { name: 'Thông báo' })).toBeNull();
+    expect(within(accountNav).queryByRole('link', { name: 'Cài đặt' })).toBeNull();
     expect(within(accountNav).queryByRole('link', { name: 'Phiên làm việc' })).toBeNull();
 
     const shortcutsNav = within(sidebar).getByRole('group', { name: 'Lối tắt' });
     expect(within(shortcutsNav).getByRole('button', { name: 'Tìm kiếm' })).toBeInTheDocument();
     expect(within(shortcutsNav).getByRole('link', { name: 'Tài liệu' })).toBeInTheDocument();
-    expect(within(shortcutsNav).getByRole('link', { name: 'Thông báo' })).toBeInTheDocument();
+    expect(within(shortcutsNav).queryByRole('link', { name: 'Thông báo' })).toBeNull();
 
     const launcherTrigger = screen.getByRole('button', { name: 'Mở App Launcher' });
     expect(launcherTrigger).toHaveAttribute('data-module', 'system');
@@ -287,19 +324,27 @@ describe('AppWorkspaceShell', () => {
     }
   });
 
-  it('highlights the matching account sidebar section when ?muc= is set', () => {
-    pathname = '/account';
-    search = 'muc=bao-mat';
-    renderShell();
+  it('separates /setting navigation from /account in sidebar and breadcrumb', () => {
+    pathname = '/setting';
+    const { rerender } = renderShell();
 
-    const breadcrumb = screen.getByRole('navigation', { name: 'Breadcrumb' });
+    let breadcrumb = screen.getByRole('navigation', { name: 'Breadcrumb' });
     expect(breadcrumb.textContent ?? '').not.toContain('QTask');
-    expect(within(breadcrumb).getByText('QSystem')).toBeInTheDocument();
-    expect(within(breadcrumb).getByText('Tài khoản & bảo mật')).toBeInTheDocument();
+    expect(within(breadcrumb).getByText('Cài đặt')).toBeInTheDocument();
+    expect(within(breadcrumb).getByText('Giao diện hiển thị')).toHaveAttribute('aria-current', 'page');
 
-    const accountNav = screen.getByRole('group', { name: 'Tài khoản / Điều hướng' });
-    expect(within(accountNav).getByRole('link', { name: 'Bảo mật & đăng nhập' })).toHaveAttribute('aria-current', 'page');
-    expect(within(accountNav).getByRole('link', { name: 'Thông tin cá nhân' })).not.toHaveAttribute('aria-current');
+    const settingNav = screen.getByRole('group', { name: 'Cài đặt / Điều hướng' });
+    expect(within(settingNav).queryByRole('link', { name: 'Tổng quan cài đặt' })).toBeNull();
+    expect(within(settingNav).getByRole('link', { name: 'Giao diện hiển thị' })).toHaveAttribute('aria-current', 'page');
+    expect(within(settingNav).getByRole('link', { name: 'Bảo mật & đăng nhập' })).toHaveAttribute('href', '/setting?muc=bao-mat');
+    expect(within(settingNav).getByRole('link', { name: 'Thông báo' })).toHaveAttribute('href', '/setting?muc=thong-bao');
+    expect(within(settingNav).queryByRole('link', { name: 'Thông tin cá nhân' })).toBeNull();
+
+    search = 'muc=bao-mat';
+    rerender(shell());
+    breadcrumb = screen.getByRole('navigation', { name: 'Breadcrumb' });
+    expect(within(breadcrumb).getByText('Bảo mật & đăng nhập')).toHaveAttribute('aria-current', 'page');
+    expect(within(screen.getByRole('group', { name: 'Cài đặt / Điều hướng' })).getByRole('link', { name: 'Bảo mật & đăng nhập' })).toHaveAttribute('aria-current', 'page');
   });
 
   it('decouples /files and /notifications from QTask without duplicating sidebar links', () => {
@@ -600,7 +645,7 @@ describe('AppWorkspaceShell', () => {
     await waitFor(() => expect(screen.queryByRole('dialog', { name: 'App Launcher' })).toBeNull());
   });
 
-  it('compacts TopNav search and create-task controls into icon-only buttons on 375px viewports', async () => {
+  it('compacts TopNav search control into an icon-only button on 375px viewports and omits Giao việc mới', async () => {
     const mq = installResponsiveMatchMedia();
     window.innerWidth = 375;
     renderShell();
@@ -610,11 +655,10 @@ describe('AppWorkspaceShell', () => {
     const searchBtn = await waitFor(() =>
       within(topbar).getByRole('button', { name: 'Tìm mọi thứ trong QSystem' }),
     );
-    const createBtn = within(topbar).getByRole('button', { name: 'Giao việc mới' });
 
     await waitFor(() => expect(within(searchBtn).queryByText('Tìm trong QSystem')).toBeNull());
     expect(searchBtn.querySelector('kbd')).toBeNull();
-    expect(within(createBtn).queryByText('Giao việc mới')).toBeNull();
+    expect(within(topbar).queryByRole('button', { name: 'Giao việc mới' })).toBeNull();
     expect(within(topbar).getByRole('button', { name: 'Mở điều hướng' })).toBeInTheDocument();
   });
 

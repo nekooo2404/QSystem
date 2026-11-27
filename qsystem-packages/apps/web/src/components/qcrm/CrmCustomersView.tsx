@@ -37,6 +37,7 @@ import {
   LoadingSkeleton,
   PageHeader,
   toast,
+  useDesktopViewport,
 } from '../ui';
 import { CrmRowMenu } from './CrmRowMenu';
 import {
@@ -295,7 +296,7 @@ function CreateCustomerModal({
       isOpen={open}
       onOpenChange={onOpenChange}
       width={560}
-      padding={0}
+      padding={5}
       purpose="form"
     >
       {open ? (
@@ -328,7 +329,7 @@ function CreateCustomerDialog({
   const [email, setEmail] = React.useState('');
   const [industry, setIndustry] = React.useState<string>(CUSTOMER_INDUSTRIES[0]);
   const [segment, setSegment] = React.useState<CustomerSegment>('enterprise');
-  const [ownerName, setOwnerName] = React.useState<string>(ownerNames[0] ?? 'Lan Anh');
+  const [ownerName, setOwnerName] = React.useState<string>(ownerNames[0] ?? '');
   const [stage, setStage] = React.useState<CustomerStage>('Mới');
   const [errors, setErrors] = React.useState<{ name?: string; email?: string; form?: string }>({});
   const [saving, setSaving] = React.useState(false);
@@ -372,7 +373,7 @@ function CreateCustomerDialog({
       email: normalizedEmail,
       industry: sanitizeCrmCell(industry) || 'Dịch vụ',
       segment,
-      ownerName: sanitizeCrmCell(ownerName) || 'Minh Khôi',
+      ownerName: sanitizeCrmCell(ownerName) || 'Chưa phân công',
       stage,
       lastContact,
     };
@@ -562,7 +563,7 @@ function CreateCustomerDialog({
           </LayoutContent>
         }
         footer={
-          <LayoutFooter padding={4} hasDivider>
+          <LayoutFooter hasDivider>
             <div {...stylex.props(qcrmStyles.modalFooterBar)}>
               <Button variant="secondary" label="Hủy" onClick={close} isDisabled={saving} />
               <Button
@@ -622,6 +623,7 @@ export function CrmCustomersView({
   const importInputRef = React.useRef<HTMLInputElement>(null);
   const tabIdPrefix = React.useId();
   const panelId = React.useId();
+  const isDesktopSplit = useDesktopViewport();
 
   const ownerFilterOptions = React.useMemo<SelectorOptionItem[]>(
     () => [
@@ -841,6 +843,7 @@ export function CrmCustomersView({
   const detailRow = detailCustomerId
     ? (customers.find((c) => c.id === detailCustomerId) ?? null)
     : null;
+  const isSplitOpen = Boolean(detailRow) && isDesktopSplit;
   const detailOppsCount = detailRow
     ? opportunities.filter((o) => o.customerId === detailRow.id || o.customerName === detailRow.name).length
     : 0;
@@ -925,6 +928,20 @@ export function CrmCustomersView({
                 <Badge variant="neutral" label={formatViCount(visibleCustomers.length)} />
               </div>
               <div {...stylex.props(qcrmStyles.filterControls)}>
+                <div {...stylex.props(qcrmStyles.headerSearchItem)}>
+                  <TextInput
+                    type="search"
+                    label="Tìm khách hàng"
+                    isLabelHidden
+                    size="sm"
+                    width="100%"
+                    hasClear
+                    startIcon={<Search size={15} strokeWidth={1.5} aria-hidden="true" />}
+                    value={search}
+                    onChange={setSearch}
+                    placeholder="Tìm khách hàng"
+                  />
+                </div>
                 <div {...stylex.props(qcrmStyles.filterSelectItem)}>
                   <Selector
                     label="Lọc theo trạng thái khách hàng"
@@ -975,21 +992,6 @@ export function CrmCustomersView({
                   ))}
                 </TabList>
               </div>
-
-              <div {...stylex.props(qcrmStyles.toolbarSearch)}>
-                <TextInput
-                  type="search"
-                  label="Tìm khách hàng"
-                  isLabelHidden
-                  size="sm"
-                  width="100%"
-                  hasClear
-                  startIcon={<Search size={15} strokeWidth={1.5} aria-hidden="true" />}
-                  value={search}
-                  onChange={setSearch}
-                  placeholder="Tìm khách hàng"
-                />
-              </div>
             </div>
 
             <div id={panelId} role="tabpanel" aria-labelledby={`${tabIdPrefix}-${tab}`}>
@@ -1008,11 +1010,11 @@ export function CrmCustomersView({
                     <TableHeader>
                       <TableRow isHeaderRow>
                         <TableHeaderCell>Khách hàng</TableHeaderCell>
-                        <TableHeaderCell>Loại</TableHeaderCell>
-                        <TableHeaderCell>Ngành</TableHeaderCell>
+                        {!isSplitOpen ? <TableHeaderCell>Loại</TableHeaderCell> : null}
+                        {!isSplitOpen ? <TableHeaderCell>Ngành</TableHeaderCell> : null}
                         <TableHeaderCell>Phụ trách</TableHeaderCell>
                         <TableHeaderCell>Trạng thái</TableHeaderCell>
-                        <TableHeaderCell>Liên hệ gần nhất</TableHeaderCell>
+                        {!isSplitOpen ? <TableHeaderCell>Liên hệ gần nhất</TableHeaderCell> : null}
                         <TableHeaderCell aria-label="Thao tác" />
                       </TableRow>
                     </TableHeader>
@@ -1035,7 +1037,7 @@ export function CrmCustomersView({
                               setDetailCustomerId(row.id);
                             }}
                           >
-                            <TableCell>
+                            <TableCell xstyle={qcrmStyles.titleColCell}>
                               <HStack gap={2} vAlign="center">
                                 <Avatar name={row.name} size="sm" tooltip={false} />
                                 <VStack gap={0.5}>
@@ -1056,31 +1058,37 @@ export function CrmCustomersView({
                                 </VStack>
                               </HStack>
                             </TableCell>
-                            <TableCell>
-                              <Text size="sm">
-                                {row.segment === 'enterprise' ? 'Doanh nghiệp' : 'Cá nhân'}
-                              </Text>
-                            </TableCell>
-                            <TableCell>
-                              <Text size="sm">{row.industry}</Text>
-                            </TableCell>
-                            <TableCell>
+                            {!isSplitOpen ? (
+                              <TableCell>
+                                <Text size="sm">
+                                  {row.segment === 'enterprise' ? 'Doanh nghiệp' : 'Cá nhân'}
+                                </Text>
+                              </TableCell>
+                            ) : null}
+                            {!isSplitOpen ? (
+                              <TableCell>
+                                <Text size="sm">{row.industry}</Text>
+                              </TableCell>
+                            ) : null}
+                            <TableCell xstyle={qcrmStyles.nowrapCell}>
                               <HStack gap={2} vAlign="center">
                                 <Avatar name={row.ownerName} size="xsm" tooltip={false} />
                                 <Text size="sm">{row.ownerName}</Text>
                               </HStack>
                             </TableCell>
-                            <TableCell>
+                            <TableCell xstyle={qcrmStyles.nowrapCell}>
                               <Badge
                                 variant={CUSTOMER_STAGE_BADGE_VARIANT[row.stage]}
                                 label={row.stage}
                               />
                             </TableCell>
-                            <TableCell xstyle={qcrmStyles.nowrapCell}>
-                              <Text size="sm" hasTabularNumbers>
-                                {row.lastContact}
-                              </Text>
-                            </TableCell>
+                            {!isSplitOpen ? (
+                              <TableCell xstyle={qcrmStyles.nowrapCell}>
+                                <Text size="sm" hasTabularNumbers>
+                                  {row.lastContact}
+                                </Text>
+                              </TableCell>
+                            ) : null}
                             <TableCell xstyle={qcrmStyles.nowrapCell}>
                               <div
                                 {...stylex.props(qcrmStyles.interactiveSlot)}

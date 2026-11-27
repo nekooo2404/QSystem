@@ -19,6 +19,7 @@ describe('QTask Phase 1 Expansion API (Workflow, Checklists, Subtasks, Dependenc
   let app: NestExpressApplication;
   let deptAId = '';
   let deptBId = '';
+  let projectId = '';
   let directorId = '';
   let managerAId = '';
   let employeeAId = '';
@@ -96,6 +97,11 @@ describe('QTask Phase 1 Expansion API (Workflow, Checklists, Subtasks, Dependenc
     employeeAId = empA.id;
     employeeBId = empB.id;
 
+    const proj = await ownerPrisma.project.create({
+      data: { name: `QT1 Project ${runId}`, ownerId: dir.id },
+    });
+    projectId = proj.id;
+
     directorToken = await loginAs(dir.email, 'dir');
     managerToken = await loginAs(mgr.email, 'mgr');
     empAToken = await loginAs(empA.email, 'empa');
@@ -104,6 +110,9 @@ describe('QTask Phase 1 Expansion API (Workflow, Checklists, Subtasks, Dependenc
 
   afterAll(async () => {
     await ownerPrisma.task.deleteMany({ where: { title: { contains: runId } } }).catch(() => {});
+    if (projectId) {
+      await ownerPrisma.project.deleteMany({ where: { id: projectId } }).catch(() => {});
+    }
     await ownerPrisma.tag.deleteMany({ where: { name: { contains: runId } } }).catch(() => {});
     await ownerPrisma.department.updateMany({
       where: { id: { in: [deptAId, deptBId].filter(Boolean) } },
@@ -132,6 +141,7 @@ describe('QTask Phase 1 Expansion API (Workflow, Checklists, Subtasks, Dependenc
         dueDate: '2025-01-10',
         assigneeId: employeeAId,
         departmentId: deptAId,
+        projectId,
         status: 'Cần làm',
       })
       .expect(201);
@@ -152,6 +162,7 @@ describe('QTask Phase 1 Expansion API (Workflow, Checklists, Subtasks, Dependenc
         dueDate: '2099-12-31',
         assigneeId: employeeAId,
         departmentId: deptAId,
+        projectId,
         status: 'Cần làm',
       })
       .expect(201);
@@ -200,6 +211,7 @@ describe('QTask Phase 1 Expansion API (Workflow, Checklists, Subtasks, Dependenc
         dueDate: '2026-12-20',
         assigneeId: employeeAId,
         departmentId: deptAId,
+        projectId,
       })
       .expect(201);
     const taskId = created.body.task.id as string;
@@ -273,6 +285,7 @@ describe('QTask Phase 1 Expansion API (Workflow, Checklists, Subtasks, Dependenc
         dueDate: '2026-12-25',
         assigneeId: managerAId,
         departmentId: deptAId,
+        projectId,
       })
       .expect(201);
     const p1Id = p1Res.body.task.id as string;
@@ -307,6 +320,7 @@ describe('QTask Phase 1 Expansion API (Workflow, Checklists, Subtasks, Dependenc
         dueDate: '2026-12-23',
         assigneeId: employeeAId,
         departmentId: deptAId,
+        projectId,
         parentTaskId: p2Id,
       })
       .expect(201);
@@ -348,6 +362,7 @@ describe('QTask Phase 1 Expansion API (Workflow, Checklists, Subtasks, Dependenc
           dueDate: '2026-12-28',
           assigneeId: employeeAId,
           departmentId: deptAId,
+          projectId,
         })
         .expect(201);
       return res.body.task.id as string;
@@ -474,6 +489,7 @@ describe('QTask Phase 1 Expansion API (Workflow, Checklists, Subtasks, Dependenc
         dueDate: '2026-12-29',
         assigneeId: employeeAId,
         departmentId: deptAId,
+        projectId,
       })
       .expect(201);
     const taskId = taskRes.body.task.id as string;
@@ -526,6 +542,7 @@ describe('QTask Phase 1 Expansion API (Workflow, Checklists, Subtasks, Dependenc
         dueDate: '2026-01-31',
         assigneeId: employeeAId,
         departmentId: deptAId,
+        projectId,
         recurrenceRule: 'MONTHLY',
         recurrenceEndDate: '2026-03-01',
         tagIds: [tagId],
@@ -598,6 +615,7 @@ describe('QTask Phase 1 Expansion API (Workflow, Checklists, Subtasks, Dependenc
         dueDate: '2026-12-20',
         assigneeId: employeeAId,
         departmentId: deptAId,
+        projectId,
         flow: 'DIRECT',
       })
       .expect(201);
@@ -629,6 +647,7 @@ describe('QTask Phase 1 Expansion API (Workflow, Checklists, Subtasks, Dependenc
         dueDate: '2026-12-21',
         assigneeId: employeeBId,
         departmentId: deptBId,
+        projectId,
       })
       .expect(201);
     const hiddenBId = deptBTaskRes.body.task.id as string;
@@ -645,6 +664,7 @@ describe('QTask Phase 1 Expansion API (Workflow, Checklists, Subtasks, Dependenc
         dueDate: '2026-12-22',
         assigneeId: employeeAId,
         departmentId: deptAId,
+        projectId,
       })
       .expect(201);
     const visibleC3Id = empAC3Res.body.task.id as string;
@@ -723,5 +743,21 @@ describe('QTask Phase 1 Expansion API (Workflow, Checklists, Subtasks, Dependenc
       .set('Authorization', `Bearer ${empAToken}`)
       .send({ dueDate: '12/31/2099' })
       .expect(400);
+
+    // 5. Mandatory project assignment: POST /org/tasks without projectId rejects with 400 PROJECT_REQUIRED
+    const missingProjectRes = await request(app.getHttpServer())
+      .post('/org/tasks')
+      .set('Authorization', `Bearer ${directorToken}`)
+      .send({
+        title: `Missing Project ${runId}`,
+        what: `Missing Project ${runId}`,
+        who: employeeAId,
+        when: '2026-12-22',
+        where: 'QTask',
+        assigneeId: employeeAId,
+        departmentId: deptAId,
+      })
+      .expect(400);
+    expect(missingProjectRes.body.code).toBe('PROJECT_REQUIRED');
   });
 });

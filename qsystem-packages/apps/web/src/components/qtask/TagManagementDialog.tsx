@@ -139,9 +139,8 @@ export function TagManagementDialog({
   }
 
   return (
-    <Dialog isOpen={open} onOpenChange={onOpenChange} width={540} padding={0} purpose="form">
+    <Dialog isOpen={open} onOpenChange={onOpenChange} width={540} padding={5} purpose="form">
       <Layout
-        height="auto"
         header={
           <DialogHeader
             title="Quản lý nhãn công ty"
@@ -323,7 +322,7 @@ export function TagManagementDialog({
           </LayoutContent>
         }
         footer={
-          <LayoutFooter padding={4} hasDivider>
+          <LayoutFooter hasDivider>
             <div {...stylex.props(qtaskStyles.modalFooterBar)}>
               <Button variant="secondary" label="Đóng" onClick={() => onOpenChange(false)} />
             </div>

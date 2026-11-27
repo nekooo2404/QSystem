@@ -29,7 +29,7 @@ import { TextArea } from '@astryxdesign/core/TextArea';
 import { TextInput } from '@astryxdesign/core/TextInput';
 import * as stylex from '@stylexjs/stylex';
 import { addLocalDaysIso, getLocalDateIso } from '../../lib/date';
-import { ConfirmDialog, DetailDrawer, EmptyState, KpiGrid, PageHeader, toast } from '../ui';
+import { ConfirmDialog, DetailDrawer, EmptyState, KpiGrid, PageHeader, toast, useDesktopViewport } from '../ui';
 import { CrmRowMenu } from './CrmRowMenu';
 import {
   formatCrmDate,
@@ -95,7 +95,7 @@ function CreateOpportunityModal({
       isOpen={open}
       onOpenChange={onOpenChange}
       width={560}
-      padding={0}
+      padding={5}
       purpose="form"
     >
       {open ? (
@@ -390,7 +390,7 @@ function CreateOpportunityDialog({
           </LayoutContent>
         }
         footer={
-          <LayoutFooter padding={4} hasDivider>
+          <LayoutFooter hasDivider>
             <div {...stylex.props(qcrmStyles.modalFooterBar)}>
               <Button variant="secondary" label="Hủy" onClick={close} />
               <Button
@@ -634,6 +634,7 @@ export function CrmOpportunitiesView({
 
   const tabIdPrefix = React.useId();
   const panelId = React.useId();
+  const isDesktopSplit = useDesktopViewport();
 
   React.useEffect(() => {
     if (initialSelectedId) setDetailOppId(initialSelectedId);
@@ -734,6 +735,7 @@ export function CrmOpportunitiesView({
   const detailOpportunity = detailOppId
     ? (opportunities.find((o) => o.id === detailOppId) ?? null)
     : null;
+  const isSplitOpen = Boolean(detailOpportunity) && isDesktopSplit;
 
   const stageTabs: Array<{ id: StageTabFilter; label: string; count: number }> = [
     { id: 'all', label: 'Tất cả', count: opportunities.length },
@@ -812,6 +814,20 @@ export function CrmOpportunitiesView({
                 <Badge variant="neutral" label={formatViCount(visibleOpportunities.length)} />
               </div>
               <div {...stylex.props(qcrmStyles.filterControls)}>
+                <div {...stylex.props(qcrmStyles.headerSearchItem)}>
+                  <TextInput
+                    type="search"
+                    label="Tìm cơ hội bán hàng"
+                    isLabelHidden
+                    size="sm"
+                    width="100%"
+                    hasClear
+                    startIcon={<Search size={15} strokeWidth={1.5} aria-hidden="true" />}
+                    value={search}
+                    onChange={setSearch}
+                    placeholder="Tìm mã, tên cơ hội, khách hàng"
+                  />
+                </div>
                 <div {...stylex.props(qcrmStyles.filterSelectItem)}>
                   <Selector
                     label="Lọc cơ hội theo phụ trách"
@@ -849,21 +865,6 @@ export function CrmOpportunitiesView({
                   ))}
                 </TabList>
               </div>
-
-              <div {...stylex.props(qcrmStyles.toolbarSearch)}>
-                <TextInput
-                  type="search"
-                  label="Tìm cơ hội bán hàng"
-                  isLabelHidden
-                  size="sm"
-                  width="100%"
-                  hasClear
-                  startIcon={<Search size={15} strokeWidth={1.5} aria-hidden="true" />}
-                  value={search}
-                  onChange={setSearch}
-                  placeholder="Tìm mã, tên cơ hội, khách hàng"
-                />
-              </div>
             </div>
 
             <div id={panelId} role="tabpanel" aria-labelledby={`${tabIdPrefix}-${stageTab}`}>
@@ -883,12 +884,12 @@ export function CrmOpportunitiesView({
                       <TableRow isHeaderRow>
                         <TableHeaderCell>Mã cơ hội</TableHeaderCell>
                         <TableHeaderCell>Tên cơ hội</TableHeaderCell>
-                        <TableHeaderCell>Khách hàng</TableHeaderCell>
+                        {!isSplitOpen ? <TableHeaderCell>Khách hàng</TableHeaderCell> : null}
                         <TableHeaderCell>Giá trị dự kiến</TableHeaderCell>
-                        <TableHeaderCell>Ngày dự kiến chốt</TableHeaderCell>
+                        {!isSplitOpen ? <TableHeaderCell>Ngày dự kiến chốt</TableHeaderCell> : null}
                         <TableHeaderCell>Giai đoạn</TableHeaderCell>
-                        <TableHeaderCell>Xác suất (%)</TableHeaderCell>
-                        <TableHeaderCell>Phụ trách</TableHeaderCell>
+                        {!isSplitOpen ? <TableHeaderCell>Xác suất (%)</TableHeaderCell> : null}
+                        {!isSplitOpen ? <TableHeaderCell>Phụ trách</TableHeaderCell> : null}
                         <TableHeaderCell aria-label="Thao tác" />
                       </TableRow>
                     </TableHeader>
@@ -921,7 +922,7 @@ export function CrmOpportunitiesView({
                                 {opp.code}
                               </Text>
                             </TableCell>
-                            <TableCell>
+                            <TableCell xstyle={qcrmStyles.titleColCell}>
                               <button
                                 type="button"
                                 aria-current={selected ? 'true' : undefined}
@@ -933,46 +934,65 @@ export function CrmOpportunitiesView({
                               >
                                 {opp.name}
                               </button>
+                              {isSplitOpen ? (
+                                <div {...stylex.props(qcrmStyles.cellSubtext)}>
+                                  <Text type="supporting" color="secondary">
+                                    {opp.customerName}
+                                  </Text>
+                                </div>
+                              ) : null}
                             </TableCell>
-                            <TableCell>
-                              <Text size="sm">{opp.customerName}</Text>
-                            </TableCell>
+                            {!isSplitOpen ? (
+                              <TableCell>
+                                <Text size="sm">{opp.customerName}</Text>
+                              </TableCell>
+                            ) : null}
                             <TableCell xstyle={qcrmStyles.nowrapCell}>
                               <Text size="sm" weight="semibold" hasTabularNumbers>
                                 {formatVnd(opp.amountVnd)}
                               </Text>
                             </TableCell>
+                            {!isSplitOpen ? (
+                              <TableCell xstyle={qcrmStyles.nowrapCell}>
+                                <div>
+                                  <Text
+                                    size="sm"
+                                    hasTabularNumbers
+                                    xstyle={overdueOpen ? qcrmStyles.overdueDate : undefined}
+                                  >
+                                    {dateDisplay}
+                                  </Text>
+                                </div>
+                                {relativeText !== dateDisplay ? (
+                                  <div {...stylex.props(qcrmStyles.cellSubtext)}>
+                                    <Text type="supporting" color="secondary" hasTabularNumbers>
+                                      {relativeText}
+                                    </Text>
+                                  </div>
+                                ) : null}
+                              </TableCell>
+                            ) : null}
                             <TableCell xstyle={qcrmStyles.nowrapCell}>
-                              <Text
-                                size="sm"
-                                hasTabularNumbers
-                                xstyle={overdueOpen ? qcrmStyles.overdueDate : undefined}
-                              >
-                                {dateDisplay}
-                              </Text>
-                              {relativeText !== dateDisplay ? (
-                                <Text type="supporting" color="secondary" hasTabularNumbers>
-                                  {` · ${relativeText}`}
-                                </Text>
-                              ) : null}
-                            </TableCell>
-                            <TableCell>
                               <Badge
                                 variant={OPPORTUNITY_STAGE_BADGE_VARIANT[opp.stage]}
                                 label={opp.stage}
                               />
                             </TableCell>
-                            <TableCell xstyle={qcrmStyles.nowrapCell}>
-                              <Text size="sm" hasTabularNumbers>
-                                {`${opp.probability}%`}
-                              </Text>
-                            </TableCell>
-                            <TableCell>
-                              <HStack gap={2} vAlign="center">
-                                <Avatar name={opp.ownerName} size="xsm" tooltip={false} />
-                                <Text size="sm">{opp.ownerName}</Text>
-                              </HStack>
-                            </TableCell>
+                            {!isSplitOpen ? (
+                              <TableCell xstyle={qcrmStyles.nowrapCell}>
+                                <Text size="sm" hasTabularNumbers>
+                                  {`${opp.probability}%`}
+                                </Text>
+                              </TableCell>
+                            ) : null}
+                            {!isSplitOpen ? (
+                              <TableCell xstyle={qcrmStyles.nowrapCell}>
+                                <HStack gap={2} vAlign="center">
+                                  <Avatar name={opp.ownerName} size="xsm" tooltip={false} />
+                                  <Text size="sm">{opp.ownerName}</Text>
+                                </HStack>
+                              </TableCell>
+                            ) : null}
                             <TableCell xstyle={qcrmStyles.nowrapCell}>
                               <div
                                 {...stylex.props(qcrmStyles.interactiveSlot)}

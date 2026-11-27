@@ -42,6 +42,421 @@ export const CreateUserSchema = z.object({
 });
 export type CreateUserInput = z.infer<typeof CreateUserSchema>;
 
+/** HRM Phase 1 — Detailed Employee Profile, Contracts (VN Labor Law) & Documents. */
+export const HrmContractTypeSchema = z.enum(['PROBATION', 'FIXED_TERM', 'INDEFINITE', 'SEASONAL']);
+export type HrmContractType = z.infer<typeof HrmContractTypeSchema>;
+
+export const HrmContractStatusSchema = z.enum(['ACTIVE', 'EXPIRED', 'TERMINATED']);
+export type HrmContractStatus = z.infer<typeof HrmContractStatusSchema>;
+
+const OptionalDateYmd = z
+  .string()
+  .regex(/^\d{4}-\d{2}-\d{2}$/, 'Invalid YYYY-MM-DD date')
+  .nullable()
+  .optional();
+
+export const UpdateHrmProfileSchema = z.object({
+  employeeCode: z.string().trim().max(40).nullable().optional(),
+  phone: z.string().trim().max(30).nullable().optional(),
+  birthDate: OptionalDateYmd,
+  nationalId: z.string().trim().max(30).nullable().optional(),
+  nationalIdIssuedAt: OptionalDateYmd,
+  nationalIdIssuedPlace: z.string().trim().max(160).nullable().optional(),
+  taxCode: z.string().trim().max(30).nullable().optional(),
+  socialInsuranceNo: z.string().trim().max(30).nullable().optional(),
+  bankName: z.string().trim().max(120).nullable().optional(),
+  bankAccount: z.string().trim().max(50).nullable().optional(),
+  bankBranch: z.string().trim().max(120).nullable().optional(),
+  permanentAddress: z.string().trim().max(300).nullable().optional(),
+  currentAddress: z.string().trim().max(300).nullable().optional(),
+  emergencyContactName: z.string().trim().max(120).nullable().optional(),
+  emergencyContactPhone: z.string().trim().max(30).nullable().optional(),
+  hireDate: OptionalDateYmd,
+  dependentsCount: z.coerce.number().int().min(0).max(20).optional(),
+});
+export type UpdateHrmProfileInput = z.infer<typeof UpdateHrmProfileSchema>;
+
+export const CreateHrmContractSchema = z.object({
+  contractNo: z.string().trim().min(1).max(60),
+  type: HrmContractTypeSchema.default('FIXED_TERM'),
+  startDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Invalid YYYY-MM-DD date'),
+  endDate: OptionalDateYmd,
+  baseSalaryVnd: z.coerce.number().int().min(0).max(2_000_000_000),
+  allowanceVnd: z.coerce.number().int().min(0).max(500_000_000).default(0),
+  workLocation: z.string().trim().max(200).nullable().optional(),
+  notes: z.string().trim().max(1000).nullable().optional(),
+});
+export type CreateHrmContractInput = z.infer<typeof CreateHrmContractSchema>;
+
+export const UpdateHrmContractStatusSchema = z.object({
+  status: HrmContractStatusSchema,
+});
+export type UpdateHrmContractStatusInput = z.infer<typeof UpdateHrmContractStatusSchema>;
+
+export const CreateHrmDocumentSchema = z.object({
+  title: z.string().trim().min(1).max(160),
+  category: z.enum(['ID_CARD', 'CONTRACT', 'DEGREE', 'CERTIFICATE', 'OTHER']).default('OTHER'),
+  fileUrl: z.string().trim().min(1).max(2048),
+  fileName: z.string().trim().min(1).max(255),
+  mimeType: z.string().trim().max(120).nullable().optional(),
+  sizeBytes: z.coerce.number().int().min(0).nullable().optional(),
+});
+export type CreateHrmDocumentInput = z.infer<typeof CreateHrmDocumentSchema>;
+
+/** HRM Phase 2 — Work Shifts, Advanced Attendance (Late/Early), Overtime (VN Labor Law Art. 98) & Timesheet. */
+const TimeHm = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'Invalid HH:MM time');
+
+export const CreateHrmShiftSchema = z.object({
+  name: z.string().trim().min(2).max(100),
+  startTime: TimeHm,
+  endTime: TimeHm,
+  breakMinutes: z.coerce.number().int().min(0).max(240).default(60),
+  graceLateMinutes: z.coerce.number().int().min(0).max(60).default(10),
+  standardHours: z.coerce.number().min(1).max(16).default(8),
+  isDefault: z.boolean().optional(),
+});
+export type CreateHrmShiftInput = z.infer<typeof CreateHrmShiftSchema>;
+
+export const HrmOvertimeDayTypeSchema = z.enum(['WEEKDAY', 'WEEKEND', 'HOLIDAY']);
+export type HrmOvertimeDayType = z.infer<typeof HrmOvertimeDayTypeSchema>;
+
+export const HrmRequestStatusSchema = z.enum(['PENDING', 'APPROVED', 'REJECTED']);
+export type HrmRequestStatus = z.infer<typeof HrmRequestStatusSchema>;
+
+export const CreateHrmOvertimeSchema = z.object({
+  date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Invalid YYYY-MM-DD date'),
+  startTime: TimeHm,
+  endTime: TimeHm,
+  dayType: HrmOvertimeDayTypeSchema.default('WEEKDAY'),
+  reason: z.string().trim().min(3).max(500),
+});
+export type CreateHrmOvertimeInput = z.infer<typeof CreateHrmOvertimeSchema>;
+
+export const ReviewHrmOvertimeSchema = z.object({
+  action: z.enum(['APPROVE', 'REJECT']),
+  reviewNote: z.string().trim().max(300).optional(),
+});
+export type ReviewHrmOvertimeInput = z.infer<typeof ReviewHrmOvertimeSchema>;
+
+/** HRM Phase 3 — Annual Leave Balance (VN Labor Code Art. 112-115) & Holidays. */
+export const UpdateHrmLeaveBalanceSchema = z.object({
+  year: z.coerce.number().int().min(2020).max(2100),
+  baseDays: z.coerce.number().min(0).max(40).optional(),
+  carryOverDays: z.coerce.number().min(0).max(30).optional(),
+  adjustedDays: z.coerce.number().min(-30).max(30).optional(),
+  notes: z.string().trim().max(300).nullable().optional(),
+});
+export type UpdateHrmLeaveBalanceInput = z.infer<typeof UpdateHrmLeaveBalanceSchema>;
+
+export const CreateHrmHolidaySchema = z.object({
+  date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Invalid YYYY-MM-DD date'),
+  name: z.string().trim().min(2).max(160),
+  paidDays: z.coerce.number().int().min(1).max(10).default(1),
+  isStatutory: z.boolean().default(false),
+});
+export type CreateHrmHolidayInput = z.infer<typeof CreateHrmHolidaySchema>;
+
+/** HRM Phase 4 — Vietnamese Payroll & Payslips (BHXH/BHYT/BHTN + 7-bracket PIT). */
+export const HrmPayrollStatusSchema = z.enum(['DRAFT', 'FINALIZED', 'PAID']);
+export type HrmPayrollStatus = z.infer<typeof HrmPayrollStatusSchema>;
+
+export const GenerateHrmPayrollSchema = z.object({
+  month: z.string().regex(/^\d{4}-\d{2}$/, 'Invalid YYYY-MM month'),
+});
+export type GenerateHrmPayrollInput = z.infer<typeof GenerateHrmPayrollSchema>;
+
+export const UpdateHrmPayslipSchema = z.object({
+  baseSalaryVnd: z.coerce.number().min(0).max(2_000_000_000).optional(),
+  allowanceVnd: z.coerce.number().min(0).max(500_000_000).optional(),
+  bonusVnd: z.coerce.number().min(0).max(2_000_000_000).optional(),
+  otherDeductionVnd: z.coerce.number().min(0).max(2_000_000_000).optional(),
+  notes: z.string().trim().max(500).nullable().optional(),
+});
+export type UpdateHrmPayslipInput = z.infer<typeof UpdateHrmPayslipSchema>;
+
+export const UpdateHrmPayrollStatusSchema = z.object({
+  status: HrmPayrollStatusSchema,
+});
+export type UpdateHrmPayrollStatusInput = z.infer<typeof UpdateHrmPayrollStatusSchema>;
+
+/** HRM Phase 5 — Recruitment (Jobs, Candidates, Interviews) & Onboarding / Offboarding. */
+export const HrmJobStatusSchema = z.enum(['OPEN', 'PAUSED', 'CLOSED']);
+export type HrmJobStatus = z.infer<typeof HrmJobStatusSchema>;
+
+export const HrmCandidateStageSchema = z.enum([
+  'APPLIED',
+  'SCREENING',
+  'INTERVIEW',
+  'OFFER',
+  'HIRED',
+  'REJECTED',
+]);
+export type HrmCandidateStage = z.infer<typeof HrmCandidateStageSchema>;
+
+export const HrmInterviewStatusSchema = z.enum(['SCHEDULED', 'COMPLETED', 'CANCELLED']);
+export type HrmInterviewStatus = z.infer<typeof HrmInterviewStatusSchema>;
+
+export const HrmLifecycleTypeSchema = z.enum(['ONBOARDING', 'OFFBOARDING']);
+export type HrmLifecycleType = z.infer<typeof HrmLifecycleTypeSchema>;
+
+export const HrmLifecycleStatusSchema = z.enum(['IN_PROGRESS', 'COMPLETED', 'CANCELLED']);
+export type HrmLifecycleStatus = z.infer<typeof HrmLifecycleStatusSchema>;
+
+export const CreateHrmJobPostingSchema = z.object({
+  title: z.string().trim().min(2).max(160),
+  departmentId: z.string().min(1).nullable().optional(),
+  employmentType: HrmContractTypeSchema.default('FIXED_TERM'),
+  headcount: z.coerce.number().int().min(1).max(200).default(1),
+  salaryMinVnd: z.coerce.number().int().min(0).max(2_000_000_000).nullable().optional(),
+  salaryMaxVnd: z.coerce.number().int().min(0).max(2_000_000_000).nullable().optional(),
+  location: z.string().trim().max(160).nullable().optional(),
+  description: z.string().trim().min(5).max(5000),
+  requirements: z.string().trim().max(5000).nullable().optional(),
+  deadline: OptionalDateYmd,
+  hiringManagerId: z.string().min(1).nullable().optional(),
+});
+export type CreateHrmJobPostingInput = z.infer<typeof CreateHrmJobPostingSchema>;
+
+export const UpdateHrmJobPostingSchema = z.object({
+  title: z.string().trim().min(2).max(160).optional(),
+  departmentId: z.string().min(1).nullable().optional(),
+  employmentType: HrmContractTypeSchema.optional(),
+  headcount: z.coerce.number().int().min(1).max(200).optional(),
+  salaryMinVnd: z.coerce.number().int().min(0).max(2_000_000_000).nullable().optional(),
+  salaryMaxVnd: z.coerce.number().int().min(0).max(2_000_000_000).nullable().optional(),
+  location: z.string().trim().max(160).nullable().optional(),
+  description: z.string().trim().min(5).max(5000).optional(),
+  requirements: z.string().trim().max(5000).nullable().optional(),
+  status: HrmJobStatusSchema.optional(),
+  deadline: OptionalDateYmd,
+  hiringManagerId: z.string().min(1).nullable().optional(),
+});
+export type UpdateHrmJobPostingInput = z.infer<typeof UpdateHrmJobPostingSchema>;
+
+export const CreateHrmCandidateSchema = z.object({
+  jobId: z.string().min(1),
+  fullName: z.string().trim().min(2).max(120),
+  email: z.string().trim().email().max(160),
+  phone: z.string().trim().max(30).nullable().optional(),
+  source: z.string().trim().max(80).nullable().optional(),
+  resumeUrl: z.string().trim().max(2048).nullable().optional(),
+  expectedSalaryVnd: z.coerce.number().int().min(0).max(2_000_000_000).nullable().optional(),
+  notes: z.string().trim().max(2000).nullable().optional(),
+});
+export type CreateHrmCandidateInput = z.infer<typeof CreateHrmCandidateSchema>;
+
+export const UpdateHrmCandidateSchema = z.object({
+  stage: HrmCandidateStageSchema.optional(),
+  rating: z.coerce.number().int().min(1).max(5).nullable().optional(),
+  expectedSalaryVnd: z.coerce.number().int().min(0).max(2_000_000_000).nullable().optional(),
+  notes: z.string().trim().max(2000).nullable().optional(),
+  resumeUrl: z.string().trim().max(2048).nullable().optional(),
+});
+export type UpdateHrmCandidateInput = z.infer<typeof UpdateHrmCandidateSchema>;
+
+export const CreateHrmInterviewSchema = z.object({
+  candidateId: z.string().min(1),
+  interviewerId: z.string().min(1),
+  scheduledAt: z.string().datetime({ offset: true }).or(z.string().min(10)),
+  durationMinutes: z.coerce.number().int().min(15).max(480).default(60),
+  location: z.string().trim().max(200).nullable().optional(),
+  roundName: z.string().trim().min(2).max(120).default('Phỏng vấn chuyên môn'),
+});
+export type CreateHrmInterviewInput = z.infer<typeof CreateHrmInterviewSchema>;
+
+export const UpdateHrmInterviewSchema = z.object({
+  status: HrmInterviewStatusSchema.optional(),
+  score: z.coerce.number().int().min(1).max(10).nullable().optional(),
+  feedback: z.string().trim().max(2000).nullable().optional(),
+  scheduledAt: z.string().min(10).optional(),
+  location: z.string().trim().max(200).nullable().optional(),
+});
+export type UpdateHrmInterviewInput = z.infer<typeof UpdateHrmInterviewSchema>;
+
+export const CreateHrmOnboardingPlanSchema = z.object({
+  userId: z.string().min(1),
+  type: HrmLifecycleTypeSchema.default('ONBOARDING'),
+  title: z.string().trim().min(2).max(180).optional(),
+  startDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Invalid YYYY-MM-DD date'),
+  targetDate: OptionalDateYmd,
+  mentorId: z.string().min(1).nullable().optional(),
+  notes: z.string().trim().max(1000).nullable().optional(),
+  tasks: z
+    .array(
+      z.object({
+        title: z.string().trim().min(2).max(200),
+        category: z.string().trim().max(40).default('HR'),
+        assigneeId: z.string().min(1).nullable().optional(),
+        dueDate: OptionalDateYmd,
+      }),
+    )
+    .max(30)
+    .optional(),
+});
+export type CreateHrmOnboardingPlanInput = z.infer<typeof CreateHrmOnboardingPlanSchema>;
+
+export const UpdateHrmOnboardingPlanSchema = z.object({
+  status: HrmLifecycleStatusSchema.optional(),
+  targetDate: OptionalDateYmd,
+  mentorId: z.string().min(1).nullable().optional(),
+  notes: z.string().trim().max(1000).nullable().optional(),
+});
+export type UpdateHrmOnboardingPlanInput = z.infer<typeof UpdateHrmOnboardingPlanSchema>;
+
+export const AddHrmOnboardingTaskSchema = z.object({
+  title: z.string().trim().min(2).max(200),
+  category: z.string().trim().max(40).default('HR'),
+  assigneeId: z.string().min(1).nullable().optional(),
+  dueDate: OptionalDateYmd,
+});
+export type AddHrmOnboardingTaskInput = z.infer<typeof AddHrmOnboardingTaskSchema>;
+
+export const ToggleHrmOnboardingTaskSchema = z.object({
+  isDone: z.boolean(),
+});
+export type ToggleHrmOnboardingTaskInput = z.infer<typeof ToggleHrmOnboardingTaskSchema>;
+
+/** HRM Phase 6 — Performance Reviews (KPI/OKR, 360 Feedback) & Internal Training. */
+export const HrmReviewCycleStatusSchema = z.enum(['DRAFT', 'ACTIVE', 'CLOSED']);
+export type HrmReviewCycleStatus = z.infer<typeof HrmReviewCycleStatusSchema>;
+
+export const HrmReviewStatusSchema = z.enum([
+  'NOT_STARTED',
+  'SELF_SUBMITTED',
+  'MANAGER_REVIEWED',
+  'FINALIZED',
+]);
+export type HrmReviewStatus = z.infer<typeof HrmReviewStatusSchema>;
+
+export const HrmGoalTypeSchema = z.enum(['KPI', 'OKR']);
+export type HrmGoalType = z.infer<typeof HrmGoalTypeSchema>;
+
+export const HrmFeedbackRelationshipSchema = z.enum([
+  'PEER',
+  'SUBORDINATE',
+  'MANAGER',
+  'CROSS_TEAM',
+]);
+export type HrmFeedbackRelationship = z.infer<typeof HrmFeedbackRelationshipSchema>;
+
+export const HrmCourseStatusSchema = z.enum(['OPEN', 'IN_PROGRESS', 'COMPLETED', 'ARCHIVED']);
+export type HrmCourseStatus = z.infer<typeof HrmCourseStatusSchema>;
+
+export const HrmEnrollmentStatusSchema = z.enum([
+  'ENROLLED',
+  'IN_PROGRESS',
+  'COMPLETED',
+  'DROPPED',
+]);
+export type HrmEnrollmentStatus = z.infer<typeof HrmEnrollmentStatusSchema>;
+
+export const CreateHrmReviewCycleSchema = z.object({
+  name: z.string().trim().min(2).max(160),
+  periodLabel: z.string().trim().min(2).max(40),
+  startDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Invalid YYYY-MM-DD date'),
+  endDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Invalid YYYY-MM-DD date'),
+  description: z.string().trim().max(1000).nullable().optional(),
+  autoSeedEmployees: z.boolean().default(true),
+});
+export type CreateHrmReviewCycleInput = z.infer<typeof CreateHrmReviewCycleSchema>;
+
+export const UpdateHrmReviewCycleSchema = z.object({
+  status: HrmReviewCycleStatusSchema.optional(),
+  name: z.string().trim().min(2).max(160).optional(),
+  description: z.string().trim().max(1000).nullable().optional(),
+});
+export type UpdateHrmReviewCycleInput = z.infer<typeof UpdateHrmReviewCycleSchema>;
+
+export const CreateHrmGoalSchema = z.object({
+  type: HrmGoalTypeSchema.default('KPI'),
+  title: z.string().trim().min(2).max(200),
+  targetMetric: z.string().trim().min(2).max(240),
+  weightPct: z.coerce.number().int().min(1).max(100).default(25),
+  progressPct: z.coerce.number().int().min(0).max(100).default(0),
+  notes: z.string().trim().max(500).nullable().optional(),
+});
+export type CreateHrmGoalInput = z.infer<typeof CreateHrmGoalSchema>;
+
+export const UpdateHrmGoalSchema = z.object({
+  title: z.string().trim().min(2).max(200).optional(),
+  targetMetric: z.string().trim().min(2).max(240).optional(),
+  weightPct: z.coerce.number().int().min(1).max(100).optional(),
+  progressPct: z.coerce.number().int().min(0).max(100).optional(),
+  selfScore: z.coerce.number().min(0).max(100).nullable().optional(),
+  managerScore: z.coerce.number().min(0).max(100).nullable().optional(),
+  notes: z.string().trim().max(500).nullable().optional(),
+});
+export type UpdateHrmGoalInput = z.infer<typeof UpdateHrmGoalSchema>;
+
+export const UpdateHrmPerformanceReviewSchema = z.object({
+  selfScore: z.coerce.number().min(0).max(100).nullable().optional(),
+  selfComment: z.string().trim().max(2000).nullable().optional(),
+  submitSelf: z.boolean().optional(),
+  managerScore: z.coerce.number().min(0).max(100).nullable().optional(),
+  managerComment: z.string().trim().max(2000).nullable().optional(),
+  developmentPlan: z.string().trim().max(2000).nullable().optional(),
+  finalize: z.boolean().optional(),
+});
+export type UpdateHrmPerformanceReviewInput = z.infer<typeof UpdateHrmPerformanceReviewSchema>;
+
+export const CreateHrmPeerFeedbackSchema = z.object({
+  relationship: HrmFeedbackRelationshipSchema.default('PEER'),
+  score: z.coerce.number().int().min(1).max(100),
+  strengths: z.string().trim().min(3).max(1500),
+  improvements: z.string().trim().max(1500).nullable().optional(),
+  isAnonymous: z.boolean().default(false),
+});
+export type CreateHrmPeerFeedbackInput = z.infer<typeof CreateHrmPeerFeedbackSchema>;
+
+export const CreateHrmTrainingCourseSchema = z.object({
+  title: z.string().trim().min(2).max(160),
+  category: z.string().trim().min(2).max(80).default('Chuyên môn'),
+  instructor: z.string().trim().max(120).nullable().optional(),
+  format: z.string().trim().max(40).default('Online'),
+  durationHours: z.coerce.number().min(0.5).max(500).default(4),
+  startDate: OptionalDateYmd,
+  endDate: OptionalDateYmd,
+  maxSeats: z.coerce.number().int().min(1).max(1000).nullable().optional(),
+  description: z.string().trim().min(5).max(3000),
+  isMandatory: z.boolean().default(false),
+});
+export type CreateHrmTrainingCourseInput = z.infer<typeof CreateHrmTrainingCourseSchema>;
+
+export const UpdateHrmTrainingCourseSchema = z.object({
+  title: z.string().trim().min(2).max(160).optional(),
+  status: HrmCourseStatusSchema.optional(),
+  instructor: z.string().trim().max(120).nullable().optional(),
+  startDate: OptionalDateYmd,
+  endDate: OptionalDateYmd,
+  isMandatory: z.boolean().optional(),
+});
+export type UpdateHrmTrainingCourseInput = z.infer<typeof UpdateHrmTrainingCourseSchema>;
+
+export const EnrollHrmTrainingSchema = z.object({
+  userId: z.string().min(1).optional(),
+});
+export type EnrollHrmTrainingInput = z.infer<typeof EnrollHrmTrainingSchema>;
+
+export const UpdateHrmEnrollmentSchema = z.object({
+  status: HrmEnrollmentStatusSchema.optional(),
+  progressPct: z.coerce.number().int().min(0).max(100).optional(),
+  score: z.coerce.number().min(0).max(100).nullable().optional(),
+  notes: z.string().trim().max(500).nullable().optional(),
+});
+export type UpdateHrmEnrollmentInput = z.infer<typeof UpdateHrmEnrollmentSchema>;
+
+/** HRM Phase 7 — Data Retention, Account Deletion (30-day grace) & Legal Hold. */
+export const RequestAccountDeletionSchema = z.object({
+  reason: z.string().trim().max(500).nullable().optional(),
+});
+export type RequestAccountDeletionInput = z.infer<typeof RequestAccountDeletionSchema>;
+
+export const UpdateLegalHoldSchema = z.object({
+  legalHold: z.boolean(),
+  legalHoldReason: z.string().trim().max(500).nullable().optional(),
+});
+export type UpdateLegalHoldInput = z.infer<typeof UpdateLegalHoldSchema>;
+
 export const TaskStatusSchema = z.enum(['Cần làm', 'Đang làm', 'Chờ duyệt', 'Hoàn thành']);
 export type TaskStatusDto = z.infer<typeof TaskStatusSchema>;
 
