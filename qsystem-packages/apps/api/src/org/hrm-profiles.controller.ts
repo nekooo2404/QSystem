@@ -4,7 +4,7 @@ import type { RequestViewer } from '../iam/iam.service';
 import { AbilitiesFactory } from './abilities.factory';
 import { HrmProfilesService } from './hrm-profiles.service';
 
-@Controller('org/hrm')
+@Controller(['api/v1/hrm', 'org/hrm'])
 export class HrmProfilesController {
   // Explicit @Inject tokens — Vitest compiles via esbuild without decorator metadata.
   constructor(
@@ -20,8 +20,8 @@ export class HrmProfilesController {
   }
 
   @Get('org-chart')
-  async getOrgChart() {
-    return this.hrm.getOrgChart();
+  async getOrgChart(@CurrentUser() user: RequestViewer | undefined) {
+    return this.hrm.getOrgChart(await this.viewer(user));
   }
 
   @Get('profiles/:userId')

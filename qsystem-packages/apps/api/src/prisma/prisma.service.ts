@@ -541,6 +541,39 @@ export class PrismaService extends PrismaClient implements OnModuleDestroy {
     });
   }
 
+  /**
+   * Returns a Prisma-compatible delegate proxy that runs each model operation
+   * inside `withIdentity(userId, ...)` so Postgres RLS policies always see the
+   * caller's `app.current_user_id`. Useful for legacy services with many
+   * single-statement CRUD calls; prefer `withIdentity` directly when grouping
+   * multiple queries into one transaction.
+   */
+  forIdentity(userId: string): Prisma.TransactionClient {
+    const self = this;
+    return new Proxy({} as Prisma.TransactionClient, {
+      get(_target, model) {
+        if (typeof model !== 'string' || model.startsWith('$') || model === 'then') {
+          return undefined;
+        }
+        return new Proxy(
+          {},
+          {
+            get(_mTarget, op) {
+              if (typeof op !== 'string') return undefined;
+              return (args?: unknown) =>
+                self.withIdentity(userId, async (tx) => {
+                  const delegate = (
+                    tx as unknown as Record<string, Record<string, (a: unknown) => Promise<unknown>>>
+                  )[model];
+                  return delegate[op](args);
+                });
+            },
+          },
+        );
+      },
+    });
+  }
+
   /** Pre-identity lookup via SECURITY DEFINER — never queries users directly. */
   async lookupIdentity(email: string): Promise<{ id: string; password_hash: string; role: string; department_id: string | null; status: string }[]> {
     return this.$queryRaw<{ id: string; password_hash: string; role: string; department_id: string | null; status: string }[]>`
@@ -577,6 +610,54 @@ export class PrismaService extends PrismaClient implements OnModuleDestroy {
       SELECT app_would_create_dependency_cycle(${taskId}, ${dependsOnTaskId}) AS cycle
     `;
     return Boolean(rows[0]?.cycle);
+  }
+
+  /**
+   * Non-sensitive colleague directory lookup via SECURITY DEFINER SQL.
+   * Returns only display fields (id, name, avatarUrl, jobTitle, departmentId, role, status)
+   * so QSocial / HRM UI can render author/member names without weakening `users` RLS.
+   */
+  async lookupPublicUsers(opts?: {
+    ids?: string[];
+    search?: string;
+    limit?: number;
+  }): Promise<
+    Array<{
+      id: string;
+      name: string;
+      avatarUrl: string | null;
+      jobTitle: string | null;
+      departmentId: string | null;
+      role: string;
+      status: string;
+    }>
+  > {
+    const ids = opts?.ids && opts.ids.length > 0 ? opts.ids : null;
+    const search = opts?.search ?? null;
+    const limit = opts?.limit ?? 100;
+    const rows = await this.$queryRaw<
+      Array<{
+        id: string;
+        name: string;
+        avatar_url: string | null;
+        job_title: string | null;
+        department_id: string | null;
+        role: string;
+        status: string;
+      }>
+    >`
+      SELECT id, name, avatar_url, job_title, department_id, role, status
+      FROM app_public_user_directory(${ids}::text[], ${search}::text, ${limit}::int)
+    `;
+    return rows.map((r) => ({
+      id: r.id,
+      name: r.name,
+      avatarUrl: r.avatar_url,
+      jobTitle: r.job_title,
+      departmentId: r.department_id,
+      role: r.role,
+      status: r.status,
+    }));
   }
 
   async onModuleDestroy(): Promise<void> {

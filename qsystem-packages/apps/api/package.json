@@ -2,9 +2,23 @@
   "name": "api",
   "version": "0.0.0",
   "private": true,
+  "main": "./dist/worker-exports.js",
+  "types": "./dist/worker-exports.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/worker-exports.d.ts",
+      "require": "./dist/worker-exports.js",
+      "default": "./dist/worker-exports.js"
+    },
+    "./worker": {
+      "types": "./dist/worker-exports.d.ts",
+      "require": "./dist/worker-exports.js",
+      "default": "./dist/worker-exports.js"
+    }
+  },
   "scripts": {
     "dev": "tsx watch src/main.ts",
-    "build": "corepack pnpm --filter @qsystem/contracts build && tsc -p tsconfig.build.json",
+    "build": "corepack pnpm --filter @qsystem/contracts build && corepack pnpm --filter @qsystem/domain-events build && tsc -p tsconfig.build.json",
     "start": "node dist/main.js",
     "typecheck": "tsc --noEmit",
     "test": "vitest run --no-file-parallelism",
@@ -22,6 +36,7 @@
     "@nestjs/platform-express": "^12.4.2",
     "@prisma/client": "^5.22.0",
     "@qsystem/contracts": "file:../../packages/contracts",
+    "@qsystem/domain-events": "file:../../packages/domain-events",
     "argon2": "^0.45.2",
     "cookie-parser": "^1.4.7",
     "dotenv": "^16.4.5",

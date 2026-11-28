@@ -56,10 +56,13 @@ export class HrmLeaveService {
     @Inject(AuditService) private readonly audit: AuditService,
   ) {}
 
-  private async getScopedUserIds(viewer: ScopeViewer): Promise<string[] | null> {
+  private async getScopedUserIds(
+    tx: Parameters<Parameters<PrismaService['withIdentity']>[1]>[0],
+    viewer: ScopeViewer,
+  ): Promise<string[] | null> {
     if (viewer.role === 'DIRECTOR') return null;
     if (viewer.role === 'EMPLOYEE') return [viewer.id];
-    const team = await this.prisma.user.findMany({
+    const team = await tx.user.findMany({
       where: {
         OR: [
           { id: viewer.id },
@@ -84,38 +87,40 @@ export class HrmLeaveService {
     yearParam?: number,
   ): Promise<{ year: number; items: HrmAnnualLeaveBalanceDto[] }> {
     const year = yearParam && yearParam >= 2020 && yearParam <= 2100 ? yearParam : getVnCurrentYear();
-    const scopedIds = await this.getScopedUserIds(viewer);
     const yearPrefix = `${year}-`;
 
-    const [users, overrides, leaves] = await Promise.all([
-      this.prisma.user.findMany({
-        where: {
-          status: 'ACTIVE',
-          ...(scopedIds ? { id: { in: scopedIds } } : {}),
-        },
-        orderBy: { name: 'asc' },
-        select: {
-          id: true,
-          name: true,
-          createdAt: true,
-          department: { select: { name: true } },
-          hrmProfile: { select: { employeeCode: true, hireDate: true } },
-        },
-      }),
-      this.prisma.hrmAnnualLeaveBalance.findMany({
-        where: {
-          year,
-          ...(scopedIds ? { userId: { in: scopedIds } } : {}),
-        },
-      }),
-      this.prisma.leaveRequest.findMany({
-        where: {
-          fromDate: { startsWith: yearPrefix },
-          type: 'Phép năm',
-          ...(scopedIds ? { userId: { in: scopedIds } } : {}),
-        },
-      }),
-    ]);
+    const [users, overrides, leaves] = await this.prisma.withIdentity(viewer.id, async (tx) => {
+      const scopedIds = await this.getScopedUserIds(tx, viewer);
+      return Promise.all([
+        tx.user.findMany({
+          where: {
+            status: 'ACTIVE',
+            ...(scopedIds ? { id: { in: scopedIds } } : {}),
+          },
+          orderBy: { name: 'asc' },
+          select: {
+            id: true,
+            name: true,
+            createdAt: true,
+            department: { select: { name: true } },
+            hrmProfile: { select: { employeeCode: true, hireDate: true } },
+          },
+        }),
+        tx.hrmAnnualLeaveBalance.findMany({
+          where: {
+            year,
+            ...(scopedIds ? { userId: { in: scopedIds } } : {}),
+          },
+        }),
+        tx.leaveRequest.findMany({
+          where: {
+            fromDate: { startsWith: yearPrefix },
+            type: 'Phép năm',
+            ...(scopedIds ? { userId: { in: scopedIds } } : {}),
+          },
+        }),
+      ]);
+    });
 
     const overrideMap = new Map(overrides.map((o) => [o.userId, o]));
     const usedMap = new Map<string, number>();
@@ -190,45 +195,48 @@ export class HrmLeaveService {
         HttpStatus.FORBIDDEN,
       );
     }
-    const scopedIds = await this.getScopedUserIds(viewer);
-    if (scopedIds && !scopedIds.includes(targetUserId)) {
-      throw new HttpException({ code: 'FORBIDDEN', message: 'Out of management scope' }, HttpStatus.FORBIDDEN);
-    }
 
     const input = parseOrBadRequest(UpdateHrmLeaveBalanceSchema, raw);
-    // Preserve Art. 113.2 prorated entitlement for mid-year hires when baseDays is omitted
-    let createBaseDays = input.baseDays;
-    if (createBaseDays === undefined) {
-      const profile = await this.prisma.hrmEmployeeProfile.findUnique({
-        where: { userId: targetUserId },
-        select: { hireDate: true },
-      });
-      const hireDateObj = profile?.hireDate ?? null;
-      if (hireDateObj && hireDateObj.getUTCFullYear() === input.year) {
-        createBaseDays = Math.max(1, 12 - hireDateObj.getUTCMonth());
-      } else if (hireDateObj && hireDateObj.getUTCFullYear() > input.year) {
-        createBaseDays = 0;
-      } else {
-        createBaseDays = 12;
+    await this.prisma.withIdentity(viewer.id, async (tx) => {
+      const scopedIds = await this.getScopedUserIds(tx, viewer);
+      if (scopedIds && !scopedIds.includes(targetUserId)) {
+        throw new HttpException({ code: 'FORBIDDEN', message: 'Out of management scope' }, HttpStatus.FORBIDDEN);
       }
-    }
 
-    await this.prisma.hrmAnnualLeaveBalance.upsert({
-      where: { userId_year: { userId: targetUserId, year: input.year } },
-      create: {
-        userId: targetUserId,
-        year: input.year,
-        baseDays: createBaseDays,
-        carryOverDays: input.carryOverDays ?? 0,
-        adjustedDays: input.adjustedDays ?? 0,
-        notes: input.notes ?? null,
-      },
-      update: {
-        ...(input.baseDays !== undefined ? { baseDays: input.baseDays } : {}),
-        ...(input.carryOverDays !== undefined ? { carryOverDays: input.carryOverDays } : {}),
-        ...(input.adjustedDays !== undefined ? { adjustedDays: input.adjustedDays } : {}),
-        ...(input.notes !== undefined ? { notes: input.notes } : {}),
-      },
+      // Preserve Art. 113.2 prorated entitlement for mid-year hires when baseDays is omitted
+      let createBaseDays = input.baseDays;
+      if (createBaseDays === undefined) {
+        const profile = await tx.hrmEmployeeProfile.findUnique({
+          where: { userId: targetUserId },
+          select: { hireDate: true },
+        });
+        const hireDateObj = profile?.hireDate ?? null;
+        if (hireDateObj && hireDateObj.getUTCFullYear() === input.year) {
+          createBaseDays = Math.max(1, 12 - hireDateObj.getUTCMonth());
+        } else if (hireDateObj && hireDateObj.getUTCFullYear() > input.year) {
+          createBaseDays = 0;
+        } else {
+          createBaseDays = 12;
+        }
+      }
+
+      await tx.hrmAnnualLeaveBalance.upsert({
+        where: { userId_year: { userId: targetUserId, year: input.year } },
+        create: {
+          userId: targetUserId,
+          year: input.year,
+          baseDays: createBaseDays,
+          carryOverDays: input.carryOverDays ?? 0,
+          adjustedDays: input.adjustedDays ?? 0,
+          notes: input.notes ?? null,
+        },
+        update: {
+          ...(input.baseDays !== undefined ? { baseDays: input.baseDays } : {}),
+          ...(input.carryOverDays !== undefined ? { carryOverDays: input.carryOverDays } : {}),
+          ...(input.adjustedDays !== undefined ? { adjustedDays: input.adjustedDays } : {}),
+          ...(input.notes !== undefined ? { notes: input.notes } : {}),
+        },
+      });
     });
 
     await this.audit.writeAudit({

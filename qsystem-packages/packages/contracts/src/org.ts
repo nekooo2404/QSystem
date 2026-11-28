@@ -171,11 +171,13 @@ export const UpdateHrmPayslipSchema = z.object({
   bonusVnd: z.coerce.number().min(0).max(2_000_000_000).optional(),
   otherDeductionVnd: z.coerce.number().min(0).max(2_000_000_000).optional(),
   notes: z.string().trim().max(500).nullable().optional(),
+  version: z.coerce.number().int().min(1).optional(),
 });
 export type UpdateHrmPayslipInput = z.infer<typeof UpdateHrmPayslipSchema>;
 
 export const UpdateHrmPayrollStatusSchema = z.object({
   status: HrmPayrollStatusSchema,
+  version: z.coerce.number().int().min(1).optional(),
 });
 export type UpdateHrmPayrollStatusInput = z.infer<typeof UpdateHrmPayrollStatusSchema>;
 
@@ -577,6 +579,8 @@ export const TaskQuerySchema = z.object({
     )
     .optional(),
   q: z.string().optional(),
+  cursor: z.string().min(1).optional(),
+  limit: z.coerce.number().int().min(1).max(100).optional(),
   page: z.coerce.number().int().min(1).default(1),
   pageSize: z.coerce.number().int().min(1).max(100).default(20),
 });
@@ -643,6 +647,7 @@ export type CreateProjectInput = z.infer<typeof CreateProjectSchema>;
 export const UpdateProjectSchema = z.object({
   name: z.string().min(1).optional(),
   description: z.string().nullable().optional(),
+  version: z.coerce.number().int().min(1).optional(),
 });
 export type UpdateProjectInput = z.infer<typeof UpdateProjectSchema>;
 
@@ -653,5 +658,6 @@ export const UpdateWorkPackageSchema = z.object({
   dueDate: z.string().min(1).optional(),
   status: WorkPackageStatusSchema.optional(),
   progress: z.number().int().min(0).max(100).optional(),
+  version: z.coerce.number().int().min(1).optional(),
 });
 export type UpdateWorkPackageInput = z.infer<typeof UpdateWorkPackageSchema>;

@@ -102,7 +102,7 @@ export class SocialExtrasService {
       background: string | null;
       expiresAt: Date;
       createdAt: Date;
-      author: { id: string; name: string; avatarUrl: string | null };
+      author?: { id: string; name: string; avatarUrl: string | null } | null;
       media: {
         id: string;
         kind: 'IMAGE' | 'VIDEO' | 'FILE';
@@ -113,18 +113,20 @@ export class SocialExtrasService {
       views: Array<{
         viewerId: string;
         viewedAt: Date;
-        viewer: { id: string; name: string; avatarUrl: string | null };
+        viewer?: { id: string; name: string; avatarUrl: string | null } | null;
       }>;
     },
     viewerId: string,
+    userMap?: Map<string, { name: string; avatarUrl: string | null }>,
   ): SocialStoryDto {
     const isAuthor = row.authorId === viewerId;
     const viewedByMe = isAuthor || row.views.some((v) => v.viewerId === viewerId);
+    const authorInfo = row.author ?? userMap?.get(row.authorId);
     return {
       id: row.id,
       authorId: row.authorId,
-      authorName: row.author.name,
-      authorAvatarUrl: row.author.avatarUrl,
+      authorName: authorInfo?.name ?? 'Thành viên',
+      authorAvatarUrl: authorInfo?.avatarUrl ?? null,
       caption: row.caption,
       background: row.background,
       media: row.media
@@ -139,12 +141,15 @@ export class SocialExtrasService {
       viewedByMe,
       viewCount: row.views.length,
       viewers: isAuthor
-        ? row.views.map((v) => ({
-            userId: v.viewer.id,
-            name: v.viewer.name,
-            avatarUrl: v.viewer.avatarUrl,
-            viewedAt: v.viewedAt.toISOString(),
-          }))
+        ? row.views.map((v) => {
+            const vi = v.viewer ?? userMap?.get(v.viewerId);
+            return {
+              userId: v.viewerId,
+              name: vi?.name ?? 'Thành viên',
+              avatarUrl: vi?.avatarUrl ?? null,
+              viewedAt: v.viewedAt.toISOString(),
+            };
+          })
         : [],
       expiresAt: row.expiresAt.toISOString(),
       createdAt: row.createdAt.toISOString(),
@@ -153,26 +158,34 @@ export class SocialExtrasService {
 
   async listStories(viewer: ScopeViewer): Promise<SocialStoryDto[]> {
     const now = new Date();
-    const rows = await this.prisma.socialStory.findMany({
+    const rows = await this.prisma.forIdentity(viewer.id).socialStory.findMany({
       where: { expiresAt: { gt: now } },
       orderBy: { createdAt: 'desc' },
       take: 40,
       include: {
-        author: { select: { id: true, name: true, avatarUrl: true } },
         media: { select: { id: true, kind: true, url: true, thumbnailUrl: true, fileName: true } },
         views: {
           orderBy: { viewedAt: 'desc' },
-          include: { viewer: { select: { id: true, name: true, avatarUrl: true } } },
         },
       },
     });
-    return rows.map((r) => this.mapStory(r, viewer.id));
+    const userIds = Array.from(
+      new Set([
+        ...rows.map((r) => r.authorId),
+        ...rows.flatMap((r) => r.views.map((v) => v.viewerId)),
+      ]),
+    );
+    const dirUsers = userIds.length
+      ? await this.prisma.lookupPublicUsers({ ids: userIds, limit: userIds.length })
+      : [];
+    const userMap = new Map(dirUsers.map((u) => [u.id, { name: u.name, avatarUrl: u.avatarUrl }]));
+    return rows.map((r) => this.mapStory(r, viewer.id, userMap));
   }
 
   async createStory(viewer: ScopeViewer, raw: unknown): Promise<SocialStoryDto> {
     const input = parseOrBadRequest(CreateSocialStorySchema, raw);
     if (input.mediaId) {
-      const media = await this.prisma.socialPostMedia.findUnique({
+      const media = await this.prisma.forIdentity(viewer.id).socialPostMedia.findUnique({
         where: { id: input.mediaId },
         select: { id: true, uploaderId: true },
       });
@@ -185,7 +198,7 @@ export class SocialExtrasService {
     }
 
     const expiresAt = new Date(Date.now() + STORY_TTL_MS);
-    const created = await this.prisma.socialStory.create({
+    const created = await this.prisma.forIdentity(viewer.id).socialStory.create({
       data: {
         authorId: viewer.id,
         caption: input.caption?.trim() || null,
@@ -208,7 +221,7 @@ export class SocialExtrasService {
     viewer: ScopeViewer,
     storyId: string,
   ): Promise<{ viewed: true; viewCount: number }> {
-    const story = await this.prisma.socialStory.findUnique({
+    const story = await this.prisma.forIdentity(viewer.id).socialStory.findUnique({
       where: { id: storyId },
       select: { id: true, authorId: true, expiresAt: true },
     });
@@ -217,19 +230,19 @@ export class SocialExtrasService {
     }
 
     if (story.authorId !== viewer.id) {
-      await this.prisma.socialStoryView.upsert({
+      await this.prisma.forIdentity(viewer.id).socialStoryView.upsert({
         where: { storyId_viewerId: { storyId, viewerId: viewer.id } },
         create: { storyId, viewerId: viewer.id },
         update: { viewedAt: new Date() },
       });
     }
 
-    const viewCount = await this.prisma.socialStoryView.count({ where: { storyId } });
+    const viewCount = await this.prisma.forIdentity(viewer.id).socialStoryView.count({ where: { storyId } });
     return { viewed: true, viewCount };
   }
 
   async deleteStory(viewer: ScopeViewer, storyId: string): Promise<{ deleted: true; id: string }> {
-    const story = await this.prisma.socialStory.findUnique({
+    const story = await this.prisma.forIdentity(viewer.id).socialStory.findUnique({
       where: { id: storyId },
       include: { media: true },
     });
@@ -243,11 +256,11 @@ export class SocialExtrasService {
       );
     }
 
-    await this.prisma.socialStory.delete({ where: { id: storyId } });
+    await this.prisma.forIdentity(viewer.id).socialStory.delete({ where: { id: storyId } });
 
     if (story.media && !story.media.postId && !story.media.albumId) {
       await this.mediaAdapter.deleteMediaObject(story.media);
-      await this.prisma.socialPostMedia.delete({ where: { id: story.media.id } }).catch(() => {
+      await this.prisma.forIdentity(viewer.id).socialPostMedia.delete({ where: { id: story.media.id } }).catch(() => {
         /* ignore */
       });
     }
@@ -266,7 +279,7 @@ export class SocialExtrasService {
   // ---------------------------------------------------------------------------
   async votePoll(viewer: ScopeViewer, pollId: string, raw: unknown): Promise<SocialPollDto> {
     const input = parseOrBadRequest(VoteSocialPollSchema, raw);
-    const poll = await this.prisma.socialPoll.findUnique({
+    const poll = await this.prisma.forIdentity(viewer.id).socialPoll.findUnique({
       where: { id: pollId },
       include: {
         options: { orderBy: { sortOrder: 'asc' } },
@@ -295,7 +308,7 @@ export class SocialExtrasService {
 
     // Respect private group isolation for polls inside private groups
     if (poll.post.groupId && poll.post.group?.privacy === 'PRIVATE') {
-      const member = await this.prisma.socialGroupMember.findUnique({
+      const member = await this.prisma.forIdentity(viewer.id).socialGroupMember.findUnique({
         where: { groupId_userId: { groupId: poll.post.groupId, userId: viewer.id } },
         select: { status: true },
       });
@@ -338,7 +351,7 @@ export class SocialExtrasService {
       }
     });
 
-    const refreshed = await this.prisma.socialPoll.findUniqueOrThrow({
+    const refreshed = await this.prisma.forIdentity(viewer.id).socialPoll.findUniqueOrThrow({
       where: { id: pollId },
       include: {
         options: { orderBy: { sortOrder: 'asc' } },
@@ -364,16 +377,17 @@ export class SocialExtrasService {
       startsAt: Date;
       endsAt: Date | null;
       createdAt: Date;
-      organizer: { name: string };
+      organizer?: { name: string } | null;
       department: { name: string } | null;
       group: { name: string } | null;
       rsvps: Array<{
         userId: string;
         status: SocialEventRsvpStatus;
-        user: { id: string; name: string; avatarUrl: string | null };
+        user?: { id: string; name: string; avatarUrl: string | null } | null;
       }>;
     },
     viewerId: string,
+    userMap?: Map<string, { name: string; avatarUrl: string | null }>,
   ): SocialEventDto {
     let goingCount = 0;
     let interestedCount = 0;
@@ -386,7 +400,7 @@ export class SocialExtrasService {
     return {
       id: row.id,
       organizerId: row.organizerId,
-      organizerName: row.organizer.name,
+      organizerName: row.organizer?.name ?? userMap?.get(row.organizerId)?.name ?? 'Ban tổ chức',
       title: row.title,
       description: row.description,
       location: row.location,
@@ -403,24 +417,27 @@ export class SocialExtrasService {
       attendees: row.rsvps
         .filter((r) => r.status !== 'NOT_GOING')
         .slice(0, 12)
-        .map((r) => ({
-          userId: r.user.id,
-          name: r.user.name,
-          avatarUrl: r.user.avatarUrl,
-          status: r.status,
-        })),
+        .map((r) => {
+          const u = r.user ?? userMap?.get(r.userId);
+          return {
+            userId: r.userId,
+            name: u?.name ?? 'Thành viên',
+            avatarUrl: u?.avatarUrl ?? null,
+            status: r.status,
+          };
+        }),
       createdAt: row.createdAt.toISOString(),
     };
   }
 
   async listEvents(viewer: ScopeViewer): Promise<SocialEventDto[]> {
-    const activeMemberships = await this.prisma.socialGroupMember.findMany({
+    const activeMemberships = await this.prisma.forIdentity(viewer.id).socialGroupMember.findMany({
       where: { userId: viewer.id, status: 'ACTIVE' },
       select: { groupId: true },
     });
     const activeGroupIds = activeMemberships.map((m) => m.groupId);
 
-    const rows = await this.prisma.socialEvent.findMany({
+    const rows = await this.prisma.forIdentity(viewer.id).socialEvent.findMany({
       where: {
         OR: [
           { groupId: null },
@@ -444,7 +461,7 @@ export class SocialExtrasService {
 
   async createEvent(viewer: ScopeViewer, raw: unknown): Promise<SocialEventDto> {
     const input = parseOrBadRequest(CreateSocialEventSchema, raw);
-    const created = await this.prisma.socialEvent.create({
+    const created = await this.prisma.forIdentity(viewer.id).socialEvent.create({
       data: {
         organizerId: viewer.id,
         title: input.title,
@@ -472,7 +489,7 @@ export class SocialExtrasService {
 
   async rsvpEvent(viewer: ScopeViewer, eventId: string, raw: unknown): Promise<SocialEventDto> {
     const input = parseOrBadRequest(RsvpSocialEventSchema, raw);
-    const existing = await this.prisma.socialEvent.findUnique({
+    const existing = await this.prisma.forIdentity(viewer.id).socialEvent.findUnique({
       where: { id: eventId },
       select: { id: true },
     });
@@ -480,28 +497,32 @@ export class SocialExtrasService {
       throw new HttpException({ code: 'NOT_FOUND', message: 'Event not found' }, HttpStatus.NOT_FOUND);
     }
 
-    await this.prisma.socialEventRsvp.upsert({
+    await this.prisma.forIdentity(viewer.id).socialEventRsvp.upsert({
       where: { eventId_userId: { eventId, userId: viewer.id } },
       create: { eventId, userId: viewer.id, status: input.status },
       update: { status: input.status },
     });
 
-    const refreshed = await this.prisma.socialEvent.findUniqueOrThrow({
+    const refreshed = await this.prisma.forIdentity(viewer.id).socialEvent.findUniqueOrThrow({
       where: { id: eventId },
       include: {
-        organizer: { select: { name: true } },
         department: { select: { name: true } },
         group: { select: { name: true } },
-        rsvps: {
-          include: { user: { select: { id: true, name: true, avatarUrl: true } } },
-        },
+        rsvps: true,
       },
     });
-    return this.mapEvent(refreshed, viewer.id);
+    const userIds = Array.from(
+      new Set([refreshed.organizerId, ...refreshed.rsvps.map((r) => r.userId)]),
+    );
+    const dirUsers = userIds.length
+      ? await this.prisma.lookupPublicUsers({ ids: userIds, limit: userIds.length })
+      : [];
+    const userMap = new Map(dirUsers.map((u) => [u.id, { name: u.name, avatarUrl: u.avatarUrl }]));
+    return this.mapEvent(refreshed, viewer.id, userMap);
   }
 
   async deleteEvent(viewer: ScopeViewer, eventId: string): Promise<{ deleted: true; id: string }> {
-    const existing = await this.prisma.socialEvent.findUnique({
+    const existing = await this.prisma.forIdentity(viewer.id).socialEvent.findUnique({
       where: { id: eventId },
       select: { id: true, organizerId: true },
     });
@@ -514,7 +535,7 @@ export class SocialExtrasService {
         HttpStatus.FORBIDDEN,
       );
     }
-    await this.prisma.socialEvent.delete({ where: { id: eventId } });
+    await this.prisma.forIdentity(viewer.id).socialEvent.delete({ where: { id: eventId } });
     await this.audit.writeAudit({
       actorId: viewer.id,
       action: 'EVENT_DELETE',
@@ -527,8 +548,8 @@ export class SocialExtrasService {
   // ---------------------------------------------------------------------------
   // Colleague Birthdays (today & next 14 days)
   // ---------------------------------------------------------------------------
-  async listUpcomingBirthdays(daysAhead = 14): Promise<SocialBirthdayDto[]> {
-    const users = await this.prisma.user.findMany({
+  async listUpcomingBirthdays(viewer: ScopeViewer, daysAhead = 14): Promise<SocialBirthdayDto[]> {
+    const users = await this.prisma.forIdentity(viewer.id).user.findMany({
       where: { status: 'ACTIVE', birthDate: { not: null } },
       select: {
         id: true,

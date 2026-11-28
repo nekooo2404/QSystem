@@ -1,0 +1,50 @@
+import { Body, Controller, Get, HttpCode, HttpStatus, Inject, Param, Post, Query } from '@nestjs/common';
+import { CurrentUser } from '../../iam/current-user.decorator';
+import type { RequestViewer } from '../../iam/iam.service';
+import { AbilitiesFactory } from '../../org/abilities.factory';
+import { BackgroundJobsService } from './background-jobs.service';
+
+@Controller('api/v1/jobs')
+export class BackgroundJobsController {
+  constructor(
+    @Inject(BackgroundJobsService) private readonly jobs: BackgroundJobsService,
+    @Inject(AbilitiesFactory) private readonly abilities: AbilitiesFactory,
+  ) {}
+
+  private async viewer(user: RequestViewer | undefined) {
+    return this.abilities.resolveViewer({
+      id: user?.id ?? '',
+      role: user?.role ?? 'EMPLOYEE',
+    });
+  }
+
+  @Get('queue/metrics')
+  async queueMetrics(@CurrentUser() user: RequestViewer | undefined) {
+    return this.jobs.getQueueMetrics(await this.viewer(user));
+  }
+
+  @Get()
+  async list(
+    @CurrentUser() user: RequestViewer | undefined,
+    @Query() query: { cursor?: string; limit?: string; status?: string },
+  ) {
+    return this.jobs.list(await this.viewer(user), query);
+  }
+
+  @Post()
+  @HttpCode(HttpStatus.ACCEPTED)
+  async enqueue(
+    @CurrentUser() user: RequestViewer | undefined,
+    @Body() body: unknown,
+  ) {
+    return this.jobs.enqueue(await this.viewer(user), body);
+  }
+
+  @Get(':id')
+  async getById(
+    @CurrentUser() user: RequestViewer | undefined,
+    @Param('id') id: string,
+  ) {
+    return this.jobs.getById(await this.viewer(user), id);
+  }
+}

@@ -4,7 +4,7 @@ import type { RequestViewer } from '../iam/iam.service';
 import { AbilitiesFactory } from './abilities.factory';
 import { HrmPerformanceService } from './hrm-performance.service';
 
-@Controller('org/hrm')
+@Controller(['api/v1/hrm', 'org/hrm'])
 export class HrmPerformanceController {
   // Explicit @Inject tokens — Vitest compiles via esbuild without decorator metadata.
   constructor(
@@ -22,8 +22,8 @@ export class HrmPerformanceController {
   // ---- Performance Review Cycles ----
 
   @Get('performance/cycles')
-  async listCycles() {
-    return this.performance.listReviewCycles();
+  async listCycles(@CurrentUser() user: RequestViewer | undefined) {
+    return this.performance.listReviewCycles(await this.viewer(user));
   }
 
   @Post('performance/cycles')

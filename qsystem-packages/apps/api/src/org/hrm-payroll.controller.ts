@@ -1,14 +1,16 @@
-import { Body, Controller, Get, Inject, Param, Patch, Post, Query } from '@nestjs/common';
+import { Body, Controller, Get, HttpCode, HttpStatus, Inject, Param, Patch, Post, Query } from '@nestjs/common';
 import { CurrentUser } from '../iam/current-user.decorator';
 import type { RequestViewer } from '../iam/iam.service';
+import { BackgroundJobsService } from '../infrastructure/queue/background-jobs.service';
 import { AbilitiesFactory } from './abilities.factory';
 import { HrmPayrollService } from './hrm-payroll.service';
 
-@Controller('org/hrm/payroll')
+@Controller(['api/v1/hrm/payroll', 'org/hrm/payroll'])
 export class HrmPayrollController {
   // Explicit @Inject tokens — Vitest compiles via esbuild without decorator metadata.
   constructor(
     @Inject(HrmPayrollService) private readonly payroll: HrmPayrollService,
+    @Inject(BackgroundJobsService) private readonly jobs: BackgroundJobsService,
     @Inject(AbilitiesFactory) private readonly abilities: AbilitiesFactory,
   ) {}
 
@@ -30,6 +32,21 @@ export class HrmPayrollController {
   @Post('generate')
   async generate(@CurrentUser() user: RequestViewer | undefined, @Body() body: unknown) {
     return this.payroll.generatePayroll(await this.viewer(user), body);
+  }
+
+  /**
+   * Non-blocking payroll generation for large organizations:
+   * enqueues a durable `PAYROLL_CALCULATE` background job (`202 Accepted`)
+   * processed by `apps/worker` and trackable via `GET /api/v1/jobs/:id`.
+   */
+  @Post('generate-async')
+  @HttpCode(HttpStatus.ACCEPTED)
+  async generateAsync(@CurrentUser() user: RequestViewer | undefined, @Body() body: unknown) {
+    const resolved = await this.viewer(user);
+    return this.jobs.enqueue(resolved, {
+      type: 'PAYROLL_CALCULATE',
+      payload: (body && typeof body === 'object' ? body : {}) as Record<string, unknown>,
+    });
   }
 
   @Patch('payslips/:id')

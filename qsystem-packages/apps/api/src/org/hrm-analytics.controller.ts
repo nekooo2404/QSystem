@@ -4,7 +4,7 @@ import type { RequestViewer } from '../iam/iam.service';
 import { AbilitiesFactory } from './abilities.factory';
 import { HrmAnalyticsService } from './hrm-analytics.service';
 
-@Controller('org/hrm')
+@Controller(['api/v1/hrm', 'org/hrm'])
 export class HrmAnalyticsController {
   // Explicit @Inject tokens — Vitest compiles via esbuild without decorator metadata.
   constructor(

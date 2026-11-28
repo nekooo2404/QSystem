@@ -123,8 +123,11 @@ export class HrmAttendanceService {
     });
   }
 
-  private async resolveUserShift(userId: string) {
-    const profile = await this.prisma.hrmEmployeeProfile.findUnique({
+  private async resolveUserShift(
+    tx: Parameters<Parameters<PrismaService['withIdentity']>[1]>[0],
+    userId: string,
+  ) {
+    const profile = await tx.hrmEmployeeProfile.findUnique({
       where: { userId },
       include: { defaultShift: true },
     });
@@ -205,93 +208,100 @@ export class HrmAttendanceService {
   }
 
   async checkInWithShift(viewer: ScopeViewer) {
-    const shift = await this.resolveUserShift(viewer.id);
-    const now = new Date();
-    const vn = getVnNowParts(now);
-    const date = vn.isoDate;
+    return this.prisma.withIdentity(viewer.id, async (tx) => {
+      const shift = await this.resolveUserShift(tx, viewer.id);
+      const now = new Date();
+      const vn = getVnNowParts(now);
+      const date = vn.isoDate;
 
-    const existing = await this.prisma.attendanceRecord.findUnique({
-      where: { userId_date: { userId: viewer.id, date } },
-    });
-    if (existing?.checkInAt) {
-      throw new HttpException(
-        { code: 'CONFLICT', message: 'Already checked in today' },
-        HttpStatus.CONFLICT,
-      );
-    }
+      const existing = await tx.attendanceRecord.findUnique({
+        where: { userId_date: { userId: viewer.id, date } },
+      });
+      if (existing?.checkInAt) {
+        throw new HttpException(
+          { code: 'CONFLICT', message: 'Already checked in today' },
+          HttpStatus.CONFLICT,
+        );
+      }
 
-    const nowMinutes = vn.hours * 60 + vn.minutes;
-    const shiftStart = hmToMinutes(shift.startTime);
-    const lateMinutes = Math.max(0, nowMinutes - (shiftStart + shift.graceLateMinutes));
-    const status = lateMinutes > 0 ? 'Đi muộn' : 'Đúng giờ';
+      const nowMinutes = vn.hours * 60 + vn.minutes;
+      const shiftStart = hmToMinutes(shift.startTime);
+      const lateMinutes = Math.max(0, nowMinutes - (shiftStart + shift.graceLateMinutes));
+      const status = lateMinutes > 0 ? 'Đi muộn' : 'Đúng giờ';
 
-    return this.prisma.attendanceRecord.upsert({
-      where: { userId_date: { userId: viewer.id, date } },
-      create: {
-        userId: viewer.id,
-        shiftId: shift.id,
-        date,
-        checkInAt: now,
-        lateMinutes,
-        status,
-      },
-      update: {
-        shiftId: shift.id,
-        checkInAt: now,
-        lateMinutes,
-        status,
-      },
-      include: { shift: true },
+      return tx.attendanceRecord.upsert({
+        where: { userId_date: { userId: viewer.id, date } },
+        create: {
+          userId: viewer.id,
+          shiftId: shift.id,
+          date,
+          checkInAt: now,
+          lateMinutes,
+          status,
+        },
+        update: {
+          shiftId: shift.id,
+          checkInAt: now,
+          lateMinutes,
+          status,
+        },
+        include: { shift: true },
+      });
     });
   }
 
   async checkOutWithShift(viewer: ScopeViewer) {
-    const now = new Date();
-    const vn = getVnNowParts(now);
-    const date = vn.isoDate;
-    const existing = await this.prisma.attendanceRecord.findUnique({
-      where: { userId_date: { userId: viewer.id, date } },
-      include: { shift: true },
-    });
-    if (!existing?.checkInAt) {
-      throw new HttpException(
-        { code: 'BAD_REQUEST', message: 'Check in before check out' },
-        HttpStatus.BAD_REQUEST,
-      );
-    }
-    if (existing.checkOutAt) {
-      throw new HttpException(
-        { code: 'CONFLICT', message: 'Already checked out today' },
-        HttpStatus.CONFLICT,
-      );
-    }
+    return this.prisma.withIdentity(viewer.id, async (tx) => {
+      const now = new Date();
+      const vn = getVnNowParts(now);
+      const date = vn.isoDate;
+      const existing = await tx.attendanceRecord.findUnique({
+        where: { userId_date: { userId: viewer.id, date } },
+        include: { shift: true },
+      });
+      if (!existing?.checkInAt) {
+        throw new HttpException(
+          { code: 'BAD_REQUEST', message: 'Check in before check out' },
+          HttpStatus.BAD_REQUEST,
+        );
+      }
+      if (existing.checkOutAt) {
+        throw new HttpException(
+          { code: 'CONFLICT', message: 'Already checked out today' },
+          HttpStatus.CONFLICT,
+        );
+      }
 
-    const shift = existing.shift ?? (await this.resolveUserShift(viewer.id));
-    const nowMinutes = vn.hours * 60 + vn.minutes;
-    const shiftEnd = hmToMinutes(shift.endTime);
-    const earlyLeaveMinutes = Math.max(0, shiftEnd - nowMinutes);
-    const rawWorked = Math.max(0, Math.round((now.getTime() - existing.checkInAt.getTime()) / 60000));
-    const workedMinutes = rawWorked > 300 ? Math.max(0, rawWorked - shift.breakMinutes) : rawWorked;
-    const status =
-      existing.lateMinutes > 0 ? 'Đi muộn' : earlyLeaveMinutes > 0 ? 'Về sớm' : 'Đúng giờ';
+      const shift = existing.shift ?? (await this.resolveUserShift(tx, viewer.id));
+      const nowMinutes = vn.hours * 60 + vn.minutes;
+      const shiftEnd = hmToMinutes(shift.endTime);
+      const earlyLeaveMinutes = Math.max(0, shiftEnd - nowMinutes);
+      const rawWorked = Math.max(0, Math.round((now.getTime() - existing.checkInAt.getTime()) / 60000));
+      const workedMinutes = rawWorked > 300 ? Math.max(0, rawWorked - shift.breakMinutes) : rawWorked;
+      const status =
+        existing.lateMinutes > 0 ? 'Đi muộn' : earlyLeaveMinutes > 0 ? 'Về sớm' : 'Đúng giờ';
 
-    return this.prisma.attendanceRecord.update({
-      where: { id: existing.id },
-      data: {
-        shiftId: shift.id,
-        checkOutAt: now,
-        earlyLeaveMinutes,
-        workedMinutes,
-        status,
-      },
-      include: { shift: true },
+      return tx.attendanceRecord.update({
+        where: { id: existing.id },
+        data: {
+          shiftId: shift.id,
+          checkOutAt: now,
+          earlyLeaveMinutes,
+          workedMinutes,
+          status,
+        },
+        include: { shift: true },
+      });
     });
   }
 
-  private async getScopedUserIds(viewer: ScopeViewer): Promise<string[] | null> {
+  private async getScopedUserIds(
+    tx: Parameters<Parameters<PrismaService['withIdentity']>[1]>[0],
+    viewer: ScopeViewer,
+  ): Promise<string[] | null> {
     if (viewer.role === 'DIRECTOR') return null; // all users
     if (viewer.role === 'EMPLOYEE') return [viewer.id];
-    const team = await this.prisma.user.findMany({
+    const team = await tx.user.findMany({
       where: {
         OR: [
           { id: viewer.id },
@@ -307,15 +317,17 @@ export class HrmAttendanceService {
   }
 
   async listOvertimeRequests(viewer: ScopeViewer): Promise<HrmOvertimeRequestDto[]> {
-    const scopedIds = await this.getScopedUserIds(viewer);
-    const rows = await this.prisma.hrmOvertimeRequest.findMany({
-      where: scopedIds ? { userId: { in: scopedIds } } : undefined,
-      orderBy: [{ createdAt: 'desc' }],
-      take: 100,
-      include: {
-        user: { select: { name: true, department: { select: { name: true } } } },
-        reviewer: { select: { name: true } },
-      },
+    const rows = await this.prisma.withIdentity(viewer.id, async (tx) => {
+      const scopedIds = await this.getScopedUserIds(tx, viewer);
+      return tx.hrmOvertimeRequest.findMany({
+        where: scopedIds ? { userId: { in: scopedIds } } : undefined,
+        orderBy: [{ createdAt: 'desc' }],
+        take: 100,
+        include: {
+          user: { select: { name: true, department: { select: { name: true } } } },
+          reviewer: { select: { name: true } },
+        },
+      });
     });
 
     return rows.map((r) => ({
@@ -351,23 +363,25 @@ export class HrmAttendanceService {
     }
 
     const multiplier = vnOvertimeMultiplier(input.dayType);
-    const created = await this.prisma.hrmOvertimeRequest.create({
-      data: {
-        userId: viewer.id,
-        date: input.date,
-        startTime: input.startTime,
-        endTime: input.endTime,
-        minutes,
-        dayType: input.dayType,
-        multiplier,
-        reason: input.reason,
-        status: 'PENDING',
-      },
-      include: {
-        user: { select: { name: true, department: { select: { name: true } } } },
-        reviewer: { select: { name: true } },
-      },
-    });
+    const created = await this.prisma.withIdentity(viewer.id, (tx) =>
+      tx.hrmOvertimeRequest.create({
+        data: {
+          userId: viewer.id,
+          date: input.date,
+          startTime: input.startTime,
+          endTime: input.endTime,
+          minutes,
+          dayType: input.dayType,
+          multiplier,
+          reason: input.reason,
+          status: 'PENDING',
+        },
+        include: {
+          user: { select: { name: true, department: { select: { name: true } } } },
+          reviewer: { select: { name: true } },
+        },
+      }),
+    );
 
     return {
       id: created.id,
@@ -401,17 +415,18 @@ export class HrmAttendanceService {
       );
     }
     const input = parseOrBadRequest(ReviewHrmOvertimeSchema, raw);
-    const existing = await this.prisma.hrmOvertimeRequest.findUnique({ where: { id: requestId } });
-    if (!existing) {
-      throw new HttpException({ code: 'NOT_FOUND', message: 'OT request not found' }, HttpStatus.NOT_FOUND);
-    }
-    const scopedIds = await this.getScopedUserIds(viewer);
-    if (scopedIds && !scopedIds.includes(existing.userId)) {
-      throw new HttpException({ code: 'FORBIDDEN', message: 'Out of management scope' }, HttpStatus.FORBIDDEN);
-    }
-
     const nextStatus: HrmRequestStatus = input.action === 'APPROVE' ? 'APPROVED' : 'REJECTED';
-    const updated = await this.prisma.$transaction(async (tx) => {
+
+    const { existing, updated } = await this.prisma.withIdentity(viewer.id, async (tx) => {
+      const ex = await tx.hrmOvertimeRequest.findUnique({ where: { id: requestId } });
+      if (!ex) {
+        throw new HttpException({ code: 'NOT_FOUND', message: 'OT request not found' }, HttpStatus.NOT_FOUND);
+      }
+      const scopedIds = await this.getScopedUserIds(tx, viewer);
+      if (scopedIds && !scopedIds.includes(ex.userId)) {
+        throw new HttpException({ code: 'FORBIDDEN', message: 'Out of management scope' }, HttpStatus.FORBIDDEN);
+      }
+
       // Atomic CAS: only a PENDING request may transition, preventing double-approve OT inflation
       const transitioned = await tx.hrmOvertimeRequest.updateMany({
         where: { id: requestId, status: 'PENDING' },
@@ -431,26 +446,27 @@ export class HrmAttendanceService {
 
       if (nextStatus === 'APPROVED') {
         await tx.attendanceRecord.upsert({
-          where: { userId_date: { userId: existing.userId, date: existing.date } },
+          where: { userId_date: { userId: ex.userId, date: ex.date } },
           create: {
-            userId: existing.userId,
-            date: existing.date,
+            userId: ex.userId,
+            date: ex.date,
             status: 'Tăng ca',
-            overtimeMinutes: existing.minutes,
+            overtimeMinutes: ex.minutes,
           },
           update: {
-            overtimeMinutes: { increment: existing.minutes },
+            overtimeMinutes: { increment: ex.minutes },
           },
         });
       }
 
-      return tx.hrmOvertimeRequest.findUniqueOrThrow({
+      const upd = await tx.hrmOvertimeRequest.findUniqueOrThrow({
         where: { id: requestId },
         include: {
           user: { select: { name: true, department: { select: { name: true } } } },
           reviewer: { select: { name: true } },
         },
       });
+      return { existing: ex, updated: upd };
     });
 
     await this.audit.writeAudit({
@@ -496,48 +512,52 @@ export class HrmAttendanceService {
     const prefix = `${month}-`;
 
     const defaultShift = await this.ensureDefaultShift();
-    const scopedIds = await this.getScopedUserIds(viewer);
-
-    const [users, records, approvedOts, approvedLeaves] = await Promise.all([
-      this.prisma.user.findMany({
-        where: {
-          status: 'ACTIVE',
-          ...(scopedIds ? { id: { in: scopedIds } } : {}),
-        },
-        orderBy: { name: 'asc' },
-        select: {
-          id: true,
-          name: true,
-          department: { select: { name: true } },
-          hrmProfile: {
-            select: {
-              employeeCode: true,
-              defaultShift: { select: { name: true } },
+    const [users, records, approvedOts, approvedLeaves] = await this.prisma.withIdentity(
+      viewer.id,
+      async (tx) => {
+        const scopedIds = await this.getScopedUserIds(tx, viewer);
+        return Promise.all([
+          tx.user.findMany({
+            where: {
+              status: 'ACTIVE',
+              ...(scopedIds ? { id: { in: scopedIds } } : {}),
             },
-          },
-        },
-      }),
-      this.prisma.attendanceRecord.findMany({
-        where: {
-          date: { startsWith: prefix },
-          ...(scopedIds ? { userId: { in: scopedIds } } : {}),
-        },
-      }),
-      this.prisma.hrmOvertimeRequest.findMany({
-        where: {
-          date: { startsWith: prefix },
-          status: 'APPROVED',
-          ...(scopedIds ? { userId: { in: scopedIds } } : {}),
-        },
-      }),
-      this.prisma.leaveRequest.findMany({
-        where: {
-          status: { in: ['APPROVED', 'Đã duyệt'] },
-          fromDate: { startsWith: prefix },
-          ...(scopedIds ? { userId: { in: scopedIds } } : {}),
-        },
-      }),
-    ]);
+            orderBy: { name: 'asc' },
+            select: {
+              id: true,
+              name: true,
+              department: { select: { name: true } },
+              hrmProfile: {
+                select: {
+                  employeeCode: true,
+                  defaultShift: { select: { name: true } },
+                },
+              },
+            },
+          }),
+          tx.attendanceRecord.findMany({
+            where: {
+              date: { startsWith: prefix },
+              ...(scopedIds ? { userId: { in: scopedIds } } : {}),
+            },
+          }),
+          tx.hrmOvertimeRequest.findMany({
+            where: {
+              date: { startsWith: prefix },
+              status: 'APPROVED',
+              ...(scopedIds ? { userId: { in: scopedIds } } : {}),
+            },
+          }),
+          tx.leaveRequest.findMany({
+            where: {
+              status: { in: ['APPROVED', 'Đã duyệt'] },
+              fromDate: { startsWith: prefix },
+              ...(scopedIds ? { userId: { in: scopedIds } } : {}),
+            },
+          }),
+        ]);
+      },
+    );
 
     const recByUser = new Map<string, typeof records>();
     for (const r of records) {

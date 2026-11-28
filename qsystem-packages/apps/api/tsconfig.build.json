@@ -5,6 +5,7 @@
     "moduleResolution": "Node",
     "outDir": "./dist",
     "rootDir": "./src",
+    "declaration": true,
     "noEmit": false,
     "sourceMap": true
   },

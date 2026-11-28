@@ -4,7 +4,7 @@ import type { RequestViewer } from '../iam/iam.service';
 import { AbilitiesFactory } from './abilities.factory';
 import { HrmLeaveService } from './hrm-leave.service';
 
-@Controller('org/hrm')
+@Controller(['api/v1/hrm', 'org/hrm'])
 export class HrmLeaveController {
   // Explicit @Inject tokens — Vitest compiles via esbuild without decorator metadata.
   constructor(

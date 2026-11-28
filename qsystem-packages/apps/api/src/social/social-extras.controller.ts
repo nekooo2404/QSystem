@@ -73,8 +73,8 @@ export class SocialExtrasController {
   }
 
   @Get('birthdays')
-  async listBirthdays(@Query('days') days?: string) {
+  async listBirthdays(@CurrentUser() user: RequestViewer | undefined, @Query('days') days?: string) {
     const parsed = days ? Math.min(Math.max(Number(days) || 14, 1), 60) : 14;
-    return this.extras.listUpcomingBirthdays(parsed);
+    return this.extras.listUpcomingBirthdays(await this.viewer(user), parsed);
   }
 }

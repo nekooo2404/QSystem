@@ -6,11 +6,13 @@ RUN corepack enable
 
 COPY pnpm-lock.yaml pnpm-workspace.yaml package.json ./
 COPY packages/contracts/package.json ./packages/contracts/
+COPY packages/domain-events/package.json ./packages/domain-events/
 COPY apps/api/package.json ./apps/api/
 
-RUN pnpm install --frozen-lockfile --filter @qsystem/contracts... --filter api...
+RUN pnpm install --frozen-lockfile --filter @qsystem/contracts... --filter @qsystem/domain-events... --filter api...
 
 COPY packages/contracts ./packages/contracts
+COPY packages/domain-events ./packages/domain-events
 COPY apps/api ./apps/api
 
 RUN pnpm --filter api db:generate && pnpm --filter api build
@@ -23,6 +25,7 @@ RUN corepack enable
 COPY --from=builder /app/pnpm-lock.yaml /app/pnpm-workspace.yaml /app/package.json ./
 COPY --from=builder /app/node_modules ./node_modules
 COPY --from=builder /app/packages/contracts ./packages/contracts
+COPY --from=builder /app/packages/domain-events ./packages/domain-events
 COPY --from=builder /app/apps/api/package.json ./apps/api/package.json
 COPY --from=builder /app/apps/api/node_modules ./apps/api/node_modules
 COPY --from=builder /app/apps/api/prisma ./apps/api/prisma

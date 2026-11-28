@@ -474,36 +474,19 @@ export class SocialService {
     });
   }
 
-  async searchMentions(viewer: ScopeViewer, rawQuery?: string) {
+  async searchMentions(_viewer: ScopeViewer, rawQuery?: string) {
     const q = (rawQuery ?? '').trim();
-    return this.prisma.withIdentity(viewer.id, async (tx) => {
-      const users = await tx.user.findMany({
-        where: q
-          ? {
-              OR: [
-                { name: { contains: q, mode: 'insensitive' } },
-                { email: { contains: q, mode: 'insensitive' } },
-              ],
-            }
-          : undefined,
-        select: {
-          id: true,
-          name: true,
-          role: true,
-          avatarUrl: true,
-          department: { select: { name: true } },
-        },
-        orderBy: { name: 'asc' },
-        take: 8,
-      });
-      return users.map((u) => ({
-        id: u.id,
-        name: u.name,
-        role: u.role,
-        avatarUrl: u.avatarUrl ?? null,
-        departmentName: u.department?.name ?? null,
-      }));
+    const users = await this.prisma.lookupPublicUsers({
+      search: q || undefined,
+      limit: 8,
     });
+    return users.map((u) => ({
+      id: u.id,
+      name: u.name,
+      role: u.role,
+      avatarUrl: u.avatarUrl ?? null,
+      departmentName: null,
+    }));
   }
 
   async presignMedia(viewer: ScopeViewer, raw: unknown) {
@@ -1577,17 +1560,11 @@ export class SocialService {
   }
 
   async getGroup(viewer: ScopeViewer, groupId: string) {
-    return this.prisma.withIdentity(viewer.id, async (tx) => {
-      const group = await tx.socialGroup.findFirst({
+    const group = await this.prisma.withIdentity(viewer.id, async (tx) => {
+      const g = await tx.socialGroup.findFirst({
         where: { id: groupId, deletedAt: null },
         include: {
-          owner: { select: { name: true } },
           members: {
-            include: {
-              user: {
-                select: { id: true, name: true, role: true, avatarUrl: true, department: { select: { name: true } } },
-              },
-            },
             orderBy: { createdAt: 'asc' },
           },
           _count: {
@@ -1597,58 +1574,73 @@ export class SocialService {
           },
         },
       });
-      if (!group) {
+      if (!g) {
         throw error('NOT_FOUND', 'Group not found', HttpStatus.NOT_FOUND);
       }
-
-      const mine = group.members.find((m) => m.userId === viewer.id);
-      const myStatus: 'NONE' | 'PENDING' | 'ACTIVE' = mine?.status ?? 'NONE';
-      const myRole: SocialGroupRole | null = mine?.status === 'ACTIVE' ? mine.role : null;
-      const canViewPosts = group.privacy === 'PUBLIC' || myStatus === 'ACTIVE';
-      const isAdmin = myRole === 'ADMIN';
-
-      const activeMembers = group.members
-        .filter((m) => m.status === 'ACTIVE')
-        .map((m) => ({
-          userId: m.userId,
-          name: m.user.name,
-          userRole: m.user.role,
-          groupRole: m.role,
-          avatarUrl: m.user.avatarUrl ?? null,
-          departmentName: m.user.department?.name ?? null,
-        }));
-
-      const pendingRequests = isAdmin
-        ? group.members
-            .filter((m) => m.status === 'PENDING')
-            .map((m) => ({
-              userId: m.userId,
-              name: m.user.name,
-              userRole: m.user.role,
-              avatarUrl: m.user.avatarUrl ?? null,
-              departmentName: m.user.department?.name ?? null,
-              requestedAt: m.createdAt.toISOString(),
-            }))
-        : [];
-
-      return {
-        id: group.id,
-        name: group.name,
-        description: group.description ?? null,
-        privacy: group.privacy,
-        ownerId: group.ownerId,
-        ownerName: group.owner.name,
-        coverUrl: group.coverUrl ?? null,
-        memberCount: activeMembers.length,
-        postCount: group._count.posts,
-        myRole,
-        myStatus,
-        canViewPosts,
-        members: canViewPosts ? activeMembers : [],
-        pendingRequests,
-        createdAt: group.createdAt.toISOString(),
-      };
+      return g;
     });
+
+    const userIds = Array.from(
+      new Set([group.ownerId, ...group.members.map((m) => m.userId)]),
+    );
+    const dirUsers = userIds.length
+      ? await this.prisma.lookupPublicUsers({ ids: userIds, limit: userIds.length })
+      : [];
+    const userById = new Map(dirUsers.map((u) => [u.id, u]));
+
+    const mine = group.members.find((m) => m.userId === viewer.id);
+    const myStatus: 'NONE' | 'PENDING' | 'ACTIVE' = mine?.status ?? 'NONE';
+    const myRole: SocialGroupRole | null = mine?.status === 'ACTIVE' ? mine.role : null;
+    const canViewPosts = group.privacy === 'PUBLIC' || myStatus === 'ACTIVE';
+    const isAdmin = myRole === 'ADMIN';
+
+    const activeMembers = group.members
+      .filter((m) => m.status === 'ACTIVE')
+      .map((m) => {
+        const u = userById.get(m.userId);
+        return {
+          userId: m.userId,
+          name: u?.name ?? 'Thành viên',
+          userRole: (u?.role as ScopeViewer['role']) ?? 'EMPLOYEE',
+          groupRole: m.role,
+          avatarUrl: u?.avatarUrl ?? null,
+          departmentName: null,
+        };
+      });
+
+    const pendingRequests = isAdmin
+      ? group.members
+          .filter((m) => m.status === 'PENDING')
+          .map((m) => {
+            const u = userById.get(m.userId);
+            return {
+              userId: m.userId,
+              name: u?.name ?? 'Thành viên',
+              userRole: (u?.role as ScopeViewer['role']) ?? 'EMPLOYEE',
+              avatarUrl: u?.avatarUrl ?? null,
+              departmentName: null,
+              requestedAt: m.createdAt.toISOString(),
+            };
+          })
+      : [];
+
+    return {
+      id: group.id,
+      name: group.name,
+      description: group.description ?? null,
+      privacy: group.privacy,
+      ownerId: group.ownerId,
+      ownerName: userById.get(group.ownerId)?.name ?? 'Quản trị viên',
+      coverUrl: group.coverUrl ?? null,
+      memberCount: activeMembers.length,
+      postCount: group._count.posts,
+      myRole,
+      myStatus,
+      canViewPosts,
+      members: canViewPosts ? activeMembers : [],
+      pendingRequests,
+      createdAt: group.createdAt.toISOString(),
+    };
   }
 
   async createGroup(viewer: ScopeViewer, raw: unknown) {

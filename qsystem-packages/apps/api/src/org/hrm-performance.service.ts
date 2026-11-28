@@ -69,7 +69,7 @@ export class HrmPerformanceService {
   private async getScopedUserIds(viewer: ScopeViewer): Promise<string[] | null> {
     if (viewer.role === 'DIRECTOR') return null;
     if (viewer.role === 'EMPLOYEE') return [viewer.id];
-    const team = await this.prisma.user.findMany({
+    const team = await this.prisma.forIdentity(viewer.id).user.findMany({
       where: {
         OR: [
           { id: viewer.id },
@@ -86,8 +86,8 @@ export class HrmPerformanceService {
 
   // ==================== REVIEW CYCLES ====================
 
-  async listReviewCycles() {
-    const cycles = await this.prisma.hrmReviewCycle.findMany({
+  async listReviewCycles(viewer?: ScopeViewer) {
+    const cycles = await (viewer ? this.prisma.forIdentity(viewer.id) : this.prisma).hrmReviewCycle.findMany({
       include: {
         createdBy: { select: { id: true, name: true } },
         reviews: { select: { id: true, status: true, finalScore: true } },
@@ -111,7 +111,7 @@ export class HrmPerformanceService {
         endDate: c.endDate,
         status: c.status,
         description: c.description,
-        createdByName: c.createdBy.name,
+        createdByName: c.createdBy?.name ?? 'HR',
         reviewCount: c.reviews.length,
         finalizedCount: c.reviews.filter((r) => r.status === 'FINALIZED').length,
         avgFinalScore,
@@ -126,7 +126,7 @@ export class HrmPerformanceService {
 
     const scopedIds = await this.getScopedUserIds(viewer);
     const employees = input.autoSeedEmployees
-      ? await this.prisma.user.findMany({
+      ? await this.prisma.forIdentity(viewer.id).user.findMany({
           where: {
             status: 'ACTIVE',
             ...(scopedIds ? { id: { in: scopedIds } } : {}),
@@ -135,7 +135,7 @@ export class HrmPerformanceService {
         })
       : [];
 
-    const created = await this.prisma.hrmReviewCycle.create({
+    const created = await this.prisma.forIdentity(viewer.id).hrmReviewCycle.create({
       data: {
         name: input.name,
         periodLabel: input.periodLabel,
@@ -186,12 +186,12 @@ export class HrmPerformanceService {
   async updateReviewCycle(viewer: ScopeViewer, cycleId: string, raw: unknown) {
     this.assertManagerOrDirector(viewer);
     const input = parseOrBadRequest(UpdateHrmReviewCycleSchema, raw);
-    const existing = await this.prisma.hrmReviewCycle.findUnique({ where: { id: cycleId } });
+    const existing = await this.prisma.forIdentity(viewer.id).hrmReviewCycle.findUnique({ where: { id: cycleId } });
     if (!existing) {
       throw new HttpException({ code: 'NOT_FOUND', message: 'Review cycle not found' }, HttpStatus.NOT_FOUND);
     }
 
-    const updated = await this.prisma.hrmReviewCycle.update({
+    const updated = await this.prisma.forIdentity(viewer.id).hrmReviewCycle.update({
       where: { id: cycleId },
       data: {
         ...(input.status !== undefined ? { status: input.status } : {}),
@@ -233,11 +233,11 @@ export class HrmPerformanceService {
         HttpStatus.FORBIDDEN,
       );
     }
-    const existing = await this.prisma.hrmReviewCycle.findUnique({ where: { id: cycleId } });
+    const existing = await this.prisma.forIdentity(viewer.id).hrmReviewCycle.findUnique({ where: { id: cycleId } });
     if (!existing) {
       throw new HttpException({ code: 'NOT_FOUND', message: 'Review cycle not found' }, HttpStatus.NOT_FOUND);
     }
-    await this.prisma.hrmReviewCycle.delete({ where: { id: cycleId } });
+    await this.prisma.forIdentity(viewer.id).hrmReviewCycle.delete({ where: { id: cycleId } });
     return { deleted: true };
   }
 
@@ -251,7 +251,7 @@ export class HrmPerformanceService {
     reviewer: { select: { id: true, name: true } },
     goals: { orderBy: { createdAt: 'asc' as const } },
     peerFeedbacks: {
-      include: { fromUser: { select: { id: true, name: true } } },
+      
       orderBy: { createdAt: 'desc' as const },
     },
   };
@@ -299,9 +299,10 @@ export class HrmPerformanceService {
         improvements: string | null;
         isAnonymous: boolean;
         createdAt: Date;
-        fromUser: { id: string; name: string };
+        fromUser?: { id: string; name: string } | null;
       }>;
     },
+    publicUserNames?: Map<string, string>,
   ) {
     return {
       id: r.id,
@@ -335,7 +336,7 @@ export class HrmPerformanceService {
           id: fb.id,
           reviewId: fb.reviewId,
           fromUserId: maskAnonymous ? null : fb.fromUserId,
-          fromUserName: maskAnonymous ? 'Đồng nghiệp ẩn danh' : fb.fromUser.name,
+          fromUserName: maskAnonymous ? 'Đồng nghiệp ẩn danh' : (fb.fromUser?.name ?? publicUserNames?.get(fb.fromUserId) ?? 'Đồng nghiệp'),
           relationship: fb.relationship,
           score: fb.score,
           strengths: fb.strengths,
@@ -350,7 +351,7 @@ export class HrmPerformanceService {
   async listReviews(viewer: ScopeViewer, cycleId?: string) {
     const scopedIds = await this.getScopedUserIds(viewer);
 
-    const reviews = await this.prisma.hrmPerformanceReview.findMany({
+    const reviews = await this.prisma.forIdentity(viewer.id).hrmPerformanceReview.findMany({
       where: {
         ...(cycleId ? { cycleId } : {}),
         ...(scopedIds
@@ -362,7 +363,7 @@ export class HrmPerformanceService {
     });
 
     // Also provide privacy-safe peer 360 targets in the selected (or active) cycle
-    const peerReviews = await this.prisma.hrmPerformanceReview.findMany({
+    const peerReviews = await this.prisma.forIdentity(viewer.id).hrmPerformanceReview.findMany({
       where: {
         ...(cycleId ? { cycleId } : { cycle: { status: 'ACTIVE' } }),
         userId: { not: viewer.id },
@@ -378,8 +379,16 @@ export class HrmPerformanceService {
       orderBy: { user: { name: 'asc' } },
     });
 
+    const fbUserIds = Array.from(
+      new Set(reviews.flatMap((r) => r.peerFeedbacks.map((fb) => fb.fromUserId))),
+    );
+    const fbUsers = fbUserIds.length
+      ? await this.prisma.lookupPublicUsers({ ids: fbUserIds, limit: fbUserIds.length })
+      : [];
+    const publicUserNames = new Map(fbUsers.map((u) => [u.id, u.name]));
+
     return {
-      reviews: reviews.map((r) => this.formatReview(viewer, r)),
+      reviews: reviews.map((r) => this.formatReview(viewer, r, publicUserNames)),
       peerTargets: peerReviews.map((pr) => ({
         reviewId: pr.id,
         cycleId: pr.cycleId,
@@ -407,7 +416,7 @@ export class HrmPerformanceService {
 
   async addGoal(viewer: ScopeViewer, reviewId: string, raw: unknown) {
     const input = parseOrBadRequest(CreateHrmGoalSchema, raw);
-    const review = await this.prisma.hrmPerformanceReview.findUnique({ where: { id: reviewId } });
+    const review = await this.prisma.forIdentity(viewer.id).hrmPerformanceReview.findUnique({ where: { id: reviewId } });
     if (!review) {
       throw new HttpException({ code: 'NOT_FOUND', message: 'Review not found' }, HttpStatus.NOT_FOUND);
     }
@@ -423,7 +432,7 @@ export class HrmPerformanceService {
       );
     }
 
-    await this.prisma.hrmPerformanceGoal.create({
+    await this.prisma.forIdentity(viewer.id).hrmPerformanceGoal.create({
       data: {
         reviewId,
         type: input.type,
@@ -435,7 +444,7 @@ export class HrmPerformanceService {
       },
     });
 
-    const refreshed = await this.prisma.hrmPerformanceReview.findUniqueOrThrow({
+    const refreshed = await this.prisma.forIdentity(viewer.id).hrmPerformanceReview.findUniqueOrThrow({
       where: { id: reviewId },
       include: this.reviewInclude,
     });
@@ -444,7 +453,7 @@ export class HrmPerformanceService {
 
   async updateGoal(viewer: ScopeViewer, goalId: string, raw: unknown) {
     const input = parseOrBadRequest(UpdateHrmGoalSchema, raw);
-    const goal = await this.prisma.hrmPerformanceGoal.findUnique({
+    const goal = await this.prisma.forIdentity(viewer.id).hrmPerformanceGoal.findUnique({
       where: { id: goalId },
       include: { review: true },
     });
@@ -469,7 +478,7 @@ export class HrmPerformanceService {
       );
     }
 
-    await this.prisma.hrmPerformanceGoal.update({
+    await this.prisma.forIdentity(viewer.id).hrmPerformanceGoal.update({
       where: { id: goalId },
       data: {
         ...(input.title !== undefined ? { title: input.title } : {}),
@@ -482,7 +491,7 @@ export class HrmPerformanceService {
       },
     });
 
-    const refreshed = await this.prisma.hrmPerformanceReview.findUniqueOrThrow({
+    const refreshed = await this.prisma.forIdentity(viewer.id).hrmPerformanceReview.findUniqueOrThrow({
       where: { id: goal.reviewId },
       include: this.reviewInclude,
     });
@@ -490,7 +499,7 @@ export class HrmPerformanceService {
   }
 
   async deleteGoal(viewer: ScopeViewer, goalId: string) {
-    const goal = await this.prisma.hrmPerformanceGoal.findUnique({
+    const goal = await this.prisma.forIdentity(viewer.id).hrmPerformanceGoal.findUnique({
       where: { id: goalId },
       include: { review: true },
     });
@@ -508,8 +517,8 @@ export class HrmPerformanceService {
         HttpStatus.CONFLICT,
       );
     }
-    await this.prisma.hrmPerformanceGoal.delete({ where: { id: goalId } });
-    const refreshed = await this.prisma.hrmPerformanceReview.findUniqueOrThrow({
+    await this.prisma.forIdentity(viewer.id).hrmPerformanceGoal.delete({ where: { id: goalId } });
+    const refreshed = await this.prisma.forIdentity(viewer.id).hrmPerformanceReview.findUniqueOrThrow({
       where: { id: goal.reviewId },
       include: this.reviewInclude,
     });
@@ -518,7 +527,7 @@ export class HrmPerformanceService {
 
   async updateReview(viewer: ScopeViewer, reviewId: string, raw: unknown) {
     const input = parseOrBadRequest(UpdateHrmPerformanceReviewSchema, raw);
-    const review = await this.prisma.hrmPerformanceReview.findUnique({
+    const review = await this.prisma.forIdentity(viewer.id).hrmPerformanceReview.findUnique({
       where: { id: reviewId },
       include: { goals: true },
     });
@@ -591,7 +600,7 @@ export class HrmPerformanceService {
       }
     }
 
-    const updated = await this.prisma.hrmPerformanceReview.update({
+    const updated = await this.prisma.forIdentity(viewer.id).hrmPerformanceReview.update({
       where: { id: reviewId },
       data: {
         status: nextStatus,
@@ -623,7 +632,7 @@ export class HrmPerformanceService {
 
   async submitPeerFeedback(viewer: ScopeViewer, reviewId: string, raw: unknown) {
     const input = parseOrBadRequest(CreateHrmPeerFeedbackSchema, raw);
-    const review = await this.prisma.hrmPerformanceReview.findUnique({ where: { id: reviewId } });
+    const review = await this.prisma.forIdentity(viewer.id).hrmPerformanceReview.findUnique({ where: { id: reviewId } });
     if (!review) {
       throw new HttpException({ code: 'NOT_FOUND', message: 'Review not found' }, HttpStatus.NOT_FOUND);
     }
@@ -640,7 +649,7 @@ export class HrmPerformanceService {
       );
     }
 
-    await this.prisma.hrmPeerFeedback.upsert({
+    await this.prisma.forIdentity(viewer.id).hrmPeerFeedback.upsert({
       where: { reviewId_fromUserId: { reviewId, fromUserId: viewer.id } },
       create: {
         reviewId,
@@ -660,7 +669,7 @@ export class HrmPerformanceService {
       },
     });
 
-    const allFeedbacks = await this.prisma.hrmPeerFeedback.findMany({
+    const allFeedbacks = await this.prisma.forIdentity(viewer.id).hrmPeerFeedback.findMany({
       where: { reviewId },
       select: { score: true },
     });
@@ -679,7 +688,7 @@ export class HrmPerformanceService {
       ratingGrade = resolveRatingGrade(finalScore);
     }
 
-    const updated = await this.prisma.hrmPerformanceReview.update({
+    const updated = await this.prisma.forIdentity(viewer.id).hrmPerformanceReview.update({
       where: { id: reviewId },
       data: { peerAvgScore, finalScore, ratingGrade },
       include: this.reviewInclude,
@@ -695,7 +704,6 @@ export class HrmPerformanceService {
   // ==================== INTERNAL TRAINING COURSES & ENROLLMENTS ====================
 
   private readonly courseInclude = {
-    createdBy: { select: { id: true, name: true } },
     enrollments: {
       include: {
         user: { select: { id: true, name: true, email: true, department: { select: { name: true } } } },
@@ -721,7 +729,7 @@ export class HrmPerformanceService {
       isMandatory: boolean;
       status: string;
       createdAt: Date;
-      createdBy: { id: string; name: string };
+      createdBy?: { id: string; name: string } | null;
       enrollments: Array<{
         id: string;
         courseId: string;
@@ -773,7 +781,7 @@ export class HrmPerformanceService {
       description: c.description,
       isMandatory: c.isMandatory,
       status: c.status,
-      createdByName: c.createdBy.name,
+      createdByName: c.createdBy?.name ?? 'HR',
       enrolledCount: c.enrollments.filter((e) => e.status !== 'DROPPED').length,
       completedCount: c.enrollments.filter((e) => e.status === 'COMPLETED').length,
       myEnrollment: myEnrollment ? mapEnroll(myEnrollment) : null,
@@ -783,7 +791,7 @@ export class HrmPerformanceService {
   }
 
   async listCourses(viewer: ScopeViewer) {
-    const courses = await this.prisma.hrmTrainingCourse.findMany({
+    const courses = await this.prisma.forIdentity(viewer.id).hrmTrainingCourse.findMany({
       where: viewer.role === 'EMPLOYEE' ? { status: { not: 'ARCHIVED' } } : undefined,
       include: this.courseInclude,
       orderBy: [{ isMandatory: 'desc' }, { createdAt: 'desc' }],
@@ -796,7 +804,7 @@ export class HrmPerformanceService {
     const input = parseOrBadRequest(CreateHrmTrainingCourseSchema, raw);
 
     const year = getVnCurrentYear();
-    const count = await this.prisma.hrmTrainingCourse.count({
+    const count = await this.prisma.forIdentity(viewer.id).hrmTrainingCourse.count({
       where: { code: { startsWith: `DT-${year}-` } },
     });
     const code = `DT-${year}-${String(count + 1).padStart(3, '0')}-${Math.random()
@@ -804,7 +812,7 @@ export class HrmPerformanceService {
       .slice(2, 5)
       .toUpperCase()}`;
 
-    const created = await this.prisma.hrmTrainingCourse.create({
+    const created = await this.prisma.forIdentity(viewer.id).hrmTrainingCourse.create({
       data: {
         code,
         title: input.title,
@@ -836,12 +844,12 @@ export class HrmPerformanceService {
   async updateCourse(viewer: ScopeViewer, courseId: string, raw: unknown) {
     this.assertManagerOrDirector(viewer);
     const input = parseOrBadRequest(UpdateHrmTrainingCourseSchema, raw);
-    const existing = await this.prisma.hrmTrainingCourse.findUnique({ where: { id: courseId } });
+    const existing = await this.prisma.forIdentity(viewer.id).hrmTrainingCourse.findUnique({ where: { id: courseId } });
     if (!existing) {
       throw new HttpException({ code: 'NOT_FOUND', message: 'Course not found' }, HttpStatus.NOT_FOUND);
     }
 
-    const updated = await this.prisma.hrmTrainingCourse.update({
+    const updated = await this.prisma.forIdentity(viewer.id).hrmTrainingCourse.update({
       where: { id: courseId },
       data: {
         ...(input.title !== undefined ? { title: input.title } : {}),
@@ -863,11 +871,11 @@ export class HrmPerformanceService {
         HttpStatus.FORBIDDEN,
       );
     }
-    const existing = await this.prisma.hrmTrainingCourse.findUnique({ where: { id: courseId } });
+    const existing = await this.prisma.forIdentity(viewer.id).hrmTrainingCourse.findUnique({ where: { id: courseId } });
     if (!existing) {
       throw new HttpException({ code: 'NOT_FOUND', message: 'Course not found' }, HttpStatus.NOT_FOUND);
     }
-    await this.prisma.hrmTrainingCourse.delete({ where: { id: courseId } });
+    await this.prisma.forIdentity(viewer.id).hrmTrainingCourse.delete({ where: { id: courseId } });
     return { deleted: true };
   }
 
@@ -915,7 +923,7 @@ export class HrmPerformanceService {
       });
     });
 
-    const refreshed = await this.prisma.hrmTrainingCourse.findUniqueOrThrow({
+    const refreshed = await this.prisma.forIdentity(viewer.id).hrmTrainingCourse.findUniqueOrThrow({
       where: { id: courseId },
       include: this.courseInclude,
     });
@@ -924,7 +932,7 @@ export class HrmPerformanceService {
 
   async updateEnrollment(viewer: ScopeViewer, enrollmentId: string, raw: unknown) {
     const input = parseOrBadRequest(UpdateHrmEnrollmentSchema, raw);
-    const existing = await this.prisma.hrmTrainingEnrollment.findUnique({
+    const existing = await this.prisma.forIdentity(viewer.id).hrmTrainingEnrollment.findUnique({
       where: { id: enrollmentId },
       include: { course: true },
     });
@@ -960,7 +968,7 @@ export class HrmPerformanceService {
           `CERT-${year}-${Math.random().toString(36).slice(2, 8).toUpperCase()}`)
         : existing.certificateNo;
 
-    await this.prisma.hrmTrainingEnrollment.update({
+    await this.prisma.forIdentity(viewer.id).hrmTrainingEnrollment.update({
       where: { id: enrollmentId },
       data: {
         status: nextStatus,
@@ -972,7 +980,7 @@ export class HrmPerformanceService {
       },
     });
 
-    const refreshed = await this.prisma.hrmTrainingCourse.findUniqueOrThrow({
+    const refreshed = await this.prisma.forIdentity(viewer.id).hrmTrainingCourse.findUniqueOrThrow({
       where: { id: existing.courseId },
       include: this.courseInclude,
     });
@@ -980,7 +988,7 @@ export class HrmPerformanceService {
   }
 
   async deleteEnrollment(viewer: ScopeViewer, enrollmentId: string) {
-    const existing = await this.prisma.hrmTrainingEnrollment.findUnique({
+    const existing = await this.prisma.forIdentity(viewer.id).hrmTrainingEnrollment.findUnique({
       where: { id: enrollmentId },
     });
     if (!existing) {
@@ -991,8 +999,8 @@ export class HrmPerformanceService {
     if (!isOwner && !isMgr) {
       throw new HttpException({ code: 'FORBIDDEN', message: 'Forbidden' }, HttpStatus.FORBIDDEN);
     }
-    await this.prisma.hrmTrainingEnrollment.delete({ where: { id: enrollmentId } });
-    const refreshed = await this.prisma.hrmTrainingCourse.findUniqueOrThrow({
+    await this.prisma.forIdentity(viewer.id).hrmTrainingEnrollment.delete({ where: { id: enrollmentId } });
+    const refreshed = await this.prisma.forIdentity(viewer.id).hrmTrainingCourse.findUniqueOrThrow({
       where: { id: existing.courseId },
       include: this.courseInclude,
     });

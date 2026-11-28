@@ -77,7 +77,7 @@ export class HrmRecruitmentService {
   private async getScopedUserIds(viewer: ScopeViewer): Promise<string[] | null> {
     if (viewer.role === 'DIRECTOR') return null;
     if (viewer.role === 'EMPLOYEE') return [viewer.id];
-    const team = await this.prisma.user.findMany({
+    const team = await this.prisma.forIdentity(viewer.id).user.findMany({
       where: {
         OR: [
           { id: viewer.id },
@@ -101,7 +101,7 @@ export class HrmRecruitmentService {
         ? (statusParam as HrmJobStatus)
         : undefined;
 
-    const jobs = await this.prisma.hrmJobPosting.findMany({
+    const jobs = await this.prisma.forIdentity(viewer.id).hrmJobPosting.findMany({
       where: {
         ...(statusFilter ? { status: statusFilter } : {}),
         ...(viewer.role === 'EMPLOYEE'
@@ -111,11 +111,17 @@ export class HrmRecruitmentService {
       include: {
         department: { select: { id: true, name: true } },
         hiringManager: { select: { id: true, name: true } },
-        createdBy: { select: { id: true, name: true } },
+        
         candidates: { select: { id: true, stage: true } },
       },
       orderBy: [{ status: 'asc' }, { createdAt: 'desc' }],
     });
+
+    const creatorIds = Array.from(new Set(jobs.map((j) => j.createdById)));
+    const creatorRows = creatorIds.length
+      ? await this.prisma.lookupPublicUsers({ ids: creatorIds, limit: creatorIds.length })
+      : [];
+    const creatorNameById = new Map(creatorRows.map((u) => [u.id, u.name]));
 
     return jobs.map((j) => {
       const stageCounts: Record<HrmCandidateStage, number> = {
@@ -146,7 +152,7 @@ export class HrmRecruitmentService {
         deadline: j.deadline,
         hiringManagerId: j.hiringManagerId,
         hiringManagerName: j.hiringManager?.name ?? null,
-        createdByName: j.createdBy.name,
+        createdByName: creatorNameById.get(j.createdById) ?? 'HR',
         candidateCount: j.candidates.length,
         hiredCount: stageCounts.HIRED,
         stageCounts,
@@ -160,7 +166,7 @@ export class HrmRecruitmentService {
     const input = parseOrBadRequest(CreateHrmJobPostingSchema, raw);
 
     const year = new Date().getFullYear();
-    const existingCount = await this.prisma.hrmJobPosting.count({
+    const existingCount = await this.prisma.forIdentity(viewer.id).hrmJobPosting.count({
       where: { code: { startsWith: `TD-${year}-` } },
     });
     const code = `TD-${year}-${String(existingCount + 1).padStart(3, '0')}-${Math.random()
@@ -168,7 +174,7 @@ export class HrmRecruitmentService {
       .slice(2, 5)
       .toUpperCase()}`;
 
-    const created = await this.prisma.hrmJobPosting.create({
+    const created = await this.prisma.forIdentity(viewer.id).hrmJobPosting.create({
       data: {
         code,
         title: input.title,
@@ -227,12 +233,12 @@ export class HrmRecruitmentService {
   async updateJob(viewer: ScopeViewer, jobId: string, raw: unknown) {
     this.assertManagerOrDirector(viewer);
     const input = parseOrBadRequest(UpdateHrmJobPostingSchema, raw);
-    const existing = await this.prisma.hrmJobPosting.findUnique({ where: { id: jobId } });
+    const existing = await this.prisma.forIdentity(viewer.id).hrmJobPosting.findUnique({ where: { id: jobId } });
     if (!existing) {
       throw new HttpException({ code: 'NOT_FOUND', message: 'Job posting not found' }, HttpStatus.NOT_FOUND);
     }
 
-    const updated = await this.prisma.hrmJobPosting.update({
+    const updated = await this.prisma.forIdentity(viewer.id).hrmJobPosting.update({
       where: { id: jobId },
       data: {
         ...(input.title !== undefined ? { title: input.title } : {}),
@@ -298,11 +304,11 @@ export class HrmRecruitmentService {
         HttpStatus.FORBIDDEN,
       );
     }
-    const existing = await this.prisma.hrmJobPosting.findUnique({ where: { id: jobId } });
+    const existing = await this.prisma.forIdentity(viewer.id).hrmJobPosting.findUnique({ where: { id: jobId } });
     if (!existing) {
       throw new HttpException({ code: 'NOT_FOUND', message: 'Job posting not found' }, HttpStatus.NOT_FOUND);
     }
-    await this.prisma.hrmJobPosting.delete({ where: { id: jobId } });
+    await this.prisma.forIdentity(viewer.id).hrmJobPosting.delete({ where: { id: jobId } });
     return { deleted: true };
   }
 
@@ -322,7 +328,7 @@ export class HrmRecruitmentService {
         ? (stageParam as HrmCandidateStage)
         : undefined;
 
-    const rows = await this.prisma.hrmCandidate.findMany({
+    const rows = await this.prisma.forIdentity(viewer.id).hrmCandidate.findMany({
       where: {
         ...(jobId ? { jobId } : {}),
         ...(stageFilter ? { stage: stageFilter } : {}),
@@ -376,12 +382,12 @@ export class HrmRecruitmentService {
     this.assertManagerOrDirector(viewer, 'Only managers or directors can add candidates');
     const input = parseOrBadRequest(CreateHrmCandidateSchema, raw);
 
-    const job = await this.prisma.hrmJobPosting.findUnique({ where: { id: input.jobId } });
+    const job = await this.prisma.forIdentity(viewer.id).hrmJobPosting.findUnique({ where: { id: input.jobId } });
     if (!job) {
       throw new HttpException({ code: 'NOT_FOUND', message: 'Job posting not found' }, HttpStatus.NOT_FOUND);
     }
 
-    const created = await this.prisma.hrmCandidate.create({
+    const created = await this.prisma.forIdentity(viewer.id).hrmCandidate.create({
       data: {
         jobId: input.jobId,
         fullName: input.fullName,
@@ -426,12 +432,12 @@ export class HrmRecruitmentService {
   async updateCandidate(viewer: ScopeViewer, candidateId: string, raw: unknown) {
     this.assertManagerOrDirector(viewer);
     const input = parseOrBadRequest(UpdateHrmCandidateSchema, raw);
-    const existing = await this.prisma.hrmCandidate.findUnique({ where: { id: candidateId } });
+    const existing = await this.prisma.forIdentity(viewer.id).hrmCandidate.findUnique({ where: { id: candidateId } });
     if (!existing) {
       throw new HttpException({ code: 'NOT_FOUND', message: 'Candidate not found' }, HttpStatus.NOT_FOUND);
     }
 
-    const updated = await this.prisma.hrmCandidate.update({
+    const updated = await this.prisma.forIdentity(viewer.id).hrmCandidate.update({
       where: { id: candidateId },
       data: {
         ...(input.stage !== undefined ? { stage: input.stage } : {}),
@@ -496,18 +502,18 @@ export class HrmRecruitmentService {
 
   async deleteCandidate(viewer: ScopeViewer, candidateId: string) {
     this.assertManagerOrDirector(viewer);
-    const existing = await this.prisma.hrmCandidate.findUnique({ where: { id: candidateId } });
+    const existing = await this.prisma.forIdentity(viewer.id).hrmCandidate.findUnique({ where: { id: candidateId } });
     if (!existing) {
       throw new HttpException({ code: 'NOT_FOUND', message: 'Candidate not found' }, HttpStatus.NOT_FOUND);
     }
-    await this.prisma.hrmCandidate.delete({ where: { id: candidateId } });
+    await this.prisma.forIdentity(viewer.id).hrmCandidate.delete({ where: { id: candidateId } });
     return { deleted: true };
   }
 
   // ==================== INTERVIEWS ====================
 
   async listInterviews(viewer: ScopeViewer, candidateId?: string) {
-    const rows = await this.prisma.hrmInterview.findMany({
+    const rows = await this.prisma.forIdentity(viewer.id).hrmInterview.findMany({
       where: {
         ...(candidateId ? { candidateId } : {}),
         ...(viewer.role === 'EMPLOYEE' ? { interviewerId: viewer.id } : {}),
@@ -548,7 +554,7 @@ export class HrmRecruitmentService {
     this.assertManagerOrDirector(viewer, 'Only managers or directors can schedule interviews');
     const input = parseOrBadRequest(CreateHrmInterviewSchema, raw);
 
-    const candidate = await this.prisma.hrmCandidate.findUnique({
+    const candidate = await this.prisma.forIdentity(viewer.id).hrmCandidate.findUnique({
       where: { id: input.candidateId },
     });
     if (!candidate) {
@@ -563,7 +569,7 @@ export class HrmRecruitmentService {
       );
     }
 
-    const created = await this.prisma.hrmInterview.create({
+    const created = await this.prisma.forIdentity(viewer.id).hrmInterview.create({
       data: {
         candidateId: input.candidateId,
         interviewerId: input.interviewerId,
@@ -587,7 +593,7 @@ export class HrmRecruitmentService {
 
     // Auto-advance candidate from APPLIED / SCREENING -> INTERVIEW
     if (candidate.stage === 'APPLIED' || candidate.stage === 'SCREENING') {
-      await this.prisma.hrmCandidate.update({
+      await this.prisma.forIdentity(viewer.id).hrmCandidate.update({
         where: { id: candidate.id },
         data: { stage: 'INTERVIEW' },
       });
@@ -616,7 +622,7 @@ export class HrmRecruitmentService {
 
   async updateInterview(viewer: ScopeViewer, interviewId: string, raw: unknown) {
     const input = parseOrBadRequest(UpdateHrmInterviewSchema, raw);
-    const existing = await this.prisma.hrmInterview.findUnique({ where: { id: interviewId } });
+    const existing = await this.prisma.forIdentity(viewer.id).hrmInterview.findUnique({ where: { id: interviewId } });
     if (!existing) {
       throw new HttpException({ code: 'NOT_FOUND', message: 'Interview not found' }, HttpStatus.NOT_FOUND);
     }
@@ -635,7 +641,7 @@ export class HrmRecruitmentService {
       );
     }
 
-    const updated = await this.prisma.hrmInterview.update({
+    const updated = await this.prisma.forIdentity(viewer.id).hrmInterview.update({
       where: { id: interviewId },
       data: {
         ...(input.status !== undefined ? { status: input.status } : {}),
@@ -761,7 +767,7 @@ export class HrmRecruitmentService {
       typeParam === 'ONBOARDING' || typeParam === 'OFFBOARDING' ? typeParam : undefined;
     const scopedIds = await this.getScopedUserIds(viewer);
 
-    const plans = await this.prisma.hrmOnboardingPlan.findMany({
+    const plans = await this.prisma.forIdentity(viewer.id).hrmOnboardingPlan.findMany({
       where: {
         ...(typeFilter ? { type: typeFilter } : {}),
         ...(scopedIds
@@ -785,7 +791,7 @@ export class HrmRecruitmentService {
     this.assertManagerOrDirector(viewer, 'Only managers or directors can create onboarding/offboarding plans');
     const input = parseOrBadRequest(CreateHrmOnboardingPlanSchema, raw);
 
-    const targetUser = await this.prisma.user.findUnique({
+    const targetUser = await this.prisma.forIdentity(viewer.id).user.findUnique({
       where: { id: input.userId },
       select: { id: true, name: true },
     });
@@ -818,7 +824,7 @@ export class HrmRecruitmentService {
         ? `Bàn giao nghỉ việc — ${targetUser.name}`
         : `Hội nhập nhân sự mới — ${targetUser.name}`);
 
-    const created = await this.prisma.hrmOnboardingPlan.create({
+    const created = await this.prisma.forIdentity(viewer.id).hrmOnboardingPlan.create({
       data: {
         userId: input.userId,
         type: input.type,
@@ -847,12 +853,12 @@ export class HrmRecruitmentService {
   async updateOnboardingPlan(viewer: ScopeViewer, planId: string, raw: unknown) {
     this.assertManagerOrDirector(viewer);
     const input = parseOrBadRequest(UpdateHrmOnboardingPlanSchema, raw);
-    const existing = await this.prisma.hrmOnboardingPlan.findUnique({ where: { id: planId } });
+    const existing = await this.prisma.forIdentity(viewer.id).hrmOnboardingPlan.findUnique({ where: { id: planId } });
     if (!existing) {
       throw new HttpException({ code: 'NOT_FOUND', message: 'Plan not found' }, HttpStatus.NOT_FOUND);
     }
 
-    const updated = await this.prisma.hrmOnboardingPlan.update({
+    const updated = await this.prisma.forIdentity(viewer.id).hrmOnboardingPlan.update({
       where: { id: planId },
       data: {
         ...(input.status !== undefined ? { status: input.status } : {}),
@@ -873,18 +879,18 @@ export class HrmRecruitmentService {
         HttpStatus.FORBIDDEN,
       );
     }
-    const existing = await this.prisma.hrmOnboardingPlan.findUnique({ where: { id: planId } });
+    const existing = await this.prisma.forIdentity(viewer.id).hrmOnboardingPlan.findUnique({ where: { id: planId } });
     if (!existing) {
       throw new HttpException({ code: 'NOT_FOUND', message: 'Plan not found' }, HttpStatus.NOT_FOUND);
     }
-    await this.prisma.hrmOnboardingPlan.delete({ where: { id: planId } });
+    await this.prisma.forIdentity(viewer.id).hrmOnboardingPlan.delete({ where: { id: planId } });
     return { deleted: true };
   }
 
   async addOnboardingTask(viewer: ScopeViewer, planId: string, raw: unknown) {
     this.assertManagerOrDirector(viewer);
     const input = parseOrBadRequest(AddHrmOnboardingTaskSchema, raw);
-    const plan = await this.prisma.hrmOnboardingPlan.findUnique({
+    const plan = await this.prisma.forIdentity(viewer.id).hrmOnboardingPlan.findUnique({
       where: { id: planId },
       include: { tasks: { select: { sortOrder: true } } },
     });
@@ -893,7 +899,7 @@ export class HrmRecruitmentService {
     }
     const maxOrder = plan.tasks.reduce((m, t) => Math.max(m, t.sortOrder), -1);
 
-    await this.prisma.hrmOnboardingTask.create({
+    await this.prisma.forIdentity(viewer.id).hrmOnboardingTask.create({
       data: {
         planId,
         title: input.title,
@@ -905,13 +911,13 @@ export class HrmRecruitmentService {
     });
 
     if (plan.status === 'COMPLETED') {
-      await this.prisma.hrmOnboardingPlan.update({
+      await this.prisma.forIdentity(viewer.id).hrmOnboardingPlan.update({
         where: { id: planId },
         data: { status: 'IN_PROGRESS' },
       });
     }
 
-    const refreshed = await this.prisma.hrmOnboardingPlan.findUniqueOrThrow({
+    const refreshed = await this.prisma.forIdentity(viewer.id).hrmOnboardingPlan.findUniqueOrThrow({
       where: { id: planId },
       include: this.planInclude,
     });
@@ -920,7 +926,7 @@ export class HrmRecruitmentService {
 
   async toggleOnboardingTask(viewer: ScopeViewer, taskId: string, raw: unknown) {
     const input = parseOrBadRequest(ToggleHrmOnboardingTaskSchema, raw);
-    const task = await this.prisma.hrmOnboardingTask.findUnique({
+    const task = await this.prisma.forIdentity(viewer.id).hrmOnboardingTask.findUnique({
       where: { id: taskId },
       include: { plan: true },
     });
@@ -938,7 +944,7 @@ export class HrmRecruitmentService {
       throw new HttpException({ code: 'FORBIDDEN', message: 'Forbidden' }, HttpStatus.FORBIDDEN);
     }
 
-    await this.prisma.hrmOnboardingTask.update({
+    await this.prisma.forIdentity(viewer.id).hrmOnboardingTask.update({
       where: { id: taskId },
       data: {
         isDone: input.isDone,
@@ -949,21 +955,21 @@ export class HrmRecruitmentService {
 
     // Recompute parent plan status automatically (unless cancelled)
     if (task.plan.status !== 'CANCELLED') {
-      const siblingTasks = await this.prisma.hrmOnboardingTask.findMany({
+      const siblingTasks = await this.prisma.forIdentity(viewer.id).hrmOnboardingTask.findMany({
         where: { planId: task.planId },
         select: { isDone: true },
       });
       const allDone = siblingTasks.length > 0 && siblingTasks.every((t) => t.isDone);
       const nextStatus: HrmLifecycleStatus = allDone ? 'COMPLETED' : 'IN_PROGRESS';
       if (nextStatus !== task.plan.status) {
-        await this.prisma.hrmOnboardingPlan.update({
+        await this.prisma.forIdentity(viewer.id).hrmOnboardingPlan.update({
           where: { id: task.planId },
           data: { status: nextStatus },
         });
       }
     }
 
-    const refreshed = await this.prisma.hrmOnboardingPlan.findUniqueOrThrow({
+    const refreshed = await this.prisma.forIdentity(viewer.id).hrmOnboardingPlan.findUniqueOrThrow({
       where: { id: task.planId },
       include: this.planInclude,
     });
@@ -972,12 +978,12 @@ export class HrmRecruitmentService {
 
   async deleteOnboardingTask(viewer: ScopeViewer, taskId: string) {
     this.assertManagerOrDirector(viewer);
-    const task = await this.prisma.hrmOnboardingTask.findUnique({ where: { id: taskId } });
+    const task = await this.prisma.forIdentity(viewer.id).hrmOnboardingTask.findUnique({ where: { id: taskId } });
     if (!task) {
       throw new HttpException({ code: 'NOT_FOUND', message: 'Task not found' }, HttpStatus.NOT_FOUND);
     }
-    await this.prisma.hrmOnboardingTask.delete({ where: { id: taskId } });
-    const refreshed = await this.prisma.hrmOnboardingPlan.findUniqueOrThrow({
+    await this.prisma.forIdentity(viewer.id).hrmOnboardingTask.delete({ where: { id: taskId } });
+    const refreshed = await this.prisma.forIdentity(viewer.id).hrmOnboardingPlan.findUniqueOrThrow({
       where: { id: task.planId },
       include: this.planInclude,
     });

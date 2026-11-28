@@ -119,8 +119,18 @@ export class HrmProfilesService {
     @Inject(AuditService) private readonly audit: AuditService,
   ) {}
 
-  private async assertCanReadEmployee(viewer: ScopeViewer, targetUserId: string) {
-    const target = await this.prisma.user.findUnique({
+  private async assertCanReadEmployee(
+    tx: Parameters<Parameters<PrismaService['withIdentity']>[1]>[0],
+    viewer: ScopeViewer,
+    targetUserId: string,
+  ) {
+    if (viewer.role === 'EMPLOYEE' && viewer.id !== targetUserId) {
+      throw new HttpException(
+        { code: 'FORBIDDEN', message: 'Insufficient permissions to view this employee profile' },
+        HttpStatus.FORBIDDEN,
+      );
+    }
+    const target = await tx.user.findUnique({
       where: { id: targetUserId },
       select: { id: true, departmentId: true, reportsToId: true },
     });
@@ -139,29 +149,34 @@ export class HrmProfilesService {
     );
   }
 
-  private async assertCanManageEmployee(viewer: ScopeViewer, targetUserId: string) {
-    const target = await this.assertCanReadEmployee(viewer, targetUserId);
+  private async assertCanManageEmployee(
+    tx: Parameters<Parameters<PrismaService['withIdentity']>[1]>[0],
+    viewer: ScopeViewer,
+    targetUserId: string,
+  ) {
     if (viewer.role === 'EMPLOYEE') {
       throw new HttpException(
         { code: 'FORBIDDEN', message: 'Only managers or directors can manage HR records' },
         HttpStatus.FORBIDDEN,
       );
     }
-    return target;
+    return this.assertCanReadEmployee(tx, viewer, targetUserId);
   }
 
   async getEmployeeDetail(viewer: ScopeViewer, userId: string): Promise<HrmEmployeeDetailDto> {
-    await this.assertCanReadEmployee(viewer, userId);
+    const user = await this.prisma.withIdentity(viewer.id, async (tx) => {
+      await this.assertCanReadEmployee(tx, viewer, userId);
 
-    const user = await this.prisma.user.findUniqueOrThrow({
-      where: { id: userId },
-      include: {
-        department: { select: { name: true } },
-        reportsTo: { select: { name: true } },
-        hrmProfile: true,
-        hrmContracts: { orderBy: { startDate: 'desc' } },
-        hrmDocuments: { orderBy: { createdAt: 'desc' } },
-      },
+      return tx.user.findUniqueOrThrow({
+        where: { id: userId },
+        include: {
+          department: { select: { name: true } },
+          reportsTo: { select: { name: true } },
+          hrmProfile: true,
+          hrmContracts: { orderBy: { startDate: 'desc' } },
+          hrmDocuments: { orderBy: { createdAt: 'desc' } },
+        },
+      });
     });
 
     const p = user.hrmProfile;
@@ -229,7 +244,6 @@ export class HrmProfilesService {
     userId: string,
     raw: unknown,
   ): Promise<HrmEmployeeDetailDto> {
-    await this.assertCanReadEmployee(viewer, userId);
     const input = parseOrBadRequest(UpdateHrmProfileSchema, raw);
 
     // Non-Director users editing their own profile (Employee OR Manager) can only edit personal contact fields
@@ -241,7 +255,9 @@ export class HrmProfilesService {
     const toDate = (val: string | null | undefined) =>
       val === undefined ? undefined : val === null ? null : new Date(`${val}T00:00:00.000Z`);
 
-    await this.prisma.$transaction(async (tx) => {
+    await this.prisma.withIdentity(viewer.id, async (tx) => {
+      await this.assertCanReadEmployee(tx, viewer, userId);
+
       if (!isRestrictedSelfEdit && input.birthDate !== undefined) {
         await tx.user.update({
           where: { id: userId },
@@ -311,23 +327,26 @@ export class HrmProfilesService {
     userId: string,
     raw: unknown,
   ): Promise<HrmContractDto> {
-    await this.assertCanManageEmployee(viewer, userId);
     const input = parseOrBadRequest(CreateHrmContractSchema, raw);
 
-    const created = await this.prisma.hrmContract.create({
-      data: {
-        userId,
-        contractNo: input.contractNo,
-        type: input.type,
-        status: 'ACTIVE',
-        startDate: new Date(`${input.startDate}T00:00:00.000Z`),
-        endDate: input.endDate ? new Date(`${input.endDate}T00:00:00.000Z`) : null,
-        baseSalaryVnd: input.baseSalaryVnd,
-        allowanceVnd: input.allowanceVnd ?? 0,
-        workLocation: input.workLocation ?? null,
-        notes: input.notes ?? null,
-        createdById: viewer.id,
-      },
+    const created = await this.prisma.withIdentity(viewer.id, async (tx) => {
+      await this.assertCanManageEmployee(tx, viewer, userId);
+
+      return tx.hrmContract.create({
+        data: {
+          userId,
+          contractNo: input.contractNo,
+          type: input.type,
+          status: 'ACTIVE',
+          startDate: new Date(`${input.startDate}T00:00:00.000Z`),
+          endDate: input.endDate ? new Date(`${input.endDate}T00:00:00.000Z`) : null,
+          baseSalaryVnd: input.baseSalaryVnd,
+          allowanceVnd: input.allowanceVnd ?? 0,
+          workLocation: input.workLocation ?? null,
+          notes: input.notes ?? null,
+          createdById: viewer.id,
+        },
+      });
     });
 
     await this.audit.writeAudit({
@@ -360,15 +379,18 @@ export class HrmProfilesService {
     raw: unknown,
   ): Promise<HrmContractDto> {
     const input = parseOrBadRequest(UpdateHrmContractStatusSchema, raw);
-    const existing = await this.prisma.hrmContract.findUnique({ where: { id: contractId } });
-    if (!existing) {
-      throw new HttpException({ code: 'NOT_FOUND', message: 'Contract not found' }, HttpStatus.NOT_FOUND);
-    }
-    await this.assertCanManageEmployee(viewer, existing.userId);
+    const { existing, updated } = await this.prisma.withIdentity(viewer.id, async (tx) => {
+      const ex = await tx.hrmContract.findUnique({ where: { id: contractId } });
+      if (!ex) {
+        throw new HttpException({ code: 'NOT_FOUND', message: 'Contract not found' }, HttpStatus.NOT_FOUND);
+      }
+      await this.assertCanManageEmployee(tx, viewer, ex.userId);
 
-    const updated = await this.prisma.hrmContract.update({
-      where: { id: contractId },
-      data: { status: input.status },
+      const upd = await tx.hrmContract.update({
+        where: { id: contractId },
+        data: { status: input.status },
+      });
+      return { existing: ex, updated: upd };
     });
 
     await this.audit.writeAudit({
@@ -401,20 +423,23 @@ export class HrmProfilesService {
     userId: string,
     raw: unknown,
   ): Promise<HrmDocumentDto> {
-    await this.assertCanManageEmployee(viewer, userId);
     const input = parseOrBadRequest(CreateHrmDocumentSchema, raw);
 
-    const created = await this.prisma.hrmDocument.create({
-      data: {
-        userId,
-        title: input.title,
-        category: input.category,
-        fileUrl: input.fileUrl,
-        fileName: input.fileName,
-        mimeType: input.mimeType ?? null,
-        sizeBytes: input.sizeBytes ?? null,
-        uploadedById: viewer.id,
-      },
+    const created = await this.prisma.withIdentity(viewer.id, async (tx) => {
+      await this.assertCanManageEmployee(tx, viewer, userId);
+
+      return tx.hrmDocument.create({
+        data: {
+          userId,
+          title: input.title,
+          category: input.category,
+          fileUrl: input.fileUrl,
+          fileName: input.fileName,
+          mimeType: input.mimeType ?? null,
+          sizeBytes: input.sizeBytes ?? null,
+          uploadedById: viewer.id,
+        },
+      });
     });
 
     return {
@@ -431,39 +456,45 @@ export class HrmProfilesService {
   }
 
   async deleteDocument(viewer: ScopeViewer, docId: string): Promise<{ deleted: true; id: string }> {
-    const existing = await this.prisma.hrmDocument.findUnique({ where: { id: docId } });
-    if (!existing) {
-      throw new HttpException({ code: 'NOT_FOUND', message: 'Document not found' }, HttpStatus.NOT_FOUND);
-    }
-    await this.assertCanManageEmployee(viewer, existing.userId);
-    await this.prisma.hrmDocument.delete({ where: { id: docId } });
+    await this.prisma.withIdentity(viewer.id, async (tx) => {
+      const existing = await tx.hrmDocument.findUnique({ where: { id: docId } });
+      if (!existing) {
+        throw new HttpException({ code: 'NOT_FOUND', message: 'Document not found' }, HttpStatus.NOT_FOUND);
+      }
+      await this.assertCanManageEmployee(tx, viewer, existing.userId);
+      await tx.hrmDocument.delete({ where: { id: docId } });
+    });
     return { deleted: true, id: docId };
   }
 
-  async getOrgChart(): Promise<{
+  async getOrgChart(viewer?: ScopeViewer): Promise<{
     departments: HrmOrgChartDepartment[];
     unassigned: HrmOrgChartNode[];
   }> {
-    const [departments, users] = await Promise.all([
-      this.prisma.department.findMany({
-        orderBy: { name: 'asc' },
-        include: { manager: { select: { name: true } } },
-      }),
-      this.prisma.user.findMany({
-        where: { status: 'ACTIVE' },
-        orderBy: [{ role: 'asc' }, { name: 'asc' }],
-        select: {
-          id: true,
-          name: true,
-          role: true,
-          jobTitle: true,
-          avatarUrl: true,
-          departmentId: true,
-          reportsToId: true,
-          department: { select: { name: true } },
-        },
-      }),
-    ]);
+    const run = async (db: Pick<PrismaService, 'department' | 'user'>) =>
+      Promise.all([
+        db.department.findMany({
+          orderBy: { name: 'asc' },
+          include: { manager: { select: { name: true } } },
+        }),
+        db.user.findMany({
+          where: { status: 'ACTIVE' },
+          orderBy: [{ role: 'asc' }, { name: 'asc' }],
+          select: {
+            id: true,
+            name: true,
+            role: true,
+            jobTitle: true,
+            avatarUrl: true,
+            departmentId: true,
+            reportsToId: true,
+            department: { select: { name: true } },
+          },
+        }),
+      ]);
+    const [departments, users] = viewer
+      ? await this.prisma.withIdentity(viewer.id, (tx) => run(tx))
+      : await run(this.prisma);
 
     const nodes: HrmOrgChartNode[] = users.map((u) => ({
       id: u.id,

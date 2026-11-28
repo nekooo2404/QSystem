@@ -1,5 +1,5 @@
 import { HttpException, HttpStatus, Inject, Injectable } from '@nestjs/common';
-import type { HrmPayrollStatus } from '@prisma/client';
+import { Prisma, type HrmPayrollStatus } from '@prisma/client';
 import {
   GenerateHrmPayrollSchema,
   UpdateHrmPayrollStatusSchema,
@@ -27,6 +27,15 @@ function parseOrBadRequest<T>(schema: SafeParseSchema<T>, input: unknown): T {
   return result.data;
 }
 
+/**
+ * Deterministic VND integer rounding rule (half away from zero).
+ * Avoids floating-point drift across statutory insurance, PIT, and period totals.
+ */
+export function roundVnd(value: number): number {
+  if (!Number.isFinite(value)) return 0;
+  return value >= 0 ? Math.floor(value + 0.5) : -Math.floor(-value + 0.5);
+}
+
 /** Statutory Vietnam payroll constants (Social Insurance Law & Personal Income Tax Law). */
 export const VN_PERSONAL_DEDUCTION_VND = 11_000_000;
 export const VN_DEPENDENT_DEDUCTION_VND = 4_400_000;
@@ -35,30 +44,30 @@ export const VN_BHXH_BHYT_CAP_VND = 46_800_000;
 
 /**
  * 7-bracket progressive Personal Income Tax (Thuế TNCN lũy tiến từng phần — Luật Thuế TNCN VN).
- * Brackets (million VND/month):
- * 0..5: 5%, 5..10: 10%, 10..18: 15%, 18..32: 20%, 32..52: 25%, 52..80: 30%, >80: 35%.
+ * Uses integer basis points (rate × 100) before single final VND rounding to avoid float drift.
  */
 export function computeVnPitTax(taxableIncomeVnd: number): number {
-  if (taxableIncomeVnd <= 0) return 0;
-  const brackets: Array<{ limit: number; rate: number }> = [
-    { limit: 5_000_000, rate: 0.05 },
-    { limit: 10_000_000, rate: 0.1 },
-    { limit: 18_000_000, rate: 0.15 },
-    { limit: 32_000_000, rate: 0.2 },
-    { limit: 52_000_000, rate: 0.25 },
-    { limit: 80_000_000, rate: 0.3 },
-    { limit: Number.POSITIVE_INFINITY, rate: 0.35 },
+  const taxable = roundVnd(taxableIncomeVnd);
+  if (taxable <= 0) return 0;
+  const brackets: Array<{ limit: number; pct: number }> = [
+    { limit: 5_000_000, pct: 5 },
+    { limit: 10_000_000, pct: 10 },
+    { limit: 18_000_000, pct: 15 },
+    { limit: 32_000_000, pct: 20 },
+    { limit: 52_000_000, pct: 25 },
+    { limit: 80_000_000, pct: 30 },
+    { limit: Number.POSITIVE_INFINITY, pct: 35 },
   ];
 
-  let tax = 0;
+  let taxHundredths = 0;
   let prev = 0;
   for (const b of brackets) {
-    if (taxableIncomeVnd <= prev) break;
-    const chunk = Math.min(taxableIncomeVnd, b.limit) - prev;
-    tax += chunk * b.rate;
+    if (taxable <= prev) break;
+    const chunk = Math.min(taxable, b.limit) - prev;
+    taxHundredths += chunk * b.pct;
     prev = b.limit;
   }
-  return Math.round(tax);
+  return roundVnd(taxHundredths / 100);
 }
 
 export function computeVnPayrollNumbers(input: {
@@ -70,28 +79,31 @@ export function computeVnPayrollNumbers(input: {
   otherDeductionVnd: number;
   dependentsCount: number;
 }) {
-  const hourlyRate =
-    input.standardWorkDays > 0 ? input.baseSalaryVnd / (input.standardWorkDays * 8) : 0;
-  const overtimePayVnd = Math.round(hourlyRate * Math.max(0, input.otWeightedHours));
-  const grossSalaryVnd = Math.round(
-    input.baseSalaryVnd + input.allowanceVnd + overtimePayVnd + input.bonusVnd,
-  );
+  const baseSalaryVnd = roundVnd(Math.max(0, input.baseSalaryVnd));
+  const allowanceVnd = roundVnd(Math.max(0, input.allowanceVnd));
+  const bonusVnd = roundVnd(Math.max(0, input.bonusVnd));
+  const otherDeductionVnd = roundVnd(Math.max(0, input.otherDeductionVnd));
 
-  const insuranceBaseVnd = Math.min(Math.max(0, input.baseSalaryVnd), VN_BHXH_BHYT_CAP_VND);
+  const hourlyRate =
+    input.standardWorkDays > 0 ? baseSalaryVnd / (input.standardWorkDays * 8) : 0;
+  const overtimePayVnd = roundVnd(hourlyRate * Math.max(0, input.otWeightedHours));
+  const grossSalaryVnd = baseSalaryVnd + allowanceVnd + overtimePayVnd + bonusVnd;
+
+  const insuranceBaseVnd = Math.min(baseSalaryVnd, VN_BHXH_BHYT_CAP_VND);
   // Employee share (10.5%): BHXH 8%, BHYT 1.5%, BHTN 1%
-  const empBhxhVnd = Math.round(insuranceBaseVnd * 0.08);
-  const empBhytVnd = Math.round(insuranceBaseVnd * 0.015);
-  const empBhtnVnd = Math.round(insuranceBaseVnd * 0.01);
+  const empBhxhVnd = roundVnd((insuranceBaseVnd * 80) / 1000);
+  const empBhytVnd = roundVnd((insuranceBaseVnd * 15) / 1000);
+  const empBhtnVnd = roundVnd((insuranceBaseVnd * 10) / 1000);
   const empInsuranceTotalVnd = empBhxhVnd + empBhytVnd + empBhtnVnd;
 
   // Employer share (21.5%): BHXH+BHTNLD 17.5%, BHYT 3%, BHTN 1%
-  const erBhxhVnd = Math.round(insuranceBaseVnd * 0.175);
-  const erBhytVnd = Math.round(insuranceBaseVnd * 0.03);
-  const erBhtnVnd = Math.round(insuranceBaseVnd * 0.01);
+  const erBhxhVnd = roundVnd((insuranceBaseVnd * 175) / 1000);
+  const erBhytVnd = roundVnd((insuranceBaseVnd * 30) / 1000);
+  const erBhtnVnd = roundVnd((insuranceBaseVnd * 10) / 1000);
   const erInsuranceTotalVnd = erBhxhVnd + erBhytVnd + erBhtnVnd;
 
   const personalDeductionVnd = VN_PERSONAL_DEDUCTION_VND;
-  const dependentDeductionVnd = Math.max(0, input.dependentsCount) * VN_DEPENDENT_DEDUCTION_VND;
+  const dependentDeductionVnd = Math.max(0, Math.floor(input.dependentsCount)) * VN_DEPENDENT_DEDUCTION_VND;
   const taxableIncomeVnd = Math.max(
     0,
     grossSalaryVnd - empInsuranceTotalVnd - personalDeductionVnd - dependentDeductionVnd,
@@ -99,7 +111,7 @@ export function computeVnPayrollNumbers(input: {
   const pitTaxVnd = computeVnPitTax(taxableIncomeVnd);
   const netSalaryVnd = Math.max(
     0,
-    grossSalaryVnd - empInsuranceTotalVnd - pitTaxVnd - Math.max(0, input.otherDeductionVnd),
+    grossSalaryVnd - empInsuranceTotalVnd - pitTaxVnd - otherDeductionVnd,
   );
 
   return {
@@ -130,10 +142,18 @@ export class HrmPayrollService {
     @Inject(AuditService) private readonly audit: AuditService,
   ) {}
 
-  private async getScopedUserIds(viewer: ScopeViewer): Promise<string[] | null> {
+  private async acquirePeriodLockTx(tx: Prisma.TransactionClient, month: string): Promise<void> {
+    const lockKey = `qsystem_payroll:${month}`;
+    await tx.$executeRaw(Prisma.sql`SELECT pg_advisory_xact_lock(hashtextextended(${lockKey}, 0))`);
+  }
+
+  private async getScopedUserIdsTx(
+    tx: Prisma.TransactionClient,
+    viewer: ScopeViewer,
+  ): Promise<string[] | null> {
     if (viewer.role === 'DIRECTOR') return null;
     if (viewer.role === 'EMPLOYEE') return [viewer.id];
-    const team = await this.prisma.user.findMany({
+    const team = await tx.user.findMany({
       where: {
         OR: [
           { id: viewer.id },
@@ -148,8 +168,12 @@ export class HrmPayrollService {
     return team.map((u) => u.id);
   }
 
-  private async recomputePeriodTotals(periodId: string) {
-    const agg = await this.prisma.hrmPayslip.aggregate({
+  private async recomputePeriodTotalsTx(
+    tx: Prisma.TransactionClient,
+    periodId: string,
+    extraData?: Partial<Prisma.HrmPayrollPeriodUpdateInput>,
+  ) {
+    const agg = await tx.hrmPayslip.aggregate({
       where: { periodId },
       _sum: {
         grossSalaryVnd: true,
@@ -158,13 +182,15 @@ export class HrmPayrollService {
         pitTaxVnd: true,
       },
     });
-    return this.prisma.hrmPayrollPeriod.update({
+    return tx.hrmPayrollPeriod.update({
       where: { id: periodId },
       data: {
-        totalGrossVnd: agg._sum.grossSalaryVnd ?? 0,
-        totalNetVnd: agg._sum.netSalaryVnd ?? 0,
-        totalEmployerIns: agg._sum.erInsuranceTotalVnd ?? 0,
-        totalPitTaxVnd: agg._sum.pitTaxVnd ?? 0,
+        totalGrossVnd: roundVnd(agg._sum.grossSalaryVnd ?? 0),
+        totalNetVnd: roundVnd(agg._sum.netSalaryVnd ?? 0),
+        totalEmployerIns: roundVnd(agg._sum.erInsuranceTotalVnd ?? 0),
+        totalPitTaxVnd: roundVnd(agg._sum.pitTaxVnd ?? 0),
+        version: { increment: 1 },
+        ...(extraData ?? {}),
       },
     });
   }
@@ -172,39 +198,52 @@ export class HrmPayrollService {
   async getPayrollByMonth(viewer: ScopeViewer, monthParam?: string) {
     const defaultMonth = getVnCurrentMonth();
     const month = monthParam && /^\d{4}-\d{2}$/.test(monthParam) ? monthParam : defaultMonth;
-    const scopedIds = await this.getScopedUserIds(viewer);
 
-    const period = await this.prisma.hrmPayrollPeriod.findUnique({
-      where: { month },
-      include: {
-        payslips: {
-          where: scopedIds ? { userId: { in: scopedIds } } : undefined,
-          orderBy: { employeeName: 'asc' },
+    return this.prisma.withIdentity(viewer.id, async (tx) => {
+      const scopedIds = await this.getScopedUserIdsTx(tx, viewer);
+      const period = await tx.hrmPayrollPeriod.findUnique({
+        where: { month },
+        include: {
+          payslips: {
+            where: scopedIds ? { userId: { in: scopedIds } } : undefined,
+            orderBy: { employeeName: 'asc' },
+          },
         },
-      },
+      });
+
+      if (!period) {
+        return { month, period: null, payslips: [] };
+      }
+
+      return {
+        month,
+        period: {
+          id: period.id,
+          month: period.month,
+          status: period.status,
+          standardWorkDays: period.standardWorkDays,
+          totalGrossVnd: period.totalGrossVnd,
+          totalNetVnd: period.totalNetVnd,
+          totalEmployerIns: period.totalEmployerIns,
+          totalPitTaxVnd: period.totalPitTaxVnd,
+          version: period.version,
+          finalizedAt: period.finalizedAt ? period.finalizedAt.toISOString() : null,
+        },
+        payslips: period.payslips,
+      };
     });
-
-    if (!period) {
-      return { month, period: null, payslips: [] };
-    }
-
-    return {
-      month,
-      period: {
-        id: period.id,
-        month: period.month,
-        status: period.status,
-        standardWorkDays: period.standardWorkDays,
-        totalGrossVnd: period.totalGrossVnd,
-        totalNetVnd: period.totalNetVnd,
-        totalEmployerIns: period.totalEmployerIns,
-        totalPitTaxVnd: period.totalPitTaxVnd,
-        finalizedAt: period.finalizedAt ? period.finalizedAt.toISOString() : null,
-      },
-      payslips: period.payslips,
-    };
   }
 
+  /**
+   * P0 Atomic Payroll Generation:
+   * 1. Pre-reads monthly timesheet outside the write lock to minimize lock hold time.
+   * 2. Runs inside a single RLS-scoped transaction (`withIdentity`) with a per-month
+   *    PostgreSQL advisory lock (`pg_advisory_xact_lock`) serializing generate, edit,
+   *    and finalize operations for the same payroll period.
+   * 3. Captures an immutable `inputSnapshot` for audit reproducibility.
+   * 4. Upserts all payslips, recomputes exact integer-VND totals, bumps period version,
+   *    and writes the audit log atomically — all succeed or all roll back together.
+   */
   async generatePayroll(viewer: ScopeViewer, raw: unknown) {
     if (viewer.role === 'EMPLOYEE') {
       throw new HttpException(
@@ -213,131 +252,160 @@ export class HrmPayrollService {
       );
     }
     const input = parseOrBadRequest(GenerateHrmPayrollSchema, raw);
-    const existingPeriod = await this.prisma.hrmPayrollPeriod.findUnique({
-      where: { month: input.month },
-    });
-    if (existingPeriod && existingPeriod.status !== 'DRAFT') {
-      throw new HttpException(
-        { code: 'CONFLICT', message: 'Payroll period is already finalized or paid' },
-        HttpStatus.CONFLICT,
-      );
-    }
-
     const timesheet = await this.attendance.getMonthlyTimesheet(viewer, input.month);
-    const scopedIds = await this.getScopedUserIds(viewer);
-
-    const users = await this.prisma.user.findMany({
-      where: {
-        status: 'ACTIVE',
-        ...(scopedIds ? { id: { in: scopedIds } } : {}),
-      },
-      include: {
-        department: { select: { name: true } },
-        hrmProfile: true,
-        hrmContracts: {
-          where: { status: 'ACTIVE' },
-          orderBy: { startDate: 'desc' },
-          take: 1,
-        },
-      },
-    });
-
     const tsMap = new Map(timesheet.rows.map((r) => [r.userId, r]));
 
-    const period =
-      existingPeriod ??
-      (await this.prisma.hrmPayrollPeriod.create({
-        data: {
-          month: input.month,
-          status: 'DRAFT',
-          standardWorkDays: timesheet.standardWorkDays,
+    await this.prisma.withIdentity(viewer.id, async (tx) => {
+      await this.acquirePeriodLockTx(tx, input.month);
+
+      const existingPeriod = await tx.hrmPayrollPeriod.findUnique({
+        where: { month: input.month },
+      });
+      if (existingPeriod && existingPeriod.status !== 'DRAFT') {
+        throw new HttpException(
+          { code: 'CONFLICT', message: 'Payroll period is already finalized or paid' },
+          HttpStatus.CONFLICT,
+        );
+      }
+
+      const scopedIds = await this.getScopedUserIdsTx(tx, viewer);
+      const users = await tx.user.findMany({
+        where: {
+          status: 'ACTIVE',
+          ...(scopedIds ? { id: { in: scopedIds } } : {}),
         },
-      }));
+        include: {
+          department: { select: { name: true } },
+          hrmProfile: true,
+          hrmContracts: {
+            where: { status: 'ACTIVE' },
+            orderBy: { startDate: 'desc' },
+            take: 1,
+          },
+        },
+      });
 
-    const existingSlips = await this.prisma.hrmPayslip.findMany({
-      where: { periodId: period.id },
-    });
-    const existingSlipByUser = new Map(existingSlips.map((s) => [s.userId, s]));
+      const period =
+        existingPeriod ??
+        (await tx.hrmPayrollPeriod.create({
+          data: {
+            month: input.month,
+            status: 'DRAFT',
+            standardWorkDays: timesheet.standardWorkDays,
+          },
+        }));
 
-    // Batch upserts in parallel chunks of 20 to avoid 2×N sequential DB round-trips
-    const CHUNK_SIZE = 20;
-    for (let i = 0; i < users.length; i += CHUNK_SIZE) {
-      const chunk = users.slice(i, i + CHUNK_SIZE);
-      await Promise.all(
-        chunk.map((u) => {
-          const tsRow = tsMap.get(u.id);
-          const activeContract = u.hrmContracts[0];
-          const existingSlip = existingSlipByUser.get(u.id);
+      const existingSlips = await tx.hrmPayslip.findMany({
+        where: { periodId: period.id },
+      });
+      const existingSlipByUser = new Map(existingSlips.map((s) => [s.userId, s]));
 
-          const baseSalaryVnd =
-            existingSlip?.baseSalaryVnd ?? activeContract?.baseSalaryVnd ?? 0;
-          const allowanceVnd =
-            existingSlip?.allowanceVnd ?? activeContract?.allowanceVnd ?? 0;
-          const bonusVnd = existingSlip?.bonusVnd ?? 0;
-          const otherDeductionVnd = existingSlip?.otherDeductionVnd ?? 0;
-          const dependentsCount = u.hrmProfile?.dependentsCount ?? 0;
-          const otHours = tsRow?.approvedOtHours ?? 0;
-          const otWeightedHours = tsRow?.otWeightedHours ?? 0;
+      const snapshotRows: Array<{
+        userId: string;
+        baseSalaryVnd: number;
+        allowanceVnd: number;
+        workedDays: number;
+        otWeightedHours: number;
+        dependentsCount: number;
+      }> = [];
 
-          const calc = computeVnPayrollNumbers({
+      for (const u of users) {
+        const tsRow = tsMap.get(u.id);
+        const activeContract = u.hrmContracts[0];
+        const existingSlip = existingSlipByUser.get(u.id);
+
+        const baseSalaryVnd = roundVnd(
+          existingSlip?.baseSalaryVnd ?? activeContract?.baseSalaryVnd ?? 0,
+        );
+        const allowanceVnd = roundVnd(
+          existingSlip?.allowanceVnd ?? activeContract?.allowanceVnd ?? 0,
+        );
+        const bonusVnd = roundVnd(existingSlip?.bonusVnd ?? 0);
+        const otherDeductionVnd = roundVnd(existingSlip?.otherDeductionVnd ?? 0);
+        const dependentsCount = u.hrmProfile?.dependentsCount ?? 0;
+        const otHours = tsRow?.approvedOtHours ?? 0;
+        const otWeightedHours = tsRow?.otWeightedHours ?? 0;
+
+        snapshotRows.push({
+          userId: u.id,
+          baseSalaryVnd,
+          allowanceVnd,
+          workedDays: tsRow?.presentDays ?? 0,
+          otWeightedHours,
+          dependentsCount,
+        });
+
+        const calc = computeVnPayrollNumbers({
+          baseSalaryVnd,
+          allowanceVnd,
+          standardWorkDays: timesheet.standardWorkDays,
+          otWeightedHours,
+          bonusVnd,
+          otherDeductionVnd,
+          dependentsCount,
+        });
+
+        await tx.hrmPayslip.upsert({
+          where: { periodId_userId: { periodId: period.id, userId: u.id } },
+          create: {
+            periodId: period.id,
+            userId: u.id,
+            employeeCode: u.hrmProfile?.employeeCode ?? null,
+            employeeName: u.name,
+            departmentName: u.department?.name ?? null,
+            standardWorkDays: timesheet.standardWorkDays,
+            workedDays: tsRow?.presentDays ?? 0,
             baseSalaryVnd,
             allowanceVnd,
-            standardWorkDays: timesheet.standardWorkDays,
+            otHours,
             otWeightedHours,
             bonusVnd,
             otherDeductionVnd,
             dependentsCount,
-          });
+            bankName: u.hrmProfile?.bankName ?? null,
+            bankAccount: u.hrmProfile?.bankAccount ?? null,
+            ...calc,
+          },
+          update: {
+            employeeCode: u.hrmProfile?.employeeCode ?? null,
+            employeeName: u.name,
+            departmentName: u.department?.name ?? null,
+            standardWorkDays: timesheet.standardWorkDays,
+            workedDays: tsRow?.presentDays ?? 0,
+            baseSalaryVnd,
+            allowanceVnd,
+            otHours,
+            otWeightedHours,
+            dependentsCount,
+            bankName: u.hrmProfile?.bankName ?? null,
+            bankAccount: u.hrmProfile?.bankAccount ?? null,
+            version: { increment: 1 },
+            ...calc,
+          },
+        });
+      }
 
-          return this.prisma.hrmPayslip.upsert({
-            where: { periodId_userId: { periodId: period.id, userId: u.id } },
-            create: {
-              periodId: period.id,
-              userId: u.id,
-              employeeCode: u.hrmProfile?.employeeCode ?? null,
-              employeeName: u.name,
-              departmentName: u.department?.name ?? null,
-              standardWorkDays: timesheet.standardWorkDays,
-              workedDays: tsRow?.presentDays ?? 0,
-              baseSalaryVnd,
-              allowanceVnd,
-              otHours,
-              otWeightedHours,
-              bonusVnd,
-              otherDeductionVnd,
-              dependentsCount,
-              bankName: u.hrmProfile?.bankName ?? null,
-              bankAccount: u.hrmProfile?.bankAccount ?? null,
-              ...calc,
-            },
-            update: {
-              employeeCode: u.hrmProfile?.employeeCode ?? null,
-              employeeName: u.name,
-              departmentName: u.department?.name ?? null,
-              standardWorkDays: timesheet.standardWorkDays,
-              workedDays: tsRow?.presentDays ?? 0,
-              baseSalaryVnd,
-              allowanceVnd,
-              otHours,
-              otWeightedHours,
-              dependentsCount,
-              bankName: u.hrmProfile?.bankName ?? null,
-              bankAccount: u.hrmProfile?.bankAccount ?? null,
-              ...calc,
-            },
-          });
-        }),
-      );
-    }
+      const inputSnapshot = {
+        month: input.month,
+        standardWorkDays: timesheet.standardWorkDays,
+        generatedById: viewer.id,
+        generatedAt: new Date().toISOString(),
+        employeeCount: users.length,
+        entries: snapshotRows,
+      };
 
-    await this.recomputePeriodTotals(period.id);
+      await this.recomputePeriodTotalsTx(tx, period.id, {
+        standardWorkDays: timesheet.standardWorkDays,
+        inputSnapshot: inputSnapshot as Prisma.InputJsonValue,
+      });
 
-    await this.audit.writeAudit({
-      actorId: viewer.id,
-      action: 'HRM_PAYROLL_GENERATE',
-      entity: 'HrmPayrollPeriod',
-      entityId: period.id,
-      newData: { month: input.month, employeeCount: users.length },
+      await this.audit.writeAuditInTx(tx, {
+        actorId: viewer.id,
+        action: 'HRM_PAYROLL_GENERATE',
+        entity: 'HrmPayrollPeriod',
+        entityId: period.id,
+        newData: { month: input.month, employeeCount: users.length },
+      });
     });
 
     return this.getPayrollByMonth(viewer, input.month);
@@ -348,54 +416,93 @@ export class HrmPayrollService {
       throw new HttpException({ code: 'FORBIDDEN', message: 'Forbidden' }, HttpStatus.FORBIDDEN);
     }
     const input = parseOrBadRequest(UpdateHrmPayslipSchema, raw);
-    const slip = await this.prisma.hrmPayslip.findUnique({
-      where: { id: payslipId },
-      include: { period: true },
-    });
-    if (!slip) {
-      throw new HttpException({ code: 'NOT_FOUND', message: 'Payslip not found' }, HttpStatus.NOT_FOUND);
-    }
-    if (slip.period.status !== 'DRAFT') {
-      throw new HttpException(
-        { code: 'CONFLICT', message: 'Cannot edit payslip of a finalized payroll period' },
-        HttpStatus.CONFLICT,
-      );
-    }
 
-    const scopedIds = await this.getScopedUserIds(viewer);
-    if (scopedIds && !scopedIds.includes(slip.userId)) {
-      throw new HttpException({ code: 'FORBIDDEN', message: 'Out of management scope' }, HttpStatus.FORBIDDEN);
-    }
+    return this.prisma.withIdentity(viewer.id, async (tx) => {
+      const pre = await tx.hrmPayslip.findUnique({
+        where: { id: payslipId },
+        include: { period: true },
+      });
+      if (!pre) {
+        throw new HttpException({ code: 'NOT_FOUND', message: 'Payslip not found' }, HttpStatus.NOT_FOUND);
+      }
 
-    const baseSalaryVnd = input.baseSalaryVnd ?? slip.baseSalaryVnd;
-    const allowanceVnd = input.allowanceVnd ?? slip.allowanceVnd;
-    const bonusVnd = input.bonusVnd ?? slip.bonusVnd;
-    const otherDeductionVnd = input.otherDeductionVnd ?? slip.otherDeductionVnd;
+      // Lock the payroll period so edits cannot race with concurrent finalize/regenerate
+      await this.acquirePeriodLockTx(tx, pre.period.month);
 
-    const calc = computeVnPayrollNumbers({
-      baseSalaryVnd,
-      allowanceVnd,
-      standardWorkDays: slip.standardWorkDays,
-      otWeightedHours: slip.otWeightedHours,
-      bonusVnd,
-      otherDeductionVnd,
-      dependentsCount: slip.dependentsCount,
-    });
+      const slip = await tx.hrmPayslip.findUnique({
+        where: { id: payslipId },
+        include: { period: true },
+      });
+      if (!slip) {
+        throw new HttpException({ code: 'NOT_FOUND', message: 'Payslip not found' }, HttpStatus.NOT_FOUND);
+      }
+      if (slip.period.status !== 'DRAFT') {
+        throw new HttpException(
+          { code: 'CONFLICT', message: 'Cannot edit payslip of a finalized payroll period' },
+          HttpStatus.CONFLICT,
+        );
+      }
 
-    const updated = await this.prisma.hrmPayslip.update({
-      where: { id: payslipId },
-      data: {
+      const scopedIds = await this.getScopedUserIdsTx(tx, viewer);
+      if (scopedIds && !scopedIds.includes(slip.userId)) {
+        throw new HttpException({ code: 'FORBIDDEN', message: 'Out of management scope' }, HttpStatus.FORBIDDEN);
+      }
+
+      const expectedVersion = input.version ?? slip.version;
+      const baseSalaryVnd = roundVnd(input.baseSalaryVnd ?? slip.baseSalaryVnd);
+      const allowanceVnd = roundVnd(input.allowanceVnd ?? slip.allowanceVnd);
+      const bonusVnd = roundVnd(input.bonusVnd ?? slip.bonusVnd);
+      const otherDeductionVnd = roundVnd(input.otherDeductionVnd ?? slip.otherDeductionVnd);
+
+      const calc = computeVnPayrollNumbers({
         baseSalaryVnd,
         allowanceVnd,
+        standardWorkDays: slip.standardWorkDays,
+        otWeightedHours: slip.otWeightedHours,
         bonusVnd,
         otherDeductionVnd,
-        ...(input.notes !== undefined ? { notes: input.notes } : {}),
-        ...calc,
-      },
-    });
+        dependentsCount: slip.dependentsCount,
+      });
 
-    await this.recomputePeriodTotals(slip.periodId);
-    return updated;
+      const claimed = await tx.hrmPayslip.updateMany({
+        where: { id: payslipId, version: expectedVersion },
+        data: {
+          baseSalaryVnd,
+          allowanceVnd,
+          bonusVnd,
+          otherDeductionVnd,
+          ...(input.notes !== undefined ? { notes: input.notes } : {}),
+          version: { increment: 1 },
+          ...calc,
+        },
+      });
+      if (claimed.count === 0) {
+        throw new HttpException(
+          { code: 'VERSION_CONFLICT', message: 'Payslip was modified by another user' },
+          HttpStatus.CONFLICT,
+        );
+      }
+
+      const updated = await tx.hrmPayslip.findUniqueOrThrow({ where: { id: payslipId } });
+      await this.recomputePeriodTotalsTx(tx, slip.periodId);
+      await this.audit.writeAuditInTx(tx, {
+        actorId: viewer.id,
+        action: 'HRM_PAYSLIP_UPDATE',
+        entity: 'HrmPayslip',
+        entityId: payslipId,
+        oldData: {
+          baseSalaryVnd: slip.baseSalaryVnd,
+          bonusVnd: slip.bonusVnd,
+          netSalaryVnd: slip.netSalaryVnd,
+        },
+        newData: {
+          baseSalaryVnd: updated.baseSalaryVnd,
+          bonusVnd: updated.bonusVnd,
+          netSalaryVnd: updated.netSalaryVnd,
+        },
+      });
+      return updated;
+    });
   }
 
   async updatePayrollStatus(viewer: ScopeViewer, month: string, raw: unknown) {
@@ -406,34 +513,52 @@ export class HrmPayrollService {
       );
     }
     const input = parseOrBadRequest(UpdateHrmPayrollStatusSchema, raw);
-    const period = await this.prisma.hrmPayrollPeriod.findUnique({ where: { month } });
-    if (!period) {
-      throw new HttpException({ code: 'NOT_FOUND', message: 'Payroll period not found' }, HttpStatus.NOT_FOUND);
-    }
 
-    const nextStatus: HrmPayrollStatus = input.status;
-    if (period.status === 'PAID' && nextStatus !== 'PAID') {
-      throw new HttpException(
-        { code: 'CONFLICT', message: 'Cannot revert a paid payroll period' },
-        HttpStatus.CONFLICT,
-      );
-    }
-    await this.prisma.hrmPayrollPeriod.update({
-      where: { id: period.id },
-      data: {
-        status: nextStatus,
-        ...(nextStatus === 'FINALIZED'
-          ? { finalizedById: viewer.id, finalizedAt: new Date() }
-          : {}),
-      },
-    });
+    await this.prisma.withIdentity(viewer.id, async (tx) => {
+      await this.acquirePeriodLockTx(tx, month);
 
-    await this.audit.writeAudit({
-      actorId: viewer.id,
-      action: `HRM_PAYROLL_${nextStatus}`,
-      entity: 'HrmPayrollPeriod',
-      entityId: period.id,
-      newData: { month, status: nextStatus },
+      const period = await tx.hrmPayrollPeriod.findUnique({ where: { month } });
+      if (!period) {
+        throw new HttpException(
+          { code: 'NOT_FOUND', message: 'Payroll period not found' },
+          HttpStatus.NOT_FOUND,
+        );
+      }
+
+      const nextStatus: HrmPayrollStatus = input.status;
+      if (period.status === 'PAID' && nextStatus !== 'PAID') {
+        throw new HttpException(
+          { code: 'CONFLICT', message: 'Cannot revert a paid payroll period' },
+          HttpStatus.CONFLICT,
+        );
+      }
+
+      const expectedVersion = input.version ?? period.version;
+      const claimed = await tx.hrmPayrollPeriod.updateMany({
+        where: { id: period.id, version: expectedVersion },
+        data: {
+          status: nextStatus,
+          ...(nextStatus === 'FINALIZED'
+            ? { finalizedById: viewer.id, finalizedAt: new Date() }
+            : {}),
+          version: { increment: 1 },
+        },
+      });
+      if (claimed.count === 0) {
+        throw new HttpException(
+          { code: 'VERSION_CONFLICT', message: 'Payroll period was modified concurrently' },
+          HttpStatus.CONFLICT,
+        );
+      }
+
+      await this.audit.writeAuditInTx(tx, {
+        actorId: viewer.id,
+        action: `HRM_PAYROLL_${nextStatus}`,
+        entity: 'HrmPayrollPeriod',
+        entityId: period.id,
+        oldData: { status: period.status },
+        newData: { month, status: nextStatus },
+      });
     });
 
     return this.getPayrollByMonth(viewer, month);

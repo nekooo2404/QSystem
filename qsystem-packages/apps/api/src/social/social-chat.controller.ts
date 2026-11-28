@@ -4,7 +4,7 @@ import type { RequestViewer } from '../iam/iam.service';
 import { AbilitiesFactory } from '../org/abilities.factory';
 import { SocialChatService } from './social-chat.service';
 
-@Controller('social/chat')
+@Controller(['api/v1/social/chat', 'social/chat'])
 export class SocialChatController {
   // Explicit @Inject tokens — Vitest compiles via esbuild without decorator metadata.
   constructor(
@@ -24,10 +24,14 @@ export class SocialChatController {
     @CurrentUser() user: RequestViewer | undefined,
     @Query('archived') archived?: string,
     @Query('q') q?: string,
+    @Query('limit') limit?: string,
+    @Query('offset') offset?: string,
   ) {
     return this.chat.listConversations(await this.viewer(user), {
       archived: archived === 'true' || archived === '1',
       q,
+      limit: limit ? Number(limit) : undefined,
+      offset: offset ? Number(offset) : undefined,
     });
   }
 
