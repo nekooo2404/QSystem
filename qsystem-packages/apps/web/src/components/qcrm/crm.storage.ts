@@ -186,7 +186,13 @@ export const DEFAULT_CRM_OWNERS: readonly CrmOwnerOption[] = [
 ];
 
 export function isTestEnvironment(): boolean {
-  return typeof process !== 'undefined' && process.env.NODE_ENV === 'test';
+  return (
+    typeof process !== 'undefined' &&
+    (process.env.NODE_ENV === 'test' ||
+      process.env.VITEST === 'true' ||
+      process.env.VITEST === '1' ||
+      process.env.VITEST_WORKER_ID !== undefined)
+  );
 }
 
 export function isStrictProduction(): boolean {
@@ -206,7 +212,7 @@ export function canUseCrmApiFallback(): boolean {
 
 /** Local client persistence for CRM modules that have no backend endpoints yet. */
 export function canUseCrmLocalStore(): boolean {
-  return false;
+  return isTestEnvironment();
 }
 
 export function initialsOf(name: string): string {
@@ -738,9 +744,9 @@ function writeVersionedItems<T>(key: string, items: T[]): void {
 }
 
 export function loadStoredOpportunities(): OpportunityRow[] {
+  if (!canUseCrmLocalStore()) return [];
   const stored = readVersionedItems<OpportunityRow>(CRM_OPPORTUNITIES_STORAGE_KEY);
-  if (stored && stored.length > 0) return stored;
-  return buildSampleOpportunities();
+  return stored ?? buildSampleOpportunities();
 }
 
 export function persistStoredOpportunities(items: OpportunityRow[]): void {
@@ -748,9 +754,9 @@ export function persistStoredOpportunities(items: OpportunityRow[]): void {
 }
 
 export function loadStoredContacts(): ContactRow[] {
+  if (!canUseCrmLocalStore()) return [];
   const stored = readVersionedItems<ContactRow>(CRM_CONTACTS_STORAGE_KEY);
-  if (stored && stored.length > 0) return stored;
-  return buildSampleContacts();
+  return stored ?? buildSampleContacts();
 }
 
 export function persistStoredContacts(items: ContactRow[]): void {

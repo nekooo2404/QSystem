@@ -32,10 +32,13 @@ import { TextInput } from '@astryxdesign/core/TextInput';
 import { VStack } from '@astryxdesign/core/VStack';
 import * as stylex from '@stylexjs/stylex';
 import {
+  AlertTriangle,
+  ArrowRight,
   Check,
   CheckSquare,
   ChevronLeft,
   ChevronRight,
+  Clock,
   Columns3,
   CornerDownRight,
   Download,
@@ -45,6 +48,7 @@ import {
   LayoutGrid,
   List,
   ListFilter,
+  ListTodo,
   Plus,
   Repeat,
   Search,
@@ -76,6 +80,7 @@ import {
   KpiGrid,
   LoadingSkeleton,
   PageHeader,
+  WorkspaceSkeleton,
   toast,
 } from '../ui';
 import { CreateTaskModal, type AssigneeOption } from './CreateTaskModal';
@@ -919,6 +924,8 @@ function AllTasksWorkspace({ initialView }: { initialView?: ViewId }) {
               onCreateTask={canAssignTasks ? () => setCreating(true) : undefined}
               onSelectTask={(task) => setSelectedId(task.id)}
               isOverdue={isOverdue}
+              role={effectiveRole}
+              departmentName={sessionMe?.departmentName}
             />
           </div>
 
@@ -967,10 +974,23 @@ function AllTasksWorkspace({ initialView }: { initialView?: ViewId }) {
     );
   }
 
+  const isOverdueView = view === 'overdue';
+  const pageTitle = isOverdueView ? 'Công việc quá hạn' : 'Tất cả công việc';
+  const pageSubtitle = isOverdueView
+    ? 'Theo dõi các công việc đã vượt thời hạn hoàn thành.'
+    : 'Quản lý công việc của các nhóm trong cùng một workspace.';
+
   if (initialLoading) {
     return (
-      <section aria-label="Tất cả công việc" {...stylex.props(qtaskStyles.page)}>
-        <LoadingSkeleton rows={7} label="Đang tải danh sách công việc" />
+      <section aria-label={pageTitle} {...stylex.props(qtaskStyles.page)}>
+        <PageHeader title={pageTitle} subtitle={pageSubtitle} />
+        <WorkspaceSkeleton
+          kpiCount={4}
+          tableTitle="Danh sách công việc"
+          tableColumns={['Mã', 'Công việc', 'Dự án', 'Phụ trách', 'Thời hạn', 'Trạng thái']}
+          rows={5}
+          label="Đang tải danh sách công việc"
+        />
       </section>
     );
   }
@@ -1065,24 +1085,33 @@ function AllTasksWorkspace({ initialView }: { initialView?: ViewId }) {
   );
 
   return (
-    <section aria-label="Tất cả công việc" {...stylex.props(qtaskStyles.page)}>
+    <section aria-label={pageTitle} {...stylex.props(qtaskStyles.page)}>
       <PageHeader
-        title="Tất cả công việc"
-        subtitle="Quản lý công việc của các nhóm trên cùng một không gian"
+        title={pageTitle}
+        subtitle={pageSubtitle}
         badge={usingSample ? { label: 'Dữ liệu mẫu', variant: 'warning' } : undefined}
         actions={
           <>
-            <Button
-              variant="secondary"
-              label="Xuất báo cáo"
-              icon={<Download size={16} strokeWidth={1.5} aria-hidden="true" />}
-              onClick={exportReport}
-            />
+            {isOverdueView ? (
+              <Button
+                variant="secondary"
+                label="Tất cả công việc"
+                icon={<ListTodo size={16} strokeWidth={1.6} aria-hidden="true" />}
+                onClick={() => changeView('all')}
+              />
+            ) : (
+              <Button
+                variant="secondary"
+                label="Xuất báo cáo"
+                icon={<Download size={16} strokeWidth={1.6} aria-hidden="true" />}
+                onClick={exportReport}
+              />
+            )}
             {canAssignTasks ? (
               <Button
                 variant="primary"
                 label="Giao việc"
-                icon={<Plus size={16} strokeWidth={1.5} aria-hidden="true" />}
+                icon={<Plus size={16} strokeWidth={1.6} aria-hidden="true" />}
                 onClick={() => {
                   setFilterOpen(false);
                   setCreating(true);
@@ -1100,15 +1129,19 @@ function AllTasksWorkspace({ initialView }: { initialView?: ViewId }) {
             id: 'total',
             label: 'Tổng công việc',
             value: statTotal,
-            note: 'Trong toàn doanh nghiệp',
+            note: 'Toàn bộ công việc',
+            icon: <ListTodo size={16} strokeWidth={1.6} />,
+            tone: 'accent',
           },
           {
             id: 'in-progress',
             label: 'Đang thực hiện',
             value: statInProgress,
-            note: usingSample
-              ? 'Chiếm 27% tổng số'
-              : `Chiếm ${statTotal > 0 ? Math.round((statInProgress / statTotal) * 100) : 0}% tổng số`,
+            note:
+              statInProgress === 0
+                ? 'Chưa có việc đang xử lý'
+                : `Chiếm ${statTotal > 0 ? Math.round((statInProgress / statTotal) * 100) : 0}% tổng số`,
+            icon: <Clock size={16} strokeWidth={1.6} />,
             tone: 'info',
           },
           {
@@ -1116,13 +1149,15 @@ function AllTasksWorkspace({ initialView }: { initialView?: ViewId }) {
             label: 'Hoàn thành',
             value: statDone,
             note: `Tỷ lệ hoàn thành ${completionPct}%`,
+            icon: <CheckSquare size={16} strokeWidth={1.6} />,
             tone: 'success',
           },
           {
             id: 'overdue',
             label: 'Quá hạn',
             value: statOverdue,
-            note: 'Cần theo dõi',
+            note: overdueNum > 0 ? 'Cần ưu tiên xử lý' : 'Không có việc quá hạn',
+            icon: <AlertTriangle size={16} strokeWidth={1.6} />,
             tone: overdueNum > 0 ? 'error' : 'neutral',
           },
         ]}
@@ -1257,8 +1292,29 @@ function AllTasksWorkspace({ initialView }: { initialView?: ViewId }) {
               paged.length === 0 ? (
                 <div {...stylex.props(qtaskStyles.emptyPad)}>
                   <EmptyState
-                    title="Không có công việc nào khớp với lựa chọn hiện tại"
-                    description="Thử thay đổi bộ lọc, phạm vi hoặc từ khóa tìm kiếm."
+                    inline
+                    icon={<CheckSquare size={20} strokeWidth={1.6} aria-hidden="true" />}
+                    title={
+                      isOverdueView
+                        ? 'Không có công việc quá hạn'
+                        : 'Không có công việc nào khớp với lựa chọn hiện tại'
+                    }
+                    description={
+                      isOverdueView
+                        ? 'Bạn không có công việc trễ hạn theo bộ lọc hiện tại.'
+                        : 'Thử thay đổi bộ lọc, phạm vi hoặc từ khóa tìm kiếm.'
+                    }
+                    action={
+                      isOverdueView ? (
+                        <Button
+                          variant="secondary"
+                          size="sm"
+                          label="Xem tất cả công việc"
+                          icon={<ArrowRight size={14} strokeWidth={1.6} aria-hidden="true" />}
+                          onClick={() => changeView('all')}
+                        />
+                      ) : undefined
+                    }
                   />
                 </div>
               ) : (

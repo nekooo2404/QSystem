@@ -1,7 +1,17 @@
 'use client';
 
 import * as React from 'react';
-import { Download, LogIn, LogOut, Search } from 'lucide-react';
+import {
+  BarChart3,
+  Calendar,
+  CheckSquare,
+  Clock,
+  Download,
+  LogIn,
+  LogOut,
+  RotateCcw,
+  Search,
+} from 'lucide-react';
 import { Badge, type BadgeVariant } from '@astryxdesign/core/Badge';
 import { Button } from '@astryxdesign/core/Button';
 import { Card } from '@astryxdesign/core/Card';
@@ -384,7 +394,7 @@ export function QhrmAttendance({
 
       <KpiGrid
         ariaLabel="Thống kê chấm công"
-        columns={{ minWidth: 180, max: 5 }}
+        columns={{ minWidth: 210, max: 4 }}
         items={[
           {
             id: 'on-time',
@@ -395,6 +405,7 @@ export function QhrmAttendance({
                 {`Vào ca trước ${SHIFT_START_HM}`}
               </Text>
             ),
+            icon: <CheckSquare size={16} strokeWidth={1.6} />,
             tone: 'success',
           },
           {
@@ -403,29 +414,27 @@ export function QhrmAttendance({
             value: lateCount,
             note: (
               <Text type="supporting" color="secondary" hasTabularNumbers>
-                {`Ghi nhận sau ${SHIFT_START_HM}`}
+                {`Giờ vào sau ${SHIFT_START_HM}`}
               </Text>
             ),
+            icon: <Clock size={16} strokeWidth={1.6} />,
             tone: lateCount > 0 ? 'error' : 'neutral',
           },
           {
             id: 'leave',
             label: 'Đang nghỉ phép',
             value: leaveCount,
-            note: 'Đồng bộ từ đơn đã duyệt',
+            note: 'Đơn nghỉ đã duyệt',
+            icon: <Calendar size={16} strokeWidth={1.6} />,
             tone: 'info',
-          },
-          {
-            id: 'unrecorded',
-            label: 'Chưa chấm công',
-            value: unrecordedCount,
-            note: 'Chưa ghi nhận giờ vào',
           },
           {
             id: 'total-hours',
             label: 'Tổng giờ công',
             value: formatWorkedHoursSum(totalHours),
-            note: 'Trong kỳ đang chọn',
+            note: `Chưa chấm công: ${unrecordedCount}`,
+            icon: <BarChart3 size={16} strokeWidth={1.6} />,
+            tone: 'accent',
           },
         ]}
       />
@@ -499,8 +508,26 @@ export function QhrmAttendance({
             {filteredRecords.length === 0 ? (
               <div {...stylex.props(qhrmStyles.emptyPad)}>
                 <EmptyState
-                  title="Không có dữ liệu chấm công khớp với bộ lọc hiện tại"
-                  description="Thử thay đổi kỳ chấm công, phòng ban hoặc từ khóa tìm kiếm."
+                  inline
+                  icon={<Clock size={20} strokeWidth={1.6} aria-hidden="true" />}
+                  title="Không có dữ liệu chấm công"
+                  description="Thử thay đổi ngày, phòng ban hoặc trạng thái để tìm bản ghi."
+                  action={
+                    period !== 'today' || deptFilter !== 'all' || statusFilter !== 'all' || search.trim() ? (
+                      <Button
+                        variant="secondary"
+                        size="sm"
+                        label="Xóa bộ lọc"
+                        icon={<RotateCcw size={14} strokeWidth={1.6} aria-hidden="true" />}
+                        onClick={() => {
+                          setPeriod('today');
+                          setDeptFilter('all');
+                          setStatusFilter('all');
+                          setSearch('');
+                        }}
+                      />
+                    ) : undefined
+                  }
                 />
               </div>
             ) : (

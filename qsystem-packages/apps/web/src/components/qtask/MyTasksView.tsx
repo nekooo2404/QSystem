@@ -20,6 +20,7 @@ import { Text } from '@astryxdesign/core/Text';
 import { VStack } from '@astryxdesign/core/VStack';
 import * as stylex from '@stylexjs/stylex';
 import {
+  AlertTriangle,
   ArrowRight,
   Calendar,
   CheckCircle2,
@@ -30,6 +31,7 @@ import {
   LayoutGrid,
   List,
   ListFilter,
+  ListTodo,
   Plus,
   Repeat,
 } from 'lucide-react';
@@ -833,27 +835,32 @@ export function MyTasksView() {
             id: 'assigned',
             label: 'Được giao',
             value: totalCount,
-            note: 'Tổng số công việc',
+            note: 'Tổng công việc',
+            icon: <ListTodo size={16} strokeWidth={1.6} />,
+            tone: 'accent',
           },
           {
             id: 'today',
             label: 'Cần làm hôm nay',
             value: todayCount,
-            note: '2 việc cần ưu tiên',
+            note: todayCount === 0 ? 'Không có hạn hôm nay' : `${todayCount} việc đến hạn hôm nay`,
+            icon: <Calendar size={16} strokeWidth={1.6} />,
             tone: 'info',
           },
           {
             id: 'overdue',
             label: 'Quá hạn',
             value: overdueCount,
-            note: 'Cần xử lý ngay',
+            note: overdueCount === 0 ? 'Không có công việc trễ' : 'Cần ưu tiên xử lý',
+            icon: <AlertTriangle size={16} strokeWidth={1.6} />,
             tone: overdueCount > 0 ? 'error' : 'neutral',
           },
           {
             id: 'done-week',
             label: 'Hoàn thành tuần này',
             value: doneCount,
-            note: 'Tăng 18% so với tuần trước',
+            note: 'Tiến độ tuần hiện tại',
+            icon: <CheckSquare size={16} strokeWidth={1.6} />,
             tone: 'success',
           },
         ]}

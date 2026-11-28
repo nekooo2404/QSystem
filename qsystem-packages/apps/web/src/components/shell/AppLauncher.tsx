@@ -4,6 +4,7 @@ import * as React from 'react';
 import Link from 'next/link';
 import {
   Briefcase,
+  ChevronDown,
   LayoutGrid,
   MessageSquare,
   Pin,
@@ -165,6 +166,10 @@ function findMatchedSubLabel(mod: LauncherModule, query: string): string | undef
 export interface AppLauncherProps {
   activeModuleId: ModuleId | null;
   activeModuleName: string | null;
+  /** Optional custom icon when active context is not a core business module (e.g. Cài đặt, Tài khoản). */
+  activeIcon?: React.ReactNode;
+  /** Sidebar full-width switcher (Sapphire Enterprise default) or compact topbar trigger. */
+  variant?: 'sidebar' | 'topbar';
   role?: Role | string;
   allowedModuleIds?: readonly string[];
   onNavigate?: (module: LauncherModule) => void;
@@ -173,6 +178,8 @@ export interface AppLauncherProps {
 export function AppLauncher({
   activeModuleId,
   activeModuleName,
+  activeIcon,
+  variant = 'sidebar',
   role,
   allowedModuleIds,
   onNavigate,
@@ -411,8 +418,12 @@ export function AppLauncher({
     </div>
   ) : null;
 
+  const activeModuleDef = APP_MODULES.find((mod) => mod.id === activeModuleId) ?? null;
+  const ActiveModIcon = activeModuleDef?.icon ?? LayoutGrid;
+  const isSidebarVariant = variant === 'sidebar';
+
   return (
-    <div {...stylex.props(shellStyles.launcherWrap)}>
+    <div {...stylex.props(shellStyles.launcherWrap, isSidebarVariant && shellStyles.launcherWrapFull)}>
       <Popover
         isOpen={open}
         onOpenChange={handleOpenChange}
@@ -420,7 +431,7 @@ export function AppLauncher({
         role="dialog"
         placement="below"
         alignment="start"
-        width={360}
+        width={340}
         padding={0}
         hasAutoFocus
         hasCloseButton={false}
@@ -439,12 +450,25 @@ export function AppLauncher({
             aria-expanded={triggerProps['aria-expanded']}
             aria-controls={triggerProps['aria-controls']}
             onClick={triggerProps.onClick}
-            {...stylex.props(shellStyles.launcherTrigger)}
+            {...stylex.props(
+              shellStyles.launcherTrigger,
+              isSidebarVariant && shellStyles.launcherTriggerSidebar,
+            )}
           >
-            <LayoutGrid size={18} strokeWidth={1.5} aria-hidden="true" />
+            <span aria-hidden="true" {...stylex.props(shellStyles.launcherTriggerIcon)}>
+              {activeIcon ?? <ActiveModIcon size={17} strokeWidth={1.6} aria-hidden="true" />}
+            </span>
             <span {...stylex.props(shellStyles.launcherTriggerName)}>
               {activeModuleName ?? 'QSystem'}
             </span>
+            {isSidebarVariant ? (
+              <ChevronDown
+                size={15}
+                strokeWidth={1.6}
+                aria-hidden="true"
+                {...stylex.props(shellStyles.launcherChevron)}
+              />
+            ) : null}
           </button>
         )}
       </Popover>

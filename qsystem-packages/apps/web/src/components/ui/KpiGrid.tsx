@@ -7,7 +7,12 @@ import { Grid, type GridColumns } from '@astryxdesign/core/Grid';
 import { HStack } from '@astryxdesign/core/HStack';
 import { Text } from '@astryxdesign/core/Text';
 import { VStack } from '@astryxdesign/core/VStack';
-import { colorVars } from '@astryxdesign/core/theme/tokens.stylex';
+import {
+  borderVars,
+  colorVars,
+  radiusVars,
+  spacingVars,
+} from '@astryxdesign/core/theme/tokens.stylex';
 import * as stylex from '@stylexjs/stylex';
 
 export type KpiTone = 'neutral' | 'accent' | 'info' | 'success' | 'warning' | 'error';
@@ -17,7 +22,10 @@ export interface KpiItem {
   label: React.ReactNode;
   value: React.ReactNode;
   note?: React.ReactNode;
+  /** Only render verified period-over-period deltas; omit when unverified. */
   delta?: React.ReactNode;
+  /** Optional trailing icon displayed inside a Sapphire-tinted rounded badge. */
+  icon?: React.ReactNode;
   tone?: KpiTone;
 }
 
@@ -43,42 +51,113 @@ const styles = stylex.create({
   },
   card: {
     minWidth: 0,
+    height: '100%',
   },
   cardAccent: {
-    borderColor: colorVars['--color-accent'],
+    borderColor: colorVars['--color-border-emphasized'],
+  },
+  topRow: {
+    display: 'flex',
+    alignItems: 'flex-start',
+    justifyContent: 'space-between',
+    gap: spacingVars['--spacing-2'],
+    minWidth: 0,
+  },
+  label: {
+    minWidth: 0,
+    flexGrow: 1,
+    paddingTop: '2px',
+  },
+  iconTile: {
+    display: 'inline-flex',
+    alignItems: 'center',
+    justifyContent: 'center',
+    width: '32px',
+    height: '32px',
+    borderRadius: radiusVars['--radius-element'],
+    borderWidth: borderVars['--border-width'],
+    borderStyle: 'solid',
+    borderColor: colorVars['--color-border'],
+    backgroundColor: colorVars['--color-accent-muted'],
+    color: colorVars['--color-icon-accent'],
+    flexShrink: 0,
+  },
+  iconTileSuccess: {
+    backgroundColor: colorVars['--color-background-green'],
+    borderColor: colorVars['--color-border-green'],
+    color: colorVars['--color-icon-green'],
+  },
+  iconTileWarning: {
+    backgroundColor: colorVars['--color-background-yellow'],
+    borderColor: colorVars['--color-border-yellow'],
+    color: colorVars['--color-icon-yellow'],
+  },
+  iconTileError: {
+    backgroundColor: colorVars['--color-background-red'],
+    borderColor: colorVars['--color-border-red'],
+    color: colorVars['--color-icon-red'],
+  },
+  valueRow: {
+    display: 'flex',
+    alignItems: 'baseline',
+    justifyContent: 'space-between',
+    gap: spacingVars['--spacing-2'],
+    flexWrap: 'wrap',
   },
   value: {
-    lineHeight: 1.15,
+    lineHeight: 1.12,
+    letterSpacing: '-0.02em',
   },
   note: {
     margin: 0,
   },
 });
 
+function getIconTileToneStyle(tone: KpiTone) {
+  if (tone === 'success') return styles.iconTileSuccess;
+  if (tone === 'warning') return styles.iconTileWarning;
+  if (tone === 'error') return styles.iconTileError;
+  return undefined;
+}
+
 /**
- * Single KPI metric card with tabular numerals and optional delta badge.
+ * Single KPI metric card matching QSystem Sapphire Enterprise hierarchy:
+ * label + trailing rounded icon tile, bold tabular hero value, and truthful supporting note.
  */
-export function KpiCard({ label, value, note, delta, tone = 'neutral' }: KpiItem) {
+export function KpiCard({ label, value, note, delta, icon, tone = 'neutral' }: KpiItem) {
   return (
     <Card
       variant="default"
       padding={4}
       xstyle={[styles.card, tone === 'accent' && styles.cardAccent]}
     >
-      <VStack gap={1.5}>
-        <HStack gap={2} hAlign="between" vAlign="center" wrap="wrap">
-          <Text type="supporting" color="secondary" weight="medium">
+      <VStack gap={2}>
+        <div {...stylex.props(styles.topRow)}>
+          <Text type="supporting" color="secondary" weight="medium" xstyle={styles.label}>
             {label}
           </Text>
-          {delta != null ? <Badge variant={TONE_TO_BADGE_VARIANT[tone]} label={delta} /> : null}
-        </HStack>
-        <Text as="div" type="display-3" weight="semibold" hasTabularNumbers xstyle={styles.value}>
-          {value}
-        </Text>
-        {note ? (
-          <Text as="p" type="supporting" color="secondary" xstyle={styles.note}>
-            {note}
+          {icon ? (
+            <span aria-hidden="true" {...stylex.props(styles.iconTile, getIconTileToneStyle(tone))}>
+              {icon}
+            </span>
+          ) : delta != null ? (
+            <Badge variant={TONE_TO_BADGE_VARIANT[tone]} label={delta} />
+          ) : null}
+        </div>
+        <div {...stylex.props(styles.valueRow)}>
+          <Text as="div" type="display-3" weight="bold" hasTabularNumbers xstyle={styles.value}>
+            {value}
           </Text>
+          {icon && delta != null ? (
+            <Badge variant={TONE_TO_BADGE_VARIANT[tone]} label={delta} />
+          ) : null}
+        </div>
+        {note ? (
+          <HStack gap={1.5} vAlign="center">
+            <Text as="p" type="supporting" color="secondary" xstyle={styles.note}>
+              {note}
+            </Text>
+          </HStack>
         ) : null}
       </VStack>
     </Card>

@@ -25,6 +25,7 @@ type ModelName =
   | 'task'
   | 'crmCustomer'
   | 'crmDeal'
+  | 'crmContact'
   | 'project'
   | 'workPackage'
   | 'taskComment'
@@ -86,6 +87,10 @@ export function scopeFor(model: ModelName, viewer: ScopeViewer): Where | undefin
         ? { OR: [{ ownerId: viewer.id }, { departmentId: managed }] }
         : { OR: [{ ownerId: viewer.id }, { createdById: viewer.id }] };
     case 'crmDeal':
+      return viewer.role === 'MANAGER'
+        ? { customer: { OR: [{ ownerId: viewer.id }, { departmentId: managed }] } }
+        : { customer: { OR: [{ ownerId: viewer.id }, { createdById: viewer.id }] } };
+    case 'crmContact':
       return viewer.role === 'MANAGER'
         ? { customer: { OR: [{ ownerId: viewer.id }, { departmentId: managed }] } }
         : { customer: { OR: [{ ownerId: viewer.id }, { createdById: viewer.id }] } };
@@ -182,6 +187,10 @@ export function isAllowed(model: ModelName, viewer: ScopeViewer, row: Row): bool
         ? row.ownerId === viewer.id || (typeof row.departmentId === 'string' && managed.includes(row.departmentId))
         : row.ownerId === viewer.id || row.createdById === viewer.id;
     case 'crmDeal': {
+      const customer = row.customer as Row | undefined;
+      return !!customer && isAllowed('crmCustomer', viewer, customer);
+    }
+    case 'crmContact': {
       const customer = row.customer as Row | undefined;
       return !!customer && isAllowed('crmCustomer', viewer, customer);
     }
@@ -291,6 +300,7 @@ export function withScope(viewer: ScopeViewer) {
     'task',
     'crmCustomer',
     'crmDeal',
+    'crmContact',
     'project',
     'workPackage',
     'taskComment',
@@ -315,6 +325,7 @@ export function withScope(viewer: ScopeViewer) {
   task: ReaderDelegate;
   crmCustomer: ReaderDelegate;
   crmDeal: ReaderDelegate;
+  crmContact: ReaderDelegate;
   project: ReaderDelegate;
   workPackage: ReaderDelegate;
   taskComment: ReaderDelegate;
@@ -401,6 +412,9 @@ const hooksFor = (model: ModelName, reader: ScopedReader): Record<string, (hook:
         notification: hooksFor('notification', client as ScopedReader),
         file: hooksFor('file', client as ScopedReader),
         task: hooksFor('task', client as ScopedReader),
+        crmCustomer: hooksFor('crmCustomer', client as ScopedReader),
+        crmDeal: hooksFor('crmDeal', client as ScopedReader),
+        crmContact: hooksFor('crmContact', client as ScopedReader),
         taskChecklistItem: hooksFor('taskChecklistItem', client as ScopedReader),
         taskDependency: hooksFor('taskDependency', client as ScopedReader),
         tag: hooksFor('tag', client as ScopedReader),

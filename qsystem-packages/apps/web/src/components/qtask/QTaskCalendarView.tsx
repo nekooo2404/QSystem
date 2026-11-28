@@ -4,7 +4,7 @@ import * as React from 'react';
 import { Badge } from '@astryxdesign/core/Badge';
 import { Banner } from '@astryxdesign/core/Banner';
 import { Button } from '@astryxdesign/core/Button';
-import { Calendar, type ISODateString } from '@astryxdesign/core/Calendar';
+import type { ISODateString } from '@astryxdesign/core/Calendar';
 import { Card } from '@astryxdesign/core/Card';
 import { Dialog, DialogHeader } from '@astryxdesign/core/Dialog';
 import { Heading } from '@astryxdesign/core/Heading';
@@ -12,15 +12,14 @@ import { HStack } from '@astryxdesign/core/HStack';
 import { IconButton } from '@astryxdesign/core/IconButton';
 import { Layout, LayoutContent, LayoutFooter } from '@astryxdesign/core/Layout';
 import { Selector } from '@astryxdesign/core/Selector';
-import { StatusDot } from '@astryxdesign/core/StatusDot';
 import { Text } from '@astryxdesign/core/Text';
 import { TextInput } from '@astryxdesign/core/TextInput';
 import { VStack } from '@astryxdesign/core/VStack';
 import * as stylex from '@stylexjs/stylex';
-import { Plus, Trash2, Video } from 'lucide-react';
+import { CalendarDays, ChevronLeft, ChevronRight, Plus, Trash2, Video } from 'lucide-react';
 import { apiFetch } from '../../lib/api/client';
 import { getLocalDateIso } from '../../lib/date';
-import { EmptyState, LoadingSkeleton, PageHeader, toast } from '../ui';
+import { EmptyState, PageHeader, WorkspaceSkeleton, toast } from '../ui';
 import {
   canUseDevPersistence,
   loadStoredCalendarEvents,
@@ -30,6 +29,16 @@ import { qtaskStyles } from './qtask.styles';
 
 const TIME_SUGGESTIONS = ['08:00', '09:00', '10:00', '14:00', '16:00'];
 const TIME_OPTIONS = TIME_SUGGESTIONS.map((slot) => ({ value: slot, label: slot }));
+const WEEKDAYS = ['T2', 'T3', 'T4', 'T5', 'T6', 'T7', 'CN'] as const;
+const VI_WEEKDAYS = [
+  'Chủ Nhật',
+  'Thứ Hai',
+  'Thứ Ba',
+  'Thứ Tư',
+  'Thứ Năm',
+  'Thứ Sáu',
+  'Thứ Bảy',
+] as const;
 
 interface CalendarEventItem {
   id: string;
@@ -40,6 +49,14 @@ interface CalendarEventItem {
   day: number;
   month: number;
   year: number;
+}
+
+interface MonthGridCell {
+  iso: ISODateString;
+  day: number;
+  month: number;
+  year: number;
+  inCurrentMonth: boolean;
 }
 
 function pad2(value: number): string {
@@ -55,20 +72,46 @@ function parseIsoParts(iso: ISODateString): { year: number; month: number; day: 
   };
 }
 
+function buildMonthGrid(year: number, month: number): MonthGridCell[] {
+  const firstDay = new Date(year, month - 1, 1);
+  const startOffset = (firstDay.getDay() + 6) % 7; // Monday = 0
+  const startDate = new Date(year, month - 1, 1 - startOffset);
+  const cells: MonthGridCell[] = [];
+  for (let i = 0; i < 42; i += 1) {
+    const d = new Date(startDate.getFullYear(), startDate.getMonth(), startDate.getDate() + i);
+    const cellYear = d.getFullYear();
+    const cellMonth = d.getMonth() + 1;
+    const cellDay = d.getDate();
+    cells.push({
+      iso: `${cellYear}-${pad2(cellMonth)}-${pad2(cellDay)}` as ISODateString,
+      day: cellDay,
+      month: cellMonth,
+      year: cellYear,
+      inCurrentMonth: cellYear === year && cellMonth === month,
+    });
+  }
+  return cells;
+}
+
+function formatAgendaHeading(year: number, month: number, day: number): string {
+  const dt = new Date(year, month - 1, day);
+  const dow = VI_WEEKDAYS[dt.getDay()] ?? '';
+  return `${dow}, ${day} tháng ${month}`;
+}
+
 function getEventBarStyle(color: string) {
   if (color === 'amber') return qtaskStyles.eventBarAmber;
   if (color === 'green') return qtaskStyles.eventBarGreen;
-  if (color === 'purple') return qtaskStyles.eventBarPurple;
   return undefined;
 }
 
 export function QTaskCalendarView() {
-  const [selectedIso, setSelectedIso] = React.useState<ISODateString>(
-    () => getLocalDateIso() as ISODateString,
-  );
-  const [focusIso, setFocusIso] = React.useState<ISODateString>(
-    () => getLocalDateIso() as ISODateString,
-  );
+  const todayIso = getLocalDateIso() as ISODateString;
+  const [selectedIso, setSelectedIso] = React.useState<ISODateString>(todayIso);
+  const [visibleYm, setVisibleYm] = React.useState<{ year: number; month: number }>(() => {
+    const parts = parseIsoParts(todayIso);
+    return { year: parts.year, month: parts.month };
+  });
   const [eventOpen, setEventOpen] = React.useState(false);
   const [eventTitle, setEventTitle] = React.useState('');
   const [eventTitleError, setEventTitleError] = React.useState('');
@@ -80,7 +123,7 @@ export function QTaskCalendarView() {
   const eventNameRef = React.useRef<HTMLInputElement>(null);
 
   React.useEffect(() => {
-    const timer = window.setTimeout(() => setLoading(false), 240);
+    const timer = window.setTimeout(() => setLoading(false), 180);
     return () => window.clearTimeout(timer);
   }, []);
 
@@ -151,32 +194,37 @@ export function QTaskCalendarView() {
     };
   }, []);
 
-  if (loading) {
-    return (
-      <section aria-label="Lịch công việc QTask" {...stylex.props(qtaskStyles.page)}>
-        <LoadingSkeleton rows={5} label="Đang tải lịch công việc" />
-      </section>
-    );
+  const { year: selectedYear, month: selectedMonth, day: selectedDay } = parseIsoParts(selectedIso);
+  const allEvents = [...deadlineEvents, ...customEvents];
+  const eventsByDate = React.useMemo(() => {
+    const map = new Map<string, CalendarEventItem[]>();
+    for (const ev of allEvents) {
+      const key = `${ev.year}-${pad2(ev.month)}-${pad2(ev.day)}`;
+      const bucket = map.get(key) ?? [];
+      bucket.push(ev);
+      map.set(key, bucket);
+    }
+    return map;
+  }, [allEvents]);
+
+  const events = (eventsByDate.get(selectedIso) ?? []).toSorted((a, b) =>
+    a.time.localeCompare(b.time),
+  );
+  const monthCells = React.useMemo(
+    () => buildMonthGrid(visibleYm.year, visibleYm.month),
+    [visibleYm.year, visibleYm.month],
+  );
+
+  function shiftMonth(delta: number) {
+    const next = new Date(visibleYm.year, visibleYm.month - 1 + delta, 1);
+    setVisibleYm({ year: next.getFullYear(), month: next.getMonth() + 1 });
   }
 
-  const { year: selectedYear, month: selectedMonth, day: selectedDay } = parseIsoParts(selectedIso);
-  const { year: visibleYear, month: visibleMonth } = parseIsoParts(focusIso);
-
-  const allEvents = [...deadlineEvents, ...customEvents];
-  const events = allEvents
-    .filter(
-      (event) =>
-        event.year === selectedYear && event.month === selectedMonth && event.day === selectedDay,
-    )
-    .sort((a, b) => a.time.localeCompare(b.time));
-
-  const activeMonthEventDays = Array.from(
-    new Set(
-      allEvents
-        .filter((event) => event.year === visibleYear && event.month === visibleMonth)
-        .map((event) => event.day),
-    ),
-  ).sort((a, b) => a - b);
+  function jumpToToday() {
+    const parts = parseIsoParts(todayIso);
+    setVisibleYm({ year: parts.year, month: parts.month });
+    setSelectedIso(todayIso);
+  }
 
   function removeEvent(eventId: string) {
     if (canUseDevPersistence()) {
@@ -274,12 +322,12 @@ export function QTaskCalendarView() {
     <section aria-label="Lịch công việc QTask" {...stylex.props(qtaskStyles.page)}>
       <PageHeader
         title="Lịch công việc"
-        subtitle="Theo dõi lịch họp, hạn chót và các mốc quan trọng của công việc."
+        subtitle="Theo dõi lịch họp, công việc và các mốc thời hạn."
         actions={
           <Button
             variant="primary"
             label="Thêm sự kiện"
-            icon={<Plus size={16} strokeWidth={1.5} aria-hidden="true" />}
+            icon={<Plus size={16} strokeWidth={1.6} aria-hidden="true" />}
             onClick={() => setEventOpen(true)}
           />
         }
@@ -291,121 +339,161 @@ export function QTaskCalendarView() {
         </div>
       ) : null}
 
-      <div {...stylex.props(qtaskStyles.calendarLayout)}>
-        <Card padding={4}>
-          <VStack gap={4}>
-            <Calendar
-              mode="single"
-              value={selectedIso}
-              onChange={(nextIso) => {
-                setSelectedIso(nextIso);
-                setFocusIso(nextIso);
-              }}
-              focusDate={focusIso}
-              onFocusDateChange={setFocusIso}
-              weekStartsOn={1}
-            />
-
-            <VStack gap={2} xstyle={qtaskStyles.dividerTopBlock}>
-              <HStack gap={4} wrap="wrap">
-                <HStack gap={1.5} vAlign="center">
-                  <StatusDot variant="accent" label="Ngày đang chọn" aria-hidden="true" />
-                  <Text type="supporting" color="secondary">
-                    Ngày đang chọn
-                  </Text>
+      {loading ? (
+        <WorkspaceSkeleton
+          kpiCount={0}
+          tableTitle={`Tháng ${visibleYm.month}, ${visibleYm.year}`}
+          tableColumns={['T2', 'T3', 'T4', 'T5', 'T6', 'T7', 'CN']}
+          rows={5}
+          label="Đang tải lịch công việc"
+        />
+      ) : (
+        <div {...stylex.props(qtaskStyles.dashboardGrid)}>
+          <Card padding={5} xstyle={qtaskStyles.sectionCard}>
+            <div className="sapphire-cal-grid-wrap">
+              <div className="sapphire-cal-head">
+                <HStack gap={2} vAlign="center">
+                  <Heading level={2}>{`Tháng ${visibleYm.month}, ${visibleYm.year}`}</Heading>
                 </HStack>
                 <HStack gap={1.5} vAlign="center">
-                  <StatusDot variant="warning" label="Có sự kiện hoặc hạn chót" aria-hidden="true" />
-                  <Text type="supporting" color="secondary">
-                    Có sự kiện / hạn chót
-                  </Text>
+                  <IconButton
+                    variant="secondary"
+                    size="sm"
+                    label="Tháng trước"
+                    icon={<ChevronLeft size={16} strokeWidth={1.6} aria-hidden="true" />}
+                    onClick={() => shiftMonth(-1)}
+                  />
+                  <Button variant="ghost" size="sm" label="Hôm nay" onClick={jumpToToday} />
+                  <IconButton
+                    variant="secondary"
+                    size="sm"
+                    label="Tháng sau"
+                    icon={<ChevronRight size={16} strokeWidth={1.6} aria-hidden="true" />}
+                    onClick={() => shiftMonth(1)}
+                  />
                 </HStack>
-              </HStack>
+              </div>
 
-              {activeMonthEventDays.length > 0 ? (
-                <VStack gap={1.5}>
-                  <Text type="supporting" color="secondary">
-                    {`Ngày có lịch trong tháng ${visibleMonth}/${visibleYear}:`}
-                  </Text>
-                  <div {...stylex.props(qtaskStyles.calendarDateChips)}>
-                    {activeMonthEventDays.map((dayNum) => {
-                      const iso = `${visibleYear}-${pad2(visibleMonth)}-${pad2(dayNum)}` as ISODateString;
-                      return (
-                        <Button
-                          key={iso}
-                          variant={iso === selectedIso ? 'primary' : 'secondary'}
-                          size="sm"
-                          label={`${pad2(dayNum)}/${pad2(visibleMonth)}`}
-                          onClick={() => {
-                            setSelectedIso(iso);
-                            setFocusIso(iso);
-                          }}
-                        />
-                      );
-                    })}
-                  </div>
-                </VStack>
-              ) : null}
-            </VStack>
-          </VStack>
-        </Card>
-
-        <Card padding={5} xstyle={qtaskStyles.sectionCard}>
-          <VStack gap={4}>
-            <HStack gap={2} hAlign="between" vAlign="center" wrap="wrap">
-              <VStack gap={0.5}>
-                <Heading level={2}>Sự kiện trong ngày</Heading>
-                <Text type="supporting" color="secondary" hasTabularNumbers>
-                  {`Ngày ${pad2(selectedDay)}/${pad2(selectedMonth)}/${selectedYear}`}
-                </Text>
-              </VStack>
-              <Badge variant="neutral" label={`${events.length} mục`} />
-            </HStack>
-
-            {events.length > 0 ? (
-              <VStack gap={3}>
-                {events.map((item) => (
-                  <div key={item.id} {...stylex.props(qtaskStyles.eventRow)}>
-                    <span
-                      {...stylex.props(qtaskStyles.eventBar, getEventBarStyle(item.color))}
-                      aria-hidden="true"
-                    />
-                    <VStack gap={1} xstyle={qtaskStyles.flexGrowMinZero}>
-                      <Text size="sm" weight="semibold">
-                        {item.title}
-                      </Text>
-                      <HStack gap={2} vAlign="center" wrap="wrap">
-                        <Text type="supporting" color="secondary" hasTabularNumbers>
-                          {`${pad2(item.day)}/${pad2(item.month)} · ${item.time}`}
-                        </Text>
-                        <Badge
-                          variant={item.color === 'amber' ? 'warning' : 'info'}
-                          label={item.duration}
-                          icon={<Video size={12} aria-hidden="true" />}
-                        />
-                      </HStack>
-                    </VStack>
-                    {item.id.startsWith('evt-') ? (
-                      <IconButton
-                        variant="ghost"
-                        size="sm"
-                        label={`Xóa sự kiện ${item.title}`}
-                        icon={<Trash2 size={15} strokeWidth={1.5} aria-hidden="true" />}
-                        onClick={() => removeEvent(item.id)}
-                      />
-                    ) : null}
+              <div role="grid" aria-label={`Lịch tháng ${visibleYm.month} năm ${visibleYm.year}`} className="sapphire-cal-table">
+                {WEEKDAYS.map((dayName) => (
+                  <div key={dayName} role="columnheader" className="sapphire-cal-dow">
+                    {dayName}
                   </div>
                 ))}
-              </VStack>
-            ) : (
-              <EmptyState
-                title="Không có sự kiện trong ngày đã chọn"
-                description="Chọn ngày khác trên lịch hoặc nhấn Thêm sự kiện để tạo lịch mới."
-              />
-            )}
-          </VStack>
-        </Card>
-      </div>
+                {monthCells.map((cell) => {
+                  const cellEvents = eventsByDate.get(cell.iso) ?? [];
+                  const isSelected = cell.iso === selectedIso;
+                  const isToday = cell.iso === todayIso;
+                  return (
+                    <button
+                      key={cell.iso}
+                      type="button"
+                      aria-pressed={isSelected}
+                      aria-label={`Ngày ${cell.day} tháng ${cell.month} năm ${cell.year}${cellEvents.length > 0 ? `, ${cellEvents.length} sự kiện` : ''}`}
+                      className={[
+                        'sapphire-cal-cell',
+                        !cell.inCurrentMonth ? 'sapphire-cal-cell-outside' : '',
+                        isSelected ? 'sapphire-cal-cell-selected' : '',
+                        isToday ? 'sapphire-cal-cell-today' : '',
+                      ]
+                        .filter(Boolean)
+                        .join(' ')}
+                      onClick={() => {
+                        setSelectedIso(cell.iso);
+                        if (!cell.inCurrentMonth) {
+                          setVisibleYm({ year: cell.year, month: cell.month });
+                        }
+                      }}
+                    >
+                      <span className="sapphire-cal-cell-day">{cell.day}</span>
+                      {cellEvents.slice(0, 2).map((ev) => (
+                        <span
+                          key={ev.id}
+                          className={`sapphire-cal-pill${ev.color === 'amber' ? ' sapphire-cal-pill-warn' : ''}`}
+                        >
+                          {ev.title}
+                        </span>
+                      ))}
+                      {cellEvents.length > 2 ? (
+                        <Text type="supporting" color="secondary" hasTabularNumbers>
+                          {`+${cellEvents.length - 2}`}
+                        </Text>
+                      ) : null}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          </Card>
+
+          <Card padding={5} xstyle={qtaskStyles.sectionCard}>
+            <VStack gap={4}>
+              <HStack gap={2} hAlign="between" vAlign="start" wrap="wrap">
+                <VStack gap={0.5}>
+                  <Heading level={2}>{formatAgendaHeading(selectedYear, selectedMonth, selectedDay)}</Heading>
+                  <Text type="supporting" color="secondary">
+                    Chương trình trong ngày
+                  </Text>
+                </VStack>
+                {events.length > 0 ? <Badge variant="info" label={`${events.length} mục`} /> : null}
+              </HStack>
+
+              {events.length > 0 ? (
+                <VStack gap={3}>
+                  {events.map((item) => (
+                    <div key={item.id} {...stylex.props(qtaskStyles.eventRow)}>
+                      <span
+                        {...stylex.props(qtaskStyles.eventBar, getEventBarStyle(item.color))}
+                        aria-hidden="true"
+                      />
+                      <VStack gap={1} xstyle={qtaskStyles.flexGrowMinZero}>
+                        <Text size="sm" weight="semibold">
+                          {item.title}
+                        </Text>
+                        <HStack gap={2} vAlign="center" wrap="wrap">
+                          <Text type="supporting" color="secondary" hasTabularNumbers>
+                            {`${pad2(item.day)}/${pad2(item.month)} · ${item.time}`}
+                          </Text>
+                          <Badge
+                            variant={item.color === 'amber' ? 'warning' : 'info'}
+                            label={item.duration}
+                            icon={<Video size={12} aria-hidden="true" />}
+                          />
+                        </HStack>
+                      </VStack>
+                      {item.id.startsWith('evt-') ? (
+                        <IconButton
+                          variant="ghost"
+                          size="sm"
+                          label={`Xóa sự kiện ${item.title}`}
+                          icon={<Trash2 size={15} strokeWidth={1.5} aria-hidden="true" />}
+                          onClick={() => removeEvent(item.id)}
+                        />
+                      ) : null}
+                    </div>
+                  ))}
+                </VStack>
+              ) : (
+                <EmptyState
+                  inline
+                  icon={<CalendarDays size={20} strokeWidth={1.6} aria-hidden="true" />}
+                  title={selectedIso === todayIso ? 'Không có sự kiện hôm nay' : 'Không có sự kiện trong ngày'}
+                  description="Sắp xếp lịch làm việc bằng cách tạo một sự kiện mới."
+                  action={
+                    <Button
+                      variant="primary"
+                      size="sm"
+                      label="Tạo sự kiện mới"
+                      icon={<Plus size={15} strokeWidth={1.6} aria-hidden="true" />}
+                      onClick={() => setEventOpen(true)}
+                    />
+                  }
+                />
+              )}
+            </VStack>
+          </Card>
+        </div>
+      )}
 
       <Dialog
         isOpen={eventOpen}

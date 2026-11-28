@@ -1,7 +1,19 @@
 'use client';
 
 import * as React from 'react';
-import { Check, ChevronDown, ChevronUp, Plus, Search, Users, X } from 'lucide-react';
+import {
+  Calendar,
+  Check,
+  CheckSquare,
+  ChevronDown,
+  ChevronUp,
+  Clock,
+  Plus,
+  Search,
+  Users,
+  Wallet,
+  X,
+} from 'lucide-react';
 import { Badge, type BadgeVariant } from '@astryxdesign/core/Badge';
 import { Button } from '@astryxdesign/core/Button';
 import { Card } from '@astryxdesign/core/Card';
@@ -289,26 +301,32 @@ export function QhrmLeave({
             id: 'entitled',
             label: 'Phép năm được cấp',
             value: `${myBalance.entitledDays} ngày`,
-            note: 'Định mức phép năm hiện hành',
+            note: 'Định mức hiện hành',
+            icon: <Calendar size={16} strokeWidth={1.6} />,
+            tone: 'accent',
           },
           {
             id: 'used',
             label: 'Đã sử dụng',
             value: `${myBalance.usedDays} ngày`,
-            note: 'Đơn phép năm đã được duyệt',
+            note: 'Đơn đã được duyệt',
+            icon: <CheckSquare size={16} strokeWidth={1.6} />,
+            tone: 'info',
           },
           {
             id: 'pending',
             label: 'Đang chờ duyệt',
             value: `${myBalance.pendingDays} ngày`,
-            note: 'Tạm giữ cho đơn chờ xử lý',
+            note: 'Đang xử lý',
+            icon: <Clock size={16} strokeWidth={1.6} />,
             tone: myBalance.pendingDays > 0 ? 'warning' : 'neutral',
           },
           {
             id: 'remaining',
             label: 'Còn lại',
             value: `${myBalance.remainingDays} ngày`,
-            note: 'Số ngày phép năm có thể đăng ký',
+            note: 'Ngày phép có thể dùng',
+            icon: <Wallet size={16} strokeWidth={1.6} />,
             tone: 'success',
           },
         ]}
@@ -444,8 +462,19 @@ export function QhrmLeave({
               {filteredLeaves.length === 0 ? (
                 <div {...stylex.props(qhrmStyles.emptyPad)}>
                   <EmptyState
-                    title="Không có đơn nghỉ phép nào trong mục này"
-                    description="Thử chuyển thẻ trạng thái hoặc xóa bộ lọc tìm kiếm."
+                    inline
+                    icon={<Calendar size={20} strokeWidth={1.6} aria-hidden="true" />}
+                    title="Chưa có đơn nghỉ phép"
+                    description="Bạn có thể gửi đơn nghỉ phép mới hoặc kiểm tra lại bộ lọc."
+                    action={
+                      <Button
+                        variant="primary"
+                        size="sm"
+                        label="Gửi đơn nghỉ phép"
+                        icon={<Plus size={15} strokeWidth={1.6} aria-hidden="true" />}
+                        onClick={() => setCreateOpen(true)}
+                      />
+                    }
                   />
                 </div>
               ) : (

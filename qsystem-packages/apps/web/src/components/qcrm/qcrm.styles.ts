@@ -259,9 +259,22 @@ export const qcrmStyles = stylex.create({
     gridTemplateColumns: '1fr',
     gap: spacingVars['--spacing-3'],
     '@media (min-width: 760px)': {
-      gridTemplateColumns: 'repeat(3, minmax(0, 1fr))',
+      gridTemplateColumns: 'repeat(2, minmax(0, 1fr))',
       gap: `${spacingVars['--spacing-3']} ${spacingVars['--spacing-4']}`,
     },
+  },
+  reportSummaryBadgeRow: {
+    display: 'flex',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    gap: spacingVars['--spacing-2'],
+    paddingBlock: spacingVars['--spacing-2'],
+    paddingInline: spacingVars['--spacing-3'],
+    borderWidth: borderVars['--border-width'],
+    borderStyle: 'solid',
+    borderColor: colorVars['--color-border'],
+    borderRadius: radiusVars['--radius-element'],
+    backgroundColor: colorVars['--color-background-muted'],
   },
   quickNavGrid: {
     display: 'grid',

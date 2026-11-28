@@ -163,7 +163,9 @@ describe('QCRM separated workspace suite', () => {
   it('renders Tổng quan (/crm?muc=tong-quan) with KPI cards, closing opportunities, contact interactions, and sub-tab links', async () => {
     const { container } = renderCrm('tong-quan');
 
-    expect(await screen.findByRole('heading', { name: 'Tổng quan QCRM' })).toBeInTheDocument();
+    expect(
+      await screen.findByRole('heading', { name: 'Tổng quan QCRM' }, { timeout: 5000 }),
+    ).toBeInTheDocument();
     expect(container.querySelectorAll('select')).toHaveLength(0);
     expect(container.querySelector('[class*="qx-"], [class*="qs-"], [class*="crm-"]')).toBeNull();
     expect(screen.getByRole('link', { name: 'Cơ hội bán hàng' })).toBeInTheDocument();
@@ -282,13 +284,12 @@ describe('QCRM separated workspace suite', () => {
       .map((th) => th.textContent)
       .filter(Boolean);
     expect(headers).toEqual([
-      'Mã cơ hội',
-      'Tên cơ hội',
+      'Cơ hội',
       'Khách hàng',
       'Giá trị dự kiến',
       'Ngày dự kiến chốt',
       'Giai đoạn',
-      'Xác suất (%)',
+      'Xác suất',
       'Phụ trách',
     ]);
 
@@ -328,7 +329,7 @@ describe('QCRM separated workspace suite', () => {
 
     expect(await within(table).findByText('Hợp đồng mở rộng chi nhánh')).toBeInTheDocument();
     expect(within(table).getByText('CH-2009')).toBeInTheDocument();
-    expect(within(table).getByText('640.000.000 đ')).toBeInTheDocument();
+    expect(within(table).getByTitle('640.000.000 đ')).toBeInTheDocument();
 
     // Open detail drawer, edit value & notes, save, and advance stage
     await user.click(within(table).getByText('Hợp đồng mở rộng chi nhánh'));
@@ -339,7 +340,7 @@ describe('QCRM separated workspace suite', () => {
     await user.type(within(drawer).getByLabelText('Ghi chú trao đổi'), 'Đã xác nhận phạm vi kỹ thuật');
     await user.click(within(drawer).getByRole('button', { name: 'Lưu thay đổi' }));
     expect((await screen.findAllByText('Đã cập nhật cơ hội CH-2009')).length).toBeGreaterThanOrEqual(1);
-    expect(within(table).getByText('720.000.000 đ')).toBeInTheDocument();
+    expect(within(table).getByTitle('720.000.000 đ')).toBeInTheDocument();
 
     await user.click(within(drawer).getByRole('button', { name: 'Chuyển sang Đàm phán' }));
     expect((await screen.findAllByText('Đã chuyển CH-2009 sang Đàm phán')).length).toBeGreaterThanOrEqual(1);
@@ -367,13 +368,10 @@ describe('QCRM separated workspace suite', () => {
       .map((th) => th.textContent)
       .filter(Boolean);
     expect(headers).toEqual([
-      'Họ tên đầu mối',
-      'Vai trò / Chức vụ',
+      'Đầu mối / Chức vụ',
       'Khách hàng',
-      'Số điện thoại',
-      'Email',
-      'Vai trò đầu mối',
-      'Kênh chính',
+      'Thông tin liên hệ',
+      'Vai trò',
       'Tương tác gần nhất',
       'Phụ trách',
     ]);
@@ -436,7 +434,7 @@ describe('QCRM separated workspace suite', () => {
     expect(within(kpiRegion).getByText('Doanh thu đã chốt thành công')).toBeInTheDocument();
     expect(within(kpiRegion).getByText('Tỷ lệ thắng cơ hội')).toBeInTheDocument();
     expect(within(kpiRegion).getByText('Giá trị trung bình mỗi cơ hội')).toBeInTheDocument();
-    expect(within(kpiRegion).getByText('Số lượt tương tác đầu mối')).toBeInTheDocument();
+    expect(screen.getByText('Lượt tương tác đầu mối:')).toBeInTheDocument();
 
     // Verify dynamic values for "Tháng này" on 2026-11-17:
     // Open in Nov: CH-2001 (850M) + CH-2002 (420M) = 1.270.000.000 đ; Won in Nov: CH-2003 (680M) -> 100%

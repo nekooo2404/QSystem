@@ -1,7 +1,7 @@
 'use client';
 
 import * as React from 'react';
-import { Plus, Search } from 'lucide-react';
+import { Banknote, CheckCircle2, Plus, Search, Target, TrendingUp } from 'lucide-react';
 import { Avatar } from '@astryxdesign/core/Avatar';
 import { Badge, type BadgeVariant } from '@astryxdesign/core/Badge';
 import { Button } from '@astryxdesign/core/Button';
@@ -769,6 +769,7 @@ export function CrmOpportunitiesView({
             label: 'Cơ hội đang mở',
             value: formatViCount(openDeals.length),
             note: 'Trên 4 giai đoạn đang xử lý',
+            icon: <Target size={16} strokeWidth={1.75} aria-hidden="true" />,
           },
           {
             id: 'open-pipeline',
@@ -780,6 +781,7 @@ export function CrmOpportunitiesView({
               </Text>
             ),
             tone: 'info',
+            icon: <Banknote size={16} strokeWidth={1.75} aria-hidden="true" />,
           },
           {
             id: 'weighted-pipeline',
@@ -790,6 +792,7 @@ export function CrmOpportunitiesView({
                 {formatVnd(weightedPipelineVnd)}
               </Text>
             ),
+            icon: <TrendingUp size={16} strokeWidth={1.75} aria-hidden="true" />,
           },
           {
             id: 'won-deals',
@@ -801,6 +804,7 @@ export function CrmOpportunitiesView({
               </Text>
             ),
             tone: 'success',
+            icon: <CheckCircle2 size={16} strokeWidth={1.75} aria-hidden="true" />,
           },
         ]}
       />
@@ -870,10 +874,45 @@ export function CrmOpportunitiesView({
             <div id={panelId} role="tabpanel" aria-labelledby={`${tabIdPrefix}-${stageTab}`}>
               {visibleOpportunities.length === 0 ? (
                 <div {...stylex.props(qcrmStyles.emptyPad)}>
-                  <EmptyState title="Chưa có cơ hội nào khớp với bộ lọc hiện tại" />
+                  <EmptyState
+                    inline
+                    icon={<Target size={20} strokeWidth={1.6} aria-hidden="true" />}
+                    title={
+                      opportunities.length === 0
+                        ? 'Chưa có cơ hội bán hàng nào'
+                        : 'Chưa có cơ hội nào khớp với bộ lọc hiện tại'
+                    }
+                    description={
+                      opportunities.length === 0
+                        ? 'Ghi nhận cơ hội mới để theo dõi giá trị pipeline và tiến độ chốt hợp đồng.'
+                        : 'Thử chuyển giai đoạn hoặc xóa từ khóa tìm kiếm để xem toàn bộ danh sách.'
+                    }
+                    action={
+                      opportunities.length === 0 ? (
+                        <Button
+                          variant="primary"
+                          size="sm"
+                          label="Thêm cơ hội"
+                          icon={<Plus size={15} strokeWidth={1.6} aria-hidden="true" />}
+                          onClick={() => setCreating(true)}
+                        />
+                      ) : (
+                        <Button
+                          variant="secondary"
+                          size="sm"
+                          label="Xóa bộ lọc"
+                          onClick={() => {
+                            setStageTab('all');
+                            setOwnerFilter('all');
+                            setSearch('');
+                          }}
+                        />
+                      )
+                    }
+                  />
                 </div>
               ) : (
-                <div {...stylex.props(qcrmStyles.tableScroll)}>
+                <div tabIndex={0} {...stylex.props(qcrmStyles.tableScroll)}>
                   <Table
                     density="balanced"
                     dividers="rows"
@@ -882,13 +921,12 @@ export function CrmOpportunitiesView({
                   >
                     <TableHeader>
                       <TableRow isHeaderRow>
-                        <TableHeaderCell>Mã cơ hội</TableHeaderCell>
-                        <TableHeaderCell>Tên cơ hội</TableHeaderCell>
+                        <TableHeaderCell>Cơ hội</TableHeaderCell>
                         {!isSplitOpen ? <TableHeaderCell>Khách hàng</TableHeaderCell> : null}
                         <TableHeaderCell>Giá trị dự kiến</TableHeaderCell>
                         {!isSplitOpen ? <TableHeaderCell>Ngày dự kiến chốt</TableHeaderCell> : null}
                         <TableHeaderCell>Giai đoạn</TableHeaderCell>
-                        {!isSplitOpen ? <TableHeaderCell>Xác suất (%)</TableHeaderCell> : null}
+                        {!isSplitOpen ? <TableHeaderCell>Xác suất</TableHeaderCell> : null}
                         {!isSplitOpen ? <TableHeaderCell>Phụ trách</TableHeaderCell> : null}
                         <TableHeaderCell aria-label="Thao tác" />
                       </TableRow>
@@ -917,11 +955,6 @@ export function CrmOpportunitiesView({
                               setDetailOppId(opp.id);
                             }}
                           >
-                            <TableCell xstyle={qcrmStyles.nowrapCell}>
-                              <Text type="code" size="sm" weight="semibold" hasTabularNumbers>
-                                {opp.code}
-                              </Text>
-                            </TableCell>
                             <TableCell xstyle={qcrmStyles.titleColCell}>
                               <button
                                 type="button"
@@ -934,13 +967,16 @@ export function CrmOpportunitiesView({
                               >
                                 {opp.name}
                               </button>
-                              {isSplitOpen ? (
-                                <div {...stylex.props(qcrmStyles.cellSubtext)}>
+                              <div {...stylex.props(qcrmStyles.cellSubtext)}>
+                                <Text type="code" size="sm" color="secondary" hasTabularNumbers>
+                                  {opp.code}
+                                </Text>
+                                {isSplitOpen ? (
                                   <Text type="supporting" color="secondary">
-                                    {opp.customerName}
+                                    {` · ${opp.customerName}`}
                                   </Text>
-                                </div>
-                              ) : null}
+                                ) : null}
+                              </div>
                             </TableCell>
                             {!isSplitOpen ? (
                               <TableCell>
@@ -948,9 +984,11 @@ export function CrmOpportunitiesView({
                               </TableCell>
                             ) : null}
                             <TableCell xstyle={qcrmStyles.nowrapCell}>
-                              <Text size="sm" weight="semibold" hasTabularNumbers>
-                                {formatVnd(opp.amountVnd)}
-                              </Text>
+                              <span title={formatVnd(opp.amountVnd)}>
+                                <Text size="sm" weight="semibold" hasTabularNumbers>
+                                  {formatVndCompact(opp.amountVnd)}
+                                </Text>
+                              </span>
                             </TableCell>
                             {!isSplitOpen ? (
                               <TableCell xstyle={qcrmStyles.nowrapCell}>

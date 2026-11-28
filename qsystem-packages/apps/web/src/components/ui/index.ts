@@ -9,13 +9,20 @@ export type {
   ToastVariant,
 } from './ToastHost';
 
-export { EmptyState, ErrorState, LoadingSkeleton, PageState } from './PageState';
+export {
+  EmptyState,
+  ErrorState,
+  LoadingSkeleton,
+  PageState,
+  WorkspaceSkeleton,
+} from './PageState';
 export type {
   EmptyStateProps,
   ErrorStateProps,
   LoadingSkeletonProps,
   PageStateKind,
   PageStateProps,
+  WorkspaceSkeletonProps,
 } from './PageState';
 
 export { PageHeader } from './PageHeader';

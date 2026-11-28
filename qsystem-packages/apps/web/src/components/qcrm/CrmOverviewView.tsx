@@ -2,7 +2,7 @@
 
 import * as React from 'react';
 import NextLink from 'next/link';
-import { ArrowRight } from 'lucide-react';
+import { ArrowRight, BarChart3, Building2, CheckSquare, Phone, Target } from 'lucide-react';
 import { Badge, type BadgeVariant } from '@astryxdesign/core/Badge';
 import { Button } from '@astryxdesign/core/Button';
 import { Card } from '@astryxdesign/core/Card';
@@ -114,16 +114,21 @@ export function CrmOverviewView({
     <section aria-label="Tổng quan QCRM" {...stylex.props(qcrmStyles.page)}>
       <PageHeader
         title="Tổng quan QCRM"
-        subtitle="Toàn cảnh khách hàng, giá trị pipeline đang mở, cơ hội sắp chốt và tương tác đầu mối"
+        subtitle="Theo dõi cơ hội, doanh thu và tương tác khách hàng."
         actions={
           <>
-            <Button as={NextLink} href="/crm" variant="secondary" label="Khách hàng" />
-            <Button as={NextLink} href="/crm?muc=lien-he" variant="secondary" label="Liên hệ" />
-            <Button as={NextLink} href="/crm?muc=bao-cao" variant="secondary" label="Báo cáo" />
+            <Button
+              as={NextLink}
+              href="/crm?muc=bao-cao"
+              variant="secondary"
+              icon={<BarChart3 size={15} strokeWidth={1.6} aria-hidden="true" />}
+              label="Báo cáo"
+            />
             <Button
               as={NextLink}
               href="/crm?muc=co-hoi"
               variant="primary"
+              icon={<ArrowRight size={15} strokeWidth={1.6} aria-hidden="true" />}
               label="Cơ hội bán hàng"
             />
           </>
@@ -142,6 +147,8 @@ export function CrmOverviewView({
                 {`${formatViCount(enterpriseCount)} doanh nghiệp · ${formatViCount(customers.length - enterpriseCount)} cá nhân`}
               </Text>
             ),
+            icon: <Building2 size={16} strokeWidth={1.6} />,
+            tone: 'accent',
           },
           {
             id: 'open-pipeline',
@@ -149,9 +156,10 @@ export function CrmOverviewView({
             value: formatVndCompact(openPipelineVnd),
             note: (
               <Text type="supporting" color="secondary" hasTabularNumbers>
-                {`${formatViCount(openDeals.length)} cơ hội đang mở · ${formatVnd(openPipelineVnd)}`}
+                {`${formatViCount(openDeals.length)} cơ hội · ${formatVnd(openPipelineVnd)}`}
               </Text>
             ),
+            icon: <Target size={16} strokeWidth={1.6} />,
             tone: 'info',
           },
           {
@@ -160,9 +168,10 @@ export function CrmOverviewView({
             value: formatViCount(wonDeals.length),
             note: (
               <Text type="supporting" color="secondary" hasTabularNumbers>
-                {`Doanh thu: ${formatVndCompact(wonRevenueVnd)}`}
+                {`Doanh thu ${formatVndCompact(wonRevenueVnd)}`}
               </Text>
             ),
+            icon: <CheckSquare size={16} strokeWidth={1.6} />,
             tone: 'success',
           },
           {
@@ -174,6 +183,8 @@ export function CrmOverviewView({
                 {`Gồm ${formatViCount(primaryContactCount)} đầu mối chính`}
               </Text>
             ),
+            icon: <Phone size={16} strokeWidth={1.6} />,
+            tone: 'info',
           },
         ]}
       />
@@ -183,9 +194,9 @@ export function CrmOverviewView({
           <VStack gap={4}>
             <div {...stylex.props(qcrmStyles.overviewCardHead)}>
               <VStack gap={1}>
-                <Heading level={2}>Phân bổ cơ hội theo giai đoạn</Heading>
-                <Text as="p" type="supporting" color="secondary">
-                  Cấu trúc giá trị dự kiến và tỷ trọng qua từng bước bán hàng
+                <Heading level={2}>Giá trị cơ hội theo giai đoạn</Heading>
+                <Text as="p" type="supporting" color="secondary" hasTabularNumbers>
+                  {`Tổng giá trị ${formatVndCompact(openPipelineVnd + wonRevenueVnd + lostValueVnd)} · ${formatViCount(opportunities.length)} cơ hội`}
                 </Text>
               </VStack>
               <Link as={NextLink} href="/crm?muc=bao-cao" size="sm" weight="medium">
@@ -370,7 +381,7 @@ export function CrmOverviewView({
             </div>
 
             {upcomingOpportunities.length === 0 ? (
-              <EmptyState title="Chưa có cơ hội đang mở sắp đến hạn chốt" />
+              <EmptyState inline icon={<Target size={20} strokeWidth={1.6} />} title="Chưa có cơ hội đang mở sắp đến hạn chốt" />
             ) : (
               <ul {...stylex.props(qcrmStyles.overviewList)}>
                 {upcomingOpportunities.map((opp, index) => (
@@ -423,7 +434,7 @@ export function CrmOverviewView({
             </div>
 
             {recentContacts.length === 0 ? (
-              <EmptyState title="Chưa có tương tác đầu mối nào được ghi nhận" />
+              <EmptyState inline icon={<Phone size={20} strokeWidth={1.6} />} title="Chưa có tương tác đầu mối nào được ghi nhận" />
             ) : (
               <ul {...stylex.props(qcrmStyles.overviewList)}>
                 {recentContacts.map((ct, index) => (

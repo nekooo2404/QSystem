@@ -252,7 +252,7 @@ describe('ThemeProvider', () => {
     expect(css).toContain('--font-family-code: var(--qs-font-mono, "IBM Plex Mono"');
     expect(css).toContain('--color-accent: light-dark(#2c568f, #79adf6);');
     expect(css).toContain('--color-on-accent: light-dark(#ffffff, #0c1119);');
-    expect(css).toContain('--color-skeleton: light-dark(#ced5df, #455265);');
+    expect(css).toContain('--color-skeleton: light-dark(#dce5f0, #1e2e46);');
     expect(css).toContain('--color-track: var(--color-skeleton);');
   });
 });

@@ -110,7 +110,7 @@ const WORKSPACES: WorkspaceProfile[] = [
 
 const MODULE_NAV_BY_ID: Record<ModuleId, { navLabel: string; nav: NavItem[] }> = {
   qtask: {
-    navLabel: 'QTask / Điều hướng',
+    navLabel: 'Điều hướng',
     nav: [
       { label: 'Tổng quan', href: '/?muc=tong-quan', icon: Home, match: '/?tong-quan' },
       { label: 'Tất cả công việc', href: '/', icon: SquareCheck, match: '/' },
@@ -121,7 +121,7 @@ const MODULE_NAV_BY_ID: Record<ModuleId, { navLabel: string; nav: NavItem[] }> =
     ],
   },
   qhrm: {
-    navLabel: 'QHRM / Điều hướng',
+    navLabel: 'Điều hướng',
     nav: [
       { label: 'Tổng quan', href: '/org?muc=tong-quan', icon: Home, match: '/org?tong-quan' },
       { label: 'Danh bạ nhân sự', href: '/org', icon: UserRound, match: '/org' },
@@ -135,7 +135,7 @@ const MODULE_NAV_BY_ID: Record<ModuleId, { navLabel: string; nav: NavItem[] }> =
     ],
   },
   qcrm: {
-    navLabel: 'QCRM / Điều hướng',
+    navLabel: 'Điều hướng',
     nav: [
       { label: 'Tổng quan', href: '/crm?muc=tong-quan', icon: Home, match: '/crm?tong-quan' },
       { label: 'Khách hàng', href: '/crm', icon: Building2, match: '/crm' },
@@ -145,7 +145,7 @@ const MODULE_NAV_BY_ID: Record<ModuleId, { navLabel: string; nav: NavItem[] }> =
     ],
   },
   qsocial: {
-    navLabel: 'QSocial / Điều hướng',
+    navLabel: 'Điều hướng',
     nav: [
       { label: 'Bảng tin', href: '/social', icon: Newspaper, match: '/social' },
       { label: 'Thông báo chung', href: '/social?muc=thong-bao', icon: Megaphone, match: '/social?thong-bao' },
@@ -167,7 +167,7 @@ const SYSTEM_NAV: ModuleDef = {
   id: 'system',
   name: 'QSystem',
   home: '/files',
-  navLabel: 'Hệ thống / Điều hướng',
+  navLabel: 'Điều hướng',
   nav: [
     { label: 'Tài liệu', href: '/files', icon: FileText, match: '/files' },
     { label: 'Thông báo', href: '/notifications', icon: Bell, match: '/notifications' },
@@ -176,9 +176,9 @@ const SYSTEM_NAV: ModuleDef = {
 
 const ACCOUNT_NAV: ModuleDef = {
   id: 'account',
-  name: 'QSystem',
+  name: 'Tài khoản',
   home: '/account',
-  navLabel: 'Tài khoản / Điều hướng',
+  navLabel: 'Điều hướng',
   nav: [
     { label: 'Thông tin cá nhân', href: '/account', icon: User, match: '/account' },
   ],
@@ -188,7 +188,7 @@ const SETTING_NAV: ModuleDef = {
   id: 'setting',
   name: 'Cài đặt',
   home: '/setting',
-  navLabel: 'Cài đặt / Điều hướng',
+  navLabel: 'Điều hướng',
   nav: [
     { label: 'Giao diện hiển thị', href: '/setting', icon: Palette, match: '/setting' },
     { label: 'Bảo mật & đăng nhập', href: '/setting?muc=bao-mat', icon: KeyRound, match: '/setting?bao-mat' },
@@ -441,8 +441,20 @@ export function AppWorkspaceShell({ children, me: propMe, allowedModuleIds }: Ap
   }
 
   const unread = countUnread(items);
-  const current = contextualNav.nav.find((item) => item.match === matchKey);
-  const crumb = resolvePageTitle(cleanPathname) ?? [contextualNav.name, current?.label ?? contextualNav.nav[0].label];
+  const normalizedMatchKey = cleanPathname.startsWith('/social/groups/')
+    ? '/social?nhom'
+    : cleanPathname.startsWith('/social/profile/')
+      ? '/social'
+      : matchKey;
+  const current = contextualNav.nav.find((item) => item.match === normalizedMatchKey);
+  const crumb =
+    resolvePageTitle(cleanPathname) ??
+    [
+      contextualNav.name,
+      cleanPathname.startsWith('/social/profile/')
+        ? 'Trang cá nhân'
+        : (current?.label ?? contextualNav.nav[0].label),
+    ];
   const contextualHrefs = new Set(contextualNav.nav.map((item) => item.href));
   const visibleShortcuts = SHORTCUTS.filter(
     (item) =>
@@ -474,7 +486,7 @@ export function AppWorkspaceShell({ children, me: propMe, allowedModuleIds }: Ap
         label={item.label}
         href={item.href}
         icon={<Icon size={18} strokeWidth={1.5} aria-hidden="true" />}
-        isSelected={item.match === matchKey}
+        isSelected={item.match === normalizedMatchKey}
         endContent={count !== null && count !== undefined && count > 0 ? <Badge variant="info" label={count} /> : undefined}
         onClick={() => setNavOpen(false)}
       />
@@ -601,15 +613,14 @@ export function AppWorkspaceShell({ children, me: propMe, allowedModuleIds }: Ap
       heading={isBelowLg ? mobileTopHeading : undefined}
       startContent={
         <div {...stylex.props(shellStyles.topStartCluster)}>
-          <AppLauncher
-            activeModuleId={module?.id ?? null}
-            activeModuleName={module?.name ?? null}
-            role={me?.role}
-            allowedModuleIds={allowedModuleIds}
-          />
           <div {...stylex.props(shellStyles.breadcrumbWrap)}>
             <Breadcrumbs label="Breadcrumb">
-              <BreadcrumbItem>{crumb[0]}</BreadcrumbItem>
+              <BreadcrumbItem href="/?muc=tong-quan">
+                <span aria-label="Trang chủ" {...stylex.props(shellStyles.breadcrumbHomeLink)}>
+                  <Home size={15} strokeWidth={1.6} aria-hidden="true" />
+                </span>
+              </BreadcrumbItem>
+              <BreadcrumbItem href={contextualNav.home}>{crumb[0]}</BreadcrumbItem>
               <BreadcrumbItem isCurrent>{crumb[1]}</BreadcrumbItem>
             </Breadcrumbs>
           </div>
@@ -685,11 +696,36 @@ export function AppWorkspaceShell({ children, me: propMe, allowedModuleIds }: Ap
     />
   );
 
+  const sideModuleIcon =
+    contextualNav.id === 'setting' ? (
+      <Settings size={17} strokeWidth={1.6} aria-hidden="true" />
+    ) : contextualNav.id === 'account' ? (
+      <User size={17} strokeWidth={1.6} aria-hidden="true" />
+    ) : undefined;
+
+  const sideNavTopContent = (
+    <div {...stylex.props(shellStyles.sideTopStack)}>
+      {workspaceMenu}
+      <div {...stylex.props(shellStyles.sideModuleBlock)}>
+        <p {...stylex.props(shellStyles.sideEyebrow)}>Phân hệ</p>
+        <AppLauncher
+          variant="sidebar"
+          activeModuleId={module?.id ?? null}
+          activeModuleName={module?.name ?? contextualNav.name}
+          activeIcon={sideModuleIcon}
+          role={me?.role}
+          allowedModuleIds={allowedModuleIds}
+          onNavigate={() => setNavOpen(false)}
+        />
+      </div>
+    </div>
+  );
+
   const sideNavNode = (
     <SideNav
       aria-label="Điều hướng chính"
       header={sideNavHeader}
-      topContent={workspaceMenu}
+      topContent={sideNavTopContent}
       footer={sideNavFooter}
     >
       <SideNavSection title={contextualNav.navLabel}>

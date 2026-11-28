@@ -186,14 +186,45 @@ export function ForgetPasswordView() {
               <span>{backLabel}</span>
             </NextLink>
 
-            <VStack gap={1}>
-              <Heading id="forget-password-title" level={1}>
-                {headingTitle}
-              </Heading>
-              <Text as="p" type="supporting" color="secondary">
-                {supportingText}
-              </Text>
+            <VStack gap={3}>
+              <span aria-hidden="true" {...stylex.props(loginStyles.authIconBadge)}>
+                {step === 'otp' ? (
+                  <KeyRound size={18} strokeWidth={1.7} aria-hidden="true" />
+                ) : (
+                  <Mail size={18} strokeWidth={1.7} aria-hidden="true" />
+                )}
+              </span>
+              <VStack gap={1}>
+                <Heading id="forget-password-title" level={1}>
+                  {headingTitle}
+                </Heading>
+                <Text as="p" type="supporting" color="secondary">
+                  {supportingText}
+                </Text>
+              </VStack>
             </VStack>
+
+            <ol aria-label="Tiến trình khôi phục mật khẩu" {...stylex.props(authStyles.stepper)}>
+              <li
+                aria-current={step === 'email' ? 'step' : undefined}
+                {...stylex.props(
+                  authStyles.stepPill,
+                  step === 'email' ? authStyles.stepPillActive : authStyles.stepPillDone,
+                )}
+              >
+                1. Email
+              </li>
+              <li
+                aria-current={step === 'otp' ? 'step' : undefined}
+                {...stylex.props(
+                  authStyles.stepPill,
+                  step === 'otp' && authStyles.stepPillActive,
+                )}
+              >
+                2. Xác minh
+              </li>
+              <li {...stylex.props(authStyles.stepPill)}>3. Mật khẩu</li>
+            </ol>
 
             {step === 'otp' ? (
               <VStack gap={4} width="100%">

@@ -95,6 +95,7 @@ let fail = false;
 
 beforeEach(() => {
   Object.defineProperty(window, 'innerWidth', { configurable: true, value: 1440 });
+  window.localStorage.clear();
   fail = false;
   mockSearchParams = new URLSearchParams();
   mockReplace.mockClear();
@@ -183,7 +184,7 @@ describe('QhrmDirectory & QHRM modules', () => {
     await user.click(screen.getByRole('button', { name: 'Thao tác với Phạm Bảo Châu' }));
     const openMenu1 = document.querySelector<HTMLElement>('[data-astryx-layer-root][data-popover-open="true"]');
     expect(openMenu1).not.toBeNull();
-    await user.click(within(openMenu1!).getByRole('menuitem', { name: 'Xem hồ sơ chi tiết' }));
+    await user.click(within(openMenu1!).getByRole('menuitem', { name: 'Xem thông tin nhanh' }));
     const dialog = await screen.findByRole('dialog');
     expect(within(dialog).getByText('Giám đốc')).toBeInTheDocument();
     const closeButtons = within(dialog).getAllByRole('button', { name: /Đóng/ });
@@ -284,7 +285,9 @@ describe('QhrmDirectory & QHRM modules', () => {
 
     // Check in at 08:15 (Đúng giờ)
     await user.click(screen.getByRole('button', { name: 'Chấm công vào ca' }));
-    expect(await screen.findByText(/Đã chấm công vào ca lúc 08:15/)).toBeInTheDocument();
+    expect(
+      (await screen.findAllByText(/Đã chấm công vào ca lúc 08:15/)).length,
+    ).toBeGreaterThanOrEqual(1);
     const checkInCard = screen.getByLabelText('Chấm công cá nhân hôm nay');
     expect(within(checkInCard).getByText('08:15')).toBeInTheDocument();
     expect(within(checkInCard).getByText('Đúng giờ')).toBeInTheDocument();
@@ -292,7 +295,9 @@ describe('QhrmDirectory & QHRM modules', () => {
     // Check out at 17:45 (9,5 giờ)
     vi.setSystemTime(new Date(2026, 10, 17, 17, 45, 0));
     await user.click(screen.getByRole('button', { name: 'Chấm công ra ca' }));
-    expect(await screen.findByText(/Đã chấm công ra ca lúc 17:45/)).toBeInTheDocument();
+    expect(
+      (await screen.findAllByText(/Đã chấm công ra ca lúc 17:45/)).length,
+    ).toBeGreaterThanOrEqual(1);
     expect(within(checkInCard).getByText('17:45')).toBeInTheDocument();
     expect(within(checkInCard).getAllByText('9,5 giờ').length).toBeGreaterThanOrEqual(1);
 
@@ -369,7 +374,9 @@ describe('QhrmDirectory & QHRM modules', () => {
     // Pending days incremented from 0 -> 1, remaining 10 -> 9
     expect(within(balanceRegion).getByText('1 ngày')).toBeInTheDocument();
     expect(within(balanceRegion).getByText('9 ngày')).toBeInTheDocument();
-    expect(await screen.findByText(/Đã gửi đơn nghỉ phép NP-1005/)).toBeInTheDocument();
+    expect(
+      (await screen.findAllByText(/Đã gửi đơn nghỉ phép NP-1005/)).length,
+    ).toBeGreaterThanOrEqual(1);
     unmount();
 
     // Now render as DIRECTOR to reject NP-1002 (restoring balance) and approve NP-1005 (updating attendance & balance)
@@ -383,11 +390,15 @@ describe('QhrmDirectory & QHRM modules', () => {
     expect(await within(rejectModal).findByText('Vui lòng nhập lý do từ chối đơn.')).toBeInTheDocument();
     await user.type(within(rejectModal).getByLabelText(/Lý do từ chối/), 'Cần hoàn tất bàn giao');
     await user.click(within(rejectModal).getByRole('button', { name: 'Xác nhận từ chối' }));
-    expect(await screen.findByText(/Đã từ chối đơn NP-1002/)).toBeInTheDocument();
+    expect(
+      (await screen.findAllByText(/Đã từ chối đơn NP-1002/)).length,
+    ).toBeGreaterThanOrEqual(1);
 
     // Approve NP-1005 (Nguyễn Minh Tuấn's today leave)
     await user.click(screen.getByRole('button', { name: 'Duyệt đơn NP-1005' }));
-    expect(await screen.findByText(/Đã duyệt đơn NP-1005 và cập nhật bảng chấm công/)).toBeInTheDocument();
+    expect(
+      (await screen.findAllByText(/Đã duyệt đơn NP-1005 và cập nhật bảng chấm công/)).length,
+    ).toBeGreaterThanOrEqual(1);
 
     // Filter using Tabs ("Đã duyệt" and "Từ chối") and Loại phép custom Selector
     await user.click(screen.getByRole('tab', { name: /Đã duyệt/ }));
@@ -500,7 +511,7 @@ describe('QHRM Astryx UI migration verification', () => {
     await user.click(screen.getByRole('button', { name: 'Thao tác với Phạm Bảo Châu' }));
     const openRowMenu = document.querySelector<HTMLElement>('[data-astryx-layer-root][data-popover-open="true"]');
     expect(openRowMenu).not.toBeNull();
-    await user.click(within(openRowMenu!).getByRole('menuitem', { name: 'Xem hồ sơ chi tiết' }));
+    await user.click(within(openRowMenu!).getByRole('menuitem', { name: 'Xem thông tin nhanh' }));
     const detailDialog = await screen.findByRole('dialog');
     expect(within(detailDialog).getByText('Giám đốc')).toBeInTheDocument();
     await user.click(within(detailDialog).getAllByRole('button', { name: /Đóng/ })[0]!);

@@ -5,6 +5,7 @@ import Link from 'next/link';
 import {
   ArrowRight,
   BarChart3,
+  Bell,
   Bookmark,
   Check,
   Clock,
@@ -27,6 +28,7 @@ import { VisuallyHidden } from '@astryxdesign/core/VisuallyHidden';
 import { VStack } from '@astryxdesign/core/VStack';
 import * as stylex from '@stylexjs/stylex';
 import {
+  EmptyState,
   ErrorState,
   LoadingSkeleton,
   PageHeader,
@@ -440,6 +442,15 @@ export function NotificationsView({ embedded = false }: NotificationsViewProps) 
 
       <div {...stylex.props(notificationsStyles.grid)}>
         <Card padding={0} xstyle={notificationsStyles.listCard}>
+          <div
+            style={{
+              paddingBlock: 14,
+              paddingInline: 20,
+              borderBottom: '1px solid var(--color-border)',
+            }}
+          >
+            <Heading level={embedded ? 3 : 2}>Hộp thư thông báo</Heading>
+          </div>
           <div {...stylex.props(notificationsStyles.tabsWrap)}>
             <TabList
               value={tab}
@@ -494,9 +505,12 @@ export function NotificationsView({ embedded = false }: NotificationsViewProps) 
               <ul aria-label="Danh sách thông báo" {...stylex.props(notificationsStyles.itemsList)}>
                 {visible.length === 0 ? (
                   <li {...stylex.props(notificationsStyles.stateWrap)}>
-                    <Text as="p" color="secondary" justify="center">
-                      Không có thông báo nào trong mục này.
-                    </Text>
+                    <EmptyState
+                      inline
+                      icon={<Bell size={20} strokeWidth={1.6} aria-hidden="true" />}
+                      title="Bạn đã cập nhật mọi thông báo"
+                      description="Thông báo mới từ công việc, nhân sự, khách hàng và bảng tin sẽ xuất hiện tại đây."
+                    />
                   </li>
                 ) : (
                   visible.map((row) => {

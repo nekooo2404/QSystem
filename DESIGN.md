@@ -73,19 +73,20 @@ Chủ đề `qsystemTheme` (`apps/web/src/themes/qsystem.ts`) kế thừa `stone
 | `--color-accent` | `#2C568F` | `#79ADF6` | Nút chính, điểm nhấn thương hiệu QTS Sapphire-Navy, thanh tiến độ, `accent-color`, `caret-color` |
 | `--color-on-accent` | `#FFFFFF` | `#0C1119` | Chữ/icon đặt trên nền `--color-accent` |
 | `--color-accent-muted` | `light-dark()` OKLCH | `light-dark()` OKLCH | Nền nhấn nhẹ, vùng chọn văn bản (`::selection`), mục đang chọn |
-| `--color-background-body` | Nền trang `stone` sáng | Nền trang `stone` tối | Nền khung ứng dụng toàn cục |
-| `--color-background-surface` | Nền thẻ nâng sáng | Nền thẻ nâng tối | `<Card>`, `<Drawer>`, `<Dialog>`, bảng dữ liệu, ô nhập liệu |
-| `--color-background-muted` | Nền phụ sáng | Nền phụ tối | Đầu bảng (`thead`), thẻ trạng thái rỗng, vùng phụ |
-| `--color-text-primary` | Chữ chính tương phản ≥ 7:1 | Chữ chính tương phản ≥ 7:1 | Tiêu đề, nội dung chính, giá trị KPI |
-| `--color-text-secondary` | Chữ phụ tương phản ≥ 4.5:1 | Chữ phụ tương phản ≥ 4.5:1 | Mô tả phụ, nhãn cột, ngày giờ, thanh cuộn |
-| `--color-border` | Đường viền tinh tế sáng | Đường viền tinh tế tối | Viền thẻ, viền bảng, đường phân cách (`border-bottom`) |
-| `--color-border-emphasized` | Viền nhấn sáng | Viền nhấn tối | Trạng thái hover ô nhập, phân tách khối nhấn |
+| `--color-background-body` | `#F2F6FB` (Cool Ice) | `#090F1A` (Sapphire Ink 0) | Nền khung ứng dụng toàn cục |
+| `--color-background-card` / `--color-background-surface` | `#FFFFFF` | `#111B2B` (Sapphire Ink 1) | `<Card>`, `<Drawer>`, `<Dialog>`, bảng dữ liệu, ô nhập liệu |
+| `--color-background-muted` | `#EBF1F8` | `#172438` (Sapphire Ink 2) | Đầu bảng (`thead`), ô phụ, vùng trạng thái rỗng |
+| `--color-background-popover` | `#FFFFFF` | `#142134` (Sapphire Ink 3) | Popover, dropdown, trình đơn nổi |
+| `--color-text-primary` | `#0F1C2E` (≥ 7:1) | `#F1F5FB` (≥ 7:1) | Tiêu đề, nội dung chính, giá trị KPI |
+| `--color-text-secondary` | `#52647C` (≥ 4.5:1) | `#8D9FB8` (≥ 4.5:1) | Mô tả phụ, nhãn cột, ngày giờ, thanh cuộn |
+| `--color-border` | `#DCE5F0` | `#1F2E44` | Viền thẻ, viền bảng, đường phân cách (`border-bottom`) |
+| `--color-border-emphasized` | `#C4D3E4` | `#2E425F` | Trạng thái hover ô nhập, phân tách khối nhấn |
 | `--color-success` / `--color-text-green` | `#157339` | Cân bằng OKLCH AA | Đã duyệt, Hoàn tất, Đang hiệu lực, Đang hoạt động |
 | `--color-warning` / `--color-text-yellow` | `#A14808` | Cân bằng OKLCH AA | Chờ duyệt, Sắp hết hạn, Đi muộn, Nháp |
 | `--color-error` / `--color-text-red` | `#B91C1C` | Cân bằng OKLCH AA | Từ chối, Lưu giữ pháp lý, Hành động xóa |
 | `--color-info` / `--color-text-blue` | `#2C568F` | Cân bằng OKLCH AA | Thông tin, Đã chốt, Đang diễn ra |
 
-- **Chế độ hiển thị (`apps/web/src/lib/theme.tsx`):** Mặc định `'dark'` + preset `'qsystem'`; hỗ trợ `'dark' | 'light' | 'system'` và 3 preset `'qsystem' | 'stone' | 'neutral'` tại `/account` với script chặn FOUC (`THEME_SCRIPT`) và `:root { color-scheme: light dark; }`.
+- **Chế độ hiển thị (`apps/web/src/lib/theme.tsx`):** Mặc định `'dark'` + preset `'qsystem'`; hỗ trợ `'dark' | 'light' | 'system'` và 3 preset `'qsystem' | 'stone' | 'neutral'` với thẻ xem trước giao diện (dùng `color-scheme: only light / only dark` kèm nền và chữ tường minh) tại `/setting` cùng script chặn FOUC (`THEME_SCRIPT`) và `:root { color-scheme: light dark; }`.
 - **Quy tắc bắt buộc:** Chỉ sử dụng token `--color-*` hợp lệ trong `src/themes/qsystem.css`. Tuyệt đối không dùng biến không tồn tại (`--astryx-*`, `--color-border-subtle`) hay mã màu hex cứng từ nền tảng ngoài.
 
 ---
@@ -142,14 +143,14 @@ Ba họ chữ hỗ trợ đầy đủ tiếng Việt tải qua `next/font/google
 
 | Thành phần | Đường dẫn | Quy chuẩn & Hành vi |
 | :--- | :--- | :--- |
-| **AppWorkspaceShell** | `components/shell/AppWorkspaceShell.tsx` | Thanh bên điều hướng theo phân hệ (QTask, QHRM, QCRM, QSocial), thanh trên gồm `AppLauncher`, `Breadcrumbs`, tìm nhanh `Ctrl+K`, Messenger Popover, `NotificationPopover`, menu tài khoản. |
+| **AppWorkspaceShell** | `components/shell/AppWorkspaceShell.tsx` | Thanh bên điều hướng theo phân hệ (QTask, QHRM, QCRM, QSocial) tích hợp bộ chuyển phân hệ `AppLauncher variant="sidebar"` ngay dưới khối `QTS Workspace` cùng vạch nhấn trái `3px` cho mục đang chọn; thanh trên gồm `Breadcrumbs`, tìm nhanh `Ctrl+K`, Messenger Popover, `NotificationPopover`, menu tài khoản. |
 | **PageHeader** | `components/ui/PageHeader.tsx` | Tiêu đề trang (`Heading level={1}`), mô tả ngắn gọn và cụm hành động phải bọc dòng gọn gàng (`flex-wrap`). |
-| **KpiGrid / KpiCard** | `components/ui/KpiGrid.tsx` | Tối đa 4 chỉ số cốt lõi mỗi nhóm với `tabular-nums`, chú thích ngắn và lưới tự thích ứng. |
+| **KpiGrid / KpiCard** | `components/ui/KpiGrid.tsx` | Tối đa 4 chỉ số cốt lõi mỗi nhóm với `tabular-nums`, hộp biểu tượng Sapphire `32×32px` tùy chọn, chú thích chỉ hiển thị xu hướng khi có dữ liệu xác thực. |
 | **DetailDrawer** | `components/ui/DetailDrawer.tsx` | Kiến trúc hai chế độ (`>= 1280px`: inline `390px` `role="region"`; `< 1280px`: overlay `<Drawer>` có scrim, đóng bằng `Escape`). Nội dung con dùng `.qhrm-drawer-section` phẳng. |
 | **Responsive Tables** | `globals.css` (`.qhrm-timesheet-table`, `.qhrm-data-table`) | Bọc trong `.qhrm-responsive-table-wrap` (`container-type: inline-size`, `tabIndex={0}`, `role="region"`, `<caption className="qsocial-sr-only">`). Cột 1 dùng `<th scope="row">` dính trái; ở `@container (width < 680px)` chuyển dạng thẻ với `data-label` tương ứng từng bảng và `overflow: clip`. |
 | **Form Controls** | `@astryxdesign/core/TextInput`, `.qhrm-field-control` | Dùng `TextInput` cho nhập chữ/số; dùng `.qhrm-field-control` (`min-height: 36px`) cho `<select>`, `<input type="date|month|datetime-local">` thay vì tái sử dụng composer textarea. |
 | **Progress Bars** | `globals.css` (`.qhrm-progress`) | Dùng thẻ `<progress>` chuẩn HTML5 với `aria-label` rõ ràng và kiểu thống nhất cả Light/Dark. |
-| **PageState** | `components/ui/PageState.tsx` | Hợp nhất 4 trạng thái `loading` (`LoadingSkeleton`), `empty` (`EmptyState`, hỗ trợ `inline` khi đặt trong `Card`), `error` (`ErrorState` + thử lại), `ready`. |
+| **PageState & WorkspaceSkeleton** | `components/ui/PageState.tsx` | Hợp nhất `LoadingSkeleton`, `WorkspaceSkeleton` (giữ nguyên cấu trúc KPI + khung bảng khi tải), `EmptyState` (có hộp biểu tượng, mô tả, CTA, hỗ trợ `inline` trong `Card`) và `ErrorState`. |
 | **Modal Dialogs** | `@astryxdesign/core/Dialog`, `<dialog>` (`StoriesBar`, `MediaGallery`) | Hỗ trợ `overscroll-behavior: contain` trên `dialog:modal` và `dialog::backdrop`, `closedby="any"` + đồng bộ sự kiện `onClose` với React state. |
 
 ---

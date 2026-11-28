@@ -2,15 +2,22 @@
 
 import * as React from 'react';
 import {
+  Banknote,
   Calculator,
+  Calendar,
   CheckCircle2,
+  CheckSquare,
   CreditCard,
   Download,
   FileSpreadsheet,
+  Info,
   Lock,
+  Plus,
   Save,
+  ShieldCheck,
 } from 'lucide-react';
 import { Badge, type BadgeVariant } from '@astryxdesign/core/Badge';
+import { Banner } from '@astryxdesign/core/Banner';
 import { Button } from '@astryxdesign/core/Button';
 import { Card } from '@astryxdesign/core/Card';
 import { Heading } from '@astryxdesign/core/Heading';
@@ -21,8 +28,8 @@ import {
   DetailDrawer,
   EmptyState,
   KpiGrid,
-  LoadingSkeleton,
   PageHeader,
+  WorkspaceSkeleton,
   toast,
 } from '../ui';
 import {
@@ -331,6 +338,12 @@ export function QhrmPayroll({ me }: QhrmPayrollProps) {
         }
       />
 
+      <Banner
+        status="info"
+        title={`Kỳ lương tháng ${month.split('-').reverse().join('/')}`}
+        description="Kiểm tra dữ liệu chấm công, hợp đồng, phụ cấp và bảo hiểm trước khi lập bảng lương."
+      />
+
       {period ? (
         <KpiGrid
           ariaLabel={`Tổng hợp kỳ lương tháng ${month}`}
@@ -340,42 +353,86 @@ export function QhrmPayroll({ me }: QhrmPayrollProps) {
               label: 'Tổng quỹ lương (Gross)',
               value: formatVnd(totals.gross),
               note: `${payslips.length} nhân sự · ${period.standardWorkDays} ngày công chuẩn`,
+              icon: <Banknote size={16} strokeWidth={1.6} />,
+              tone: 'accent',
             },
             {
               id: 'payroll-net',
               label: 'Tổng thực lĩnh (Net)',
               value: formatVnd(totals.net),
               note: 'Sau BHXH/BHYT/BHTN & thuế TNCN',
+              icon: <CheckSquare size={16} strokeWidth={1.6} />,
+              tone: 'success',
             },
             {
               id: 'payroll-er-ins',
               label: 'BH phần doanh nghiệp (21.5%)',
               value: formatVnd(totals.erIns),
               note: 'BHXH 17.5% · BHYT 3% · BHTN 1%',
+              icon: <ShieldCheck size={16} strokeWidth={1.6} />,
+              tone: 'info',
             },
             {
               id: 'payroll-pit',
               label: 'Tổng thuế TNCN khấu trừ',
               value: formatVnd(totals.pit),
               note: 'Biểu thuế lũy tiến 7 bậc (5%–35%)',
+              icon: <Calculator size={16} strokeWidth={1.6} />,
+              tone: 'warning',
             },
           ]}
         />
       ) : null}
 
       <Card padding={0}>
+        <div
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: 12,
+            padding: '14px 20px',
+            borderBottom: '1px solid var(--color-border)',
+          }}
+        >
+          <Heading level={2}>{`Bảng lương tháng ${month.split('-').reverse().join('/')}`}</Heading>
+          {period ? (
+            <Badge
+              variant={statusBadgeVariant(period.status)}
+              label={HRM_PAYROLL_STATUS_LABELS[period.status]}
+            />
+          ) : null}
+        </div>
         {loading ? (
           <div style={{ padding: 20 }}>
-            <LoadingSkeleton rows={5} label="Đang tải bảng lương" />
+            <WorkspaceSkeleton
+              kpiCount={0}
+              tableColumns={['Nhân sự', 'Công', 'Gross', 'BH NLĐ', 'Thực lĩnh (Net)']}
+              rows={4}
+              label="Đang tải bảng lương"
+            />
           </div>
         ) : !period || payslips.length === 0 ? (
           <EmptyState
             inline
-            title={`Chưa có bảng lương tháng ${month}`}
+            icon={<Banknote size={20} strokeWidth={1.6} aria-hidden="true" />}
+            title="Chưa có bảng lương tháng này"
             description={
               canManage
-                ? 'Nhấn "Tạo bảng lương" để hệ thống tự động tổng hợp lương hợp đồng, giờ OT đã duyệt, BHXH/BHYT/BHTN và thuế TNCN.'
+                ? 'Tạo kỳ lương mới để tổng hợp dữ liệu, rà soát và chốt bảng lương.'
                 : 'Phòng nhân sự chưa khởi tạo kỳ lương cho tháng này.'
+            }
+            action={
+              canManage ? (
+                <Button
+                  variant="primary"
+                  size="sm"
+                  icon={<Plus size={15} strokeWidth={1.6} aria-hidden="true" />}
+                  label={generating ? 'Đang tính lương...' : 'Tạo bảng lương'}
+                  isDisabled={generating}
+                  onClick={() => void handleGenerate()}
+                />
+              ) : undefined
             }
           />
         ) : (
@@ -447,6 +504,80 @@ export function QhrmPayroll({ me }: QhrmPayrollProps) {
             </table>
           </div>
         )}
+      </Card>
+
+      <Card padding={5}>
+        <div style={{ display: 'grid', gap: 16 }}>
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, flexWrap: 'wrap' }}>
+            <Heading level={2}>Quy trình xử lý kỳ lương</Heading>
+            <Text type="supporting" color="secondary">
+              <Info size={13} aria-hidden="true" style={{ verticalAlign: 'middle', marginRight: 5 }} />
+              Luồng chuẩn theo Luật Lao động & Thuế TNCN Việt Nam
+            </Text>
+          </div>
+          <div
+            style={{
+              display: 'grid',
+              gridTemplateColumns: 'repeat(auto-fit, minmax(min(210px, 100%), 1fr))',
+              gap: 16,
+            }}
+          >
+            {[
+              {
+                step: '1. Tạo bảng lương',
+                desc: 'Chọn kỳ và tổng hợp chấm công, hợp đồng, OT.',
+                icon: <Calendar size={16} strokeWidth={1.6} aria-hidden="true" />,
+                done: Boolean(period),
+              },
+              {
+                step: '2. Kiểm tra',
+                desc: 'Rà soát kết quả tính BHXH/BHYT/BHTN & thuế TNCN.',
+                icon: <CheckSquare size={16} strokeWidth={1.6} aria-hidden="true" />,
+                done: period?.status === 'FINALIZED' || period?.status === 'PAID',
+              },
+              {
+                step: '3. Chốt & xuất',
+                desc: 'Xác nhận chi trả và xuất phiếu lương CSV.',
+                icon: <Download size={16} strokeWidth={1.6} aria-hidden="true" />,
+                done: period?.status === 'PAID',
+              },
+            ].map((item) => (
+              <div
+                key={item.step}
+                style={{
+                  display: 'grid',
+                  gap: 8,
+                  padding: 14,
+                  borderRadius: 10,
+                  border: `1px solid ${item.done ? 'var(--color-border-emphasized)' : 'var(--color-border)'}`,
+                  background: 'var(--color-background-muted)',
+                }}
+              >
+                <span
+                  aria-hidden="true"
+                  style={{
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    width: 32,
+                    height: 32,
+                    borderRadius: 8,
+                    background: 'var(--color-accent-muted)',
+                    color: 'var(--color-icon-accent)',
+                  }}
+                >
+                  {item.icon}
+                </span>
+                <Text size="sm" weight="semibold">
+                  {item.step}
+                </Text>
+                <Text type="supporting" color="secondary">
+                  {item.desc}
+                </Text>
+              </div>
+            ))}
+          </div>
+        </div>
       </Card>
 
       <DetailDrawer

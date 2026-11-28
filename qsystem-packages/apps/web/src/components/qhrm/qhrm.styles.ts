@@ -48,8 +48,8 @@ export const qhrmStyles = stylex.create({
     gap: spacingVars['--spacing-4'],
     alignItems: 'start',
     minWidth: 0,
-    '@media (min-width: 960px)': {
-      gridTemplateColumns: '248px minmax(0, 1fr)',
+    '@media (min-width: 1200px)': {
+      gridTemplateColumns: '236px minmax(0, 1fr)',
     },
   },
   deptSidebar: {

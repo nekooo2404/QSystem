@@ -6,10 +6,13 @@ import { Badge } from '@astryxdesign/core/Badge';
 import { Button } from '@astryxdesign/core/Button';
 import { Card } from '@astryxdesign/core/Card';
 import { Heading } from '@astryxdesign/core/Heading';
+import { Tab, TabList } from '@astryxdesign/core/TabList';
 import { Text } from '@astryxdesign/core/Text';
 import { TextInput } from '@astryxdesign/core/TextInput';
+import * as stylex from '@stylexjs/stylex';
 import type { MeResponse } from '@qsystem/contracts';
 import { EmptyState, LoadingSkeleton, toast } from '../ui';
+import { qsocialStyles } from './qsocial.styles';
 import {
   createSocialEvent,
   deleteSocialEvent,
@@ -45,17 +48,33 @@ function formatEventDate(iso: string): string {
 
 export interface EventsPanelProps {
   me: MeResponse;
+  createOpen?: boolean;
+  onCreateOpenChange?: (open: boolean) => void;
 }
 
-export function EventsPanel({ me }: EventsPanelProps) {
+export function EventsPanel({ me, createOpen, onCreateOpenChange }: EventsPanelProps) {
   const [events, setEvents] = React.useState<SocialEventItem[]>([]);
   const [loading, setLoading] = React.useState(true);
-  const [showCreate, setShowCreate] = React.useState(false);
+  const [internalShowCreate, setInternalShowCreate] = React.useState(false);
+  const [eventTab, setEventTab] = React.useState<'upcoming' | 'past'>('upcoming');
   const [title, setTitle] = React.useState('');
   const [location, setLocation] = React.useState('');
   const [startsAtLocal, setStartsAtLocal] = React.useState('');
   const [description, setDescription] = React.useState('');
   const [submitting, setSubmitting] = React.useState(false);
+
+  const tabIdPrefix = React.useId();
+  const panelId = React.useId();
+
+  const showCreate = createOpen ?? internalShowCreate;
+  const setShowCreate = React.useCallback(
+    (next: boolean | ((prev: boolean) => boolean)) => {
+      const resolved = typeof next === 'function' ? next(showCreate) : next;
+      setInternalShowCreate(resolved);
+      onCreateOpenChange?.(resolved);
+    },
+    [onCreateOpenChange, showCreate],
+  );
 
   const loadEvents = React.useCallback(() => {
     setLoading(true);
@@ -126,27 +145,28 @@ export function EventsPanel({ me }: EventsPanelProps) {
     }
   }
 
-  return (
-    <div style={{ display: 'grid', gap: 14 }}>
-      <Card padding={4}>
-        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10 }}>
-          <div>
-            <Heading level={2}>Sự kiện nội bộ</Heading>
-            <Text as="p" size="sm" color="secondary">
-              Lịch hội thảo, teambuilding, sinh nhật quý và hoạt động toàn công ty.
-            </Text>
-          </div>
-          <Button
-            variant="primary"
-            size="sm"
-            label={showCreate ? 'Đóng biểu mẫu' : 'Tạo sự kiện'}
-            icon={showCreate ? <X size={14} /> : <Plus size={14} />}
-            onClick={() => setShowCreate((v) => !v)}
-          />
-        </div>
+  const nowMs = Date.now();
+  const upcomingEvents = events.filter((ev) => new Date(ev.startsAt).getTime() >= nowMs);
+  const pastEvents = events.filter((ev) => new Date(ev.startsAt).getTime() < nowMs);
+  const visibleEvents = eventTab === 'upcoming' ? upcomingEvents : pastEvents;
 
-        {showCreate ? (
-          <form onSubmit={handleCreate} style={{ display: 'grid', gap: 10, marginTop: 14 }}>
+  return (
+    <div style={{ display: 'grid', gap: 16 }}>
+      {showCreate ? (
+        <Card padding={0} xstyle={qsocialStyles.sectionCard}>
+          <div {...stylex.props(qsocialStyles.sectionCardHead)}>
+            <Heading level={2} xstyle={qsocialStyles.panelTitle}>
+              Tạo sự kiện mới
+            </Heading>
+            <Button
+              variant="ghost"
+              size="sm"
+              label="Đóng"
+              icon={<X size={14} strokeWidth={1.6} aria-hidden="true" />}
+              onClick={() => setShowCreate(false)}
+            />
+          </div>
+          <form onSubmit={handleCreate} {...stylex.props(qsocialStyles.sectionCardBody)}>
             <TextInput
               type="text"
               size="md"
@@ -191,7 +211,8 @@ export function EventsPanel({ me }: EventsPanelProps) {
                 onChange={(e) => setDescription(e.target.value)}
               />
             </label>
-            <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
+            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
+              <Button variant="secondary" size="sm" label="Hủy" onClick={() => setShowCreate(false)} />
               <Button
                 type="submit"
                 variant="primary"
@@ -201,87 +222,145 @@ export function EventsPanel({ me }: EventsPanelProps) {
               />
             </div>
           </form>
-        ) : null}
-      </Card>
+        </Card>
+      ) : null}
 
-      {loading ? (
-        <LoadingSkeleton rows={3} label="Đang tải danh sách sự kiện" />
-      ) : events.length === 0 ? (
-        <EmptyState
-          title="Chưa có sự kiện nội bộ nào"
-          description="Tạo sự kiện đầu tiên để mời đồng nghiệp đăng ký tham gia."
-        />
-      ) : (
-        events.map((ev) => (
-          <Card key={ev.id} padding={4}>
-            <div style={{ display: 'grid', gap: 10 }}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 10 }}>
-                <div style={{ display: 'grid', gap: 4 }}>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-                    <Heading level={3}>{ev.title}</Heading>
-                    {ev.myRsvp === 'GOING' ? <Badge variant="success" label="Đã tham gia" /> : null}
-                    {ev.myRsvp === 'INTERESTED' ? <Badge variant="info" label="Quan tâm" /> : null}
-                  </div>
-                  <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap', alignItems: 'center' }}>
-                    <Text as="span" size="sm" color="secondary" style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
-                      <CalendarDays size={14} aria-hidden="true" />
-                      {formatEventDate(ev.startsAt)}
-                    </Text>
-                    {ev.location ? (
-                      <Text as="span" size="sm" color="secondary" style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
-                        <MapPin size={14} aria-hidden="true" />
-                        {ev.location}
-                      </Text>
+      <Card padding={0} xstyle={qsocialStyles.sectionCard}>
+        <div {...stylex.props(qsocialStyles.sectionCardHead)}>
+          <Heading level={2} xstyle={qsocialStyles.panelTitle}>
+            Lịch sự kiện
+          </Heading>
+          <Badge variant="neutral" label={`${visibleEvents.length}`} />
+        </div>
+        <div {...stylex.props(qsocialStyles.sectionCardTabsBar)}>
+          <TabList
+            value={eventTab}
+            onChange={(val) => setEventTab(val as 'upcoming' | 'past')}
+            size="sm"
+            role="tablist"
+            aria-label="Phân loại lịch sự kiện"
+          >
+            <Tab
+              id={`${tabIdPrefix}-upcoming`}
+              value="upcoming"
+              label="Sắp tới"
+              panelId={panelId}
+            />
+            <Tab
+              id={`${tabIdPrefix}-past`}
+              value="past"
+              label="Đã diễn ra"
+              panelId={panelId}
+            />
+          </TabList>
+        </div>
+
+        <div id={panelId} role="tabpanel" aria-labelledby={`${tabIdPrefix}-${eventTab}`}>
+          {loading ? (
+            <div {...stylex.props(qsocialStyles.sectionCardBody)}>
+              <LoadingSkeleton rows={3} label="Đang tải danh sách sự kiện" />
+            </div>
+          ) : visibleEvents.length === 0 ? (
+            <div {...stylex.props(qsocialStyles.sectionCardBody)}>
+              <EmptyState
+                inline
+                icon={<CalendarDays size={20} strokeWidth={1.6} aria-hidden="true" />}
+                title={
+                  eventTab === 'upcoming'
+                    ? 'Chưa có sự kiện nội bộ'
+                    : 'Chưa có sự kiện đã diễn ra'
+                }
+                description="Tạo sự kiện đầu tiên để chia sẻ lịch họp hoặc hoạt động cùng đồng nghiệp."
+                action={
+                  <Button
+                    variant="primary"
+                    size="sm"
+                    label="Tạo sự kiện"
+                    icon={<Plus size={15} strokeWidth={1.6} aria-hidden="true" />}
+                    onClick={() => setShowCreate(true)}
+                  />
+                }
+              />
+            </div>
+          ) : (
+            visibleEvents.map((ev, idx) => (
+              <div
+                key={ev.id}
+                {...stylex.props(
+                  qsocialStyles.listRowItem,
+                  idx === visibleEvents.length - 1 && qsocialStyles.listRowItemLast,
+                )}
+              >
+                <div style={{ display: 'grid', gap: 10 }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 10 }}>
+                    <div style={{ display: 'grid', gap: 4 }}>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                        <Heading level={3}>{ev.title}</Heading>
+                        {ev.myRsvp === 'GOING' ? <Badge variant="success" label="Đã tham gia" /> : null}
+                        {ev.myRsvp === 'INTERESTED' ? <Badge variant="info" label="Quan tâm" /> : null}
+                      </div>
+                      <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap', alignItems: 'center' }}>
+                        <Text as="span" size="sm" color="secondary" style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                          <CalendarDays size={14} aria-hidden="true" />
+                          {formatEventDate(ev.startsAt)}
+                        </Text>
+                        {ev.location ? (
+                          <Text as="span" size="sm" color="secondary" style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                            <MapPin size={14} aria-hidden="true" />
+                            {ev.location}
+                          </Text>
+                        ) : null}
+                      </div>
+                    </div>
+                    {ev.organizerId === me.id || me.role === 'DIRECTOR' ? (
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        label="Xóa"
+                        icon={<Trash2 size={14} />}
+                        onClick={() => void handleDelete(ev.id)}
+                      />
                     ) : null}
                   </div>
+
+                  {ev.description ? (
+                    <Text as="p" size="sm" color="primary">
+                      {ev.description}
+                    </Text>
+                  ) : null}
+
+                  <Text as="p" size="sm" color="secondary" hasTabularNumbers>
+                    Tổ chức bởi {ev.organizerName} · {ev.goingCount} người tham gia · {ev.interestedCount} người quan tâm
+                  </Text>
+
+                  <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                    <Button
+                      variant={ev.myRsvp === 'GOING' ? 'primary' : 'secondary'}
+                      size="sm"
+                      label="Tham gia"
+                      icon={<Check size={14} />}
+                      onClick={() => void handleRsvp(ev.id, 'GOING')}
+                    />
+                    <Button
+                      variant={ev.myRsvp === 'INTERESTED' ? 'primary' : 'ghost'}
+                      size="sm"
+                      label="Quan tâm"
+                      icon={<Star size={14} />}
+                      onClick={() => void handleRsvp(ev.id, 'INTERESTED')}
+                    />
+                    <Button
+                      variant={ev.myRsvp === 'NOT_GOING' ? 'secondary' : 'ghost'}
+                      size="sm"
+                      label="Không tham gia"
+                      onClick={() => void handleRsvp(ev.id, 'NOT_GOING')}
+                    />
+                  </div>
                 </div>
-                {ev.organizerId === me.id || me.role === 'DIRECTOR' ? (
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    label="Xóa"
-                    icon={<Trash2 size={14} />}
-                    onClick={() => void handleDelete(ev.id)}
-                  />
-                ) : null}
               </div>
-
-              {ev.description ? (
-                <Text as="p" size="sm" color="primary">
-                  {ev.description}
-                </Text>
-              ) : null}
-
-              <Text as="p" size="sm" color="secondary">
-                Tổ chức bởi {ev.organizerName} · {ev.goingCount} người tham gia · {ev.interestedCount} người quan tâm
-              </Text>
-
-              <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-                <Button
-                  variant={ev.myRsvp === 'GOING' ? 'primary' : 'secondary'}
-                  size="sm"
-                  label="Tham gia"
-                  icon={<Check size={14} />}
-                  onClick={() => void handleRsvp(ev.id, 'GOING')}
-                />
-                <Button
-                  variant={ev.myRsvp === 'INTERESTED' ? 'primary' : 'ghost'}
-                  size="sm"
-                  label="Quan tâm"
-                  icon={<Star size={14} />}
-                  onClick={() => void handleRsvp(ev.id, 'INTERESTED')}
-                />
-                <Button
-                  variant={ev.myRsvp === 'NOT_GOING' ? 'secondary' : 'ghost'}
-                  size="sm"
-                  label="Không tham gia"
-                  onClick={() => void handleRsvp(ev.id, 'NOT_GOING')}
-                />
-              </div>
-            </div>
-          </Card>
-        ))
-      )}
+            ))
+          )}
+        </div>
+      </Card>
     </div>
   );
 }

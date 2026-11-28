@@ -139,13 +139,18 @@ export default function LoginPage() {
       <AuthShell>
         <Card padding={6} elevation="low" xstyle={loginStyles.card} aria-labelledby="login-title">
             <VStack gap={5} width="100%">
-              <VStack gap={1}>
-                <Heading id="login-title" level={1}>
-                  Đăng nhập
-                </Heading>
-                <Text as="p" type="supporting" color="secondary">
-                  Sử dụng tài khoản công việc để truy cập hệ thống
-                </Text>
+              <VStack gap={3}>
+                <span aria-hidden="true" {...stylex.props(loginStyles.authIconBadge)}>
+                  <Lock size={18} strokeWidth={1.7} aria-hidden="true" />
+                </span>
+                <VStack gap={1}>
+                  <Heading id="login-title" level={1}>
+                    Chào mừng trở lại
+                  </Heading>
+                  <Text as="p" type="supporting" color="secondary">
+                    Đăng nhập bằng tài khoản công việc để tiếp tục.
+                  </Text>
+                </VStack>
               </VStack>
 
               <form onSubmit={handleSubmit} noValidate aria-labelledby="login-title" {...stylex.props(loginStyles.form)}>
@@ -161,7 +166,7 @@ export default function LoginPage() {
                   hasAutoCorrect={false}
                   autoCapitalize="none"
                   enterKeyHint="next"
-                  placeholder="Nhập email của bạn"
+                  placeholder="ten@congty.vn"
                   width="100%"
                   startIcon={<Mail size={18} strokeWidth={1.5} aria-hidden="true" />}
                   value={email}

@@ -148,14 +148,44 @@ export function ResetPasswordView() {
             <span>{backLabel}</span>
           </NextLink>
 
-          <VStack gap={1}>
-            <Heading id="reset-password-title" level={1}>
-              Đặt lại mật khẩu
-            </Heading>
-            <Text as="p" type="supporting" color="secondary">
-              {supportingText}
-            </Text>
+          <VStack gap={3}>
+            <span aria-hidden="true" {...stylex.props(loginStyles.authIconBadge)}>
+              <KeyRound size={18} strokeWidth={1.7} aria-hidden="true" />
+            </span>
+            <VStack gap={1}>
+              <Heading id="reset-password-title" level={1}>
+                Đặt lại mật khẩu
+              </Heading>
+              <Text as="p" type="supporting" color="secondary">
+                {supportingText}
+              </Text>
+            </VStack>
           </VStack>
+
+          <ol aria-label="Tiến trình khôi phục mật khẩu" {...stylex.props(authStyles.stepper)}>
+            <li
+              {...stylex.props(
+                authStyles.stepPill,
+                isOtpVerified && authStyles.stepPillDone,
+              )}
+            >
+              1. Email
+            </li>
+            <li
+              {...stylex.props(
+                authStyles.stepPill,
+                isOtpVerified && authStyles.stepPillDone,
+              )}
+            >
+              2. Xác minh
+            </li>
+            <li
+              aria-current="step"
+              {...stylex.props(authStyles.stepPill, authStyles.stepPillActive)}
+            >
+              3. Mật khẩu
+            </li>
+          </ol>
 
           {!verificationChecked ? null : submitted ? (
             <VStack gap={4} width="100%">

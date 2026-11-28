@@ -45,6 +45,7 @@ import { VStack } from '@astryxdesign/core/VStack';
 import * as stylex from '@stylexjs/stylex';
 import {
   ConfirmDialog,
+  EmptyState,
   ErrorState,
   LoadingSkeleton,
   PageHeader,
@@ -765,12 +766,43 @@ export default function FilesPage() {
         />
       );
     }
+    const isCompletelyEmpty = baseRows.length === 0;
     return (
-      <Text as="p" color="secondary" justify="center">
-        {baseRows.length === 0
-          ? 'Chưa có tệp nào'
-          : 'Không tìm thấy tài liệu phù hợp với bộ lọc hiện tại.'}
-      </Text>
+      <EmptyState
+        inline
+        icon={<FileText size={20} strokeWidth={1.6} aria-hidden="true" />}
+        title={isCompletelyEmpty ? 'Chưa có tệp nào' : 'Không tìm thấy tài liệu phù hợp'}
+        description={
+          isCompletelyEmpty
+            ? 'Tải lên tệp đầu tiên hoặc tạo thư mục để sắp xếp tài liệu làm việc.'
+            : 'Thử thay đổi từ khóa tìm kiếm, định dạng hoặc thẻ phân loại.'
+        }
+        action={
+          isCompletelyEmpty ? (
+            <Button
+              type="button"
+              variant="primary"
+              size="sm"
+              label="Tải tệp lên"
+              icon={<Upload size={15} strokeWidth={1.6} aria-hidden="true" />}
+              onClick={() => inputRef.current?.click()}
+            />
+          ) : (
+            <Button
+              type="button"
+              variant="secondary"
+              size="sm"
+              label="Xóa bộ lọc"
+              onClick={() => {
+                setTab('all');
+                setQuery('');
+                setTypeFilter('ALL');
+                setSelectedFolder(null);
+              }}
+            />
+          )
+        }
+      />
     );
   };
 
@@ -783,7 +815,7 @@ export default function FilesPage() {
     <section aria-label="Tài liệu" {...stylex.props(filesStyles.page)}>
       <PageHeader
         title="Tài liệu"
-        subtitle="Lưu trữ và chia sẻ tài liệu an toàn giữa các phân hệ"
+        subtitle="Lưu trữ, tìm kiếm và chia sẻ tệp trong các phân hệ."
         actions={
           <HStack gap={2} wrap="wrap">
             <Button
@@ -822,144 +854,143 @@ export default function FilesPage() {
         }
       />
 
-      <div {...stylex.props(filesStyles.toolbar)}>
-        <TabList
-          value={tab}
-          onChange={(nextTab) => setTab(nextTab as ScopeTab)}
-          size="md"
-          hasDivider
-          role="tablist"
-          aria-label="Phân loại tài liệu"
-          xstyle={filesStyles.tabs}
-        >
-          {TABS.map((t) => (
-            <Tab
-              key={t.id}
-              id={`${tabIdPrefix}-${t.id}`}
-              value={t.id}
-              label={t.label}
-              panelId={panelId}
-            />
-          ))}
-        </TabList>
-
-        <form
-          role="search"
-          onSubmit={(event) => event.preventDefault()}
-          {...stylex.props(filesStyles.searchForm)}
-        >
-          <TextInput
-            type="search"
-            label="Tìm tài liệu"
-            isLabelHidden
-            width="100%"
-            placeholder="Tìm tài liệu..."
-            value={query}
-            onChange={setQuery}
-            hasSpellCheck={false}
-            hasAutoCorrect={false}
-            hasClear
-            startIcon={<Search size={14} strokeWidth={1.7} aria-hidden="true" />}
-          />
-        </form>
-      </div>
-
-      <div
-        id={panelId}
-        role="tabpanel"
-        aria-labelledby={`${tabIdPrefix}-${tab}`}
-      >
-        <VStack gap={5}>
-          {folders.length > 0 ? (
-            <section aria-label="Thư mục được truy cập gần đây" {...stylex.props(filesStyles.foldersSection)}>
-              <div {...stylex.props(filesStyles.foldersHeader)}>
-                <Heading level={2} type="display-3" weight="semibold">
-                  Thư mục được truy cập gần đây
-                </Heading>
-                <Breadcrumbs label="Đường dẫn thư mục" variant="supporting">
-                  <BreadcrumbItem
-                    isCurrent={!activeFolder}
-                    onClick={() => setSelectedFolder(null)}
+      <VStack gap={5}>
+        {folders.length > 0 ? (
+          <section aria-label="Thư mục được truy cập gần đây" {...stylex.props(filesStyles.foldersSection)}>
+            <div {...stylex.props(filesStyles.foldersHeader)}>
+              <Heading level={2} type="display-3" weight="semibold">
+                Thư mục được truy cập gần đây
+              </Heading>
+              <Breadcrumbs label="Đường dẫn thư mục" variant="supporting">
+                <BreadcrumbItem
+                  isCurrent={!activeFolder}
+                  onClick={() => setSelectedFolder(null)}
+                >
+                  Tất cả thư mục
+                </BreadcrumbItem>
+                {activeFolder ? (
+                  <BreadcrumbItem isCurrent>{activeFolder.name}</BreadcrumbItem>
+                ) : null}
+              </Breadcrumbs>
+            </div>
+            <div {...stylex.props(filesStyles.foldersGrid)}>
+              {folders.map((folder) => {
+                const active = selectedFolder === folder.id;
+                return (
+                  <button
+                    key={folder.id}
+                    type="button"
+                    aria-pressed={active}
+                    onClick={() => setSelectedFolder(active ? null : folder.id)}
+                    {...stylex.props(
+                      filesStyles.folderButton,
+                      active && filesStyles.folderButtonActive,
+                    )}
                   >
-                    Tất cả thư mục
-                  </BreadcrumbItem>
-                  {activeFolder ? (
-                    <BreadcrumbItem isCurrent>{activeFolder.name}</BreadcrumbItem>
-                  ) : null}
-                </Breadcrumbs>
-              </div>
-              <div {...stylex.props(filesStyles.foldersGrid)}>
-                {folders.map((folder) => {
-                  const active = selectedFolder === folder.id;
-                  return (
-                    <button
-                      key={folder.id}
-                      type="button"
-                      aria-pressed={active}
-                      onClick={() => setSelectedFolder(active ? null : folder.id)}
-                      {...stylex.props(
-                        filesStyles.folderButton,
-                        active && filesStyles.folderButtonActive,
-                      )}
-                    >
-                      <Folder size={20} strokeWidth={1.6} {...stylex.props(filesStyles.folderIcon)} aria-hidden="true" />
-                      <span {...stylex.props(filesStyles.folderMeta)}>
-                        <span {...stylex.props(filesStyles.folderName)}>{folder.name}</span>
-                        <span {...stylex.props(filesStyles.folderCount)}>
-                          {folderCounts.get(folder.id) ?? 0} tài liệu
-                        </span>
+                    <Folder size={20} strokeWidth={1.6} {...stylex.props(filesStyles.folderIcon)} aria-hidden="true" />
+                    <span {...stylex.props(filesStyles.folderMeta)}>
+                      <span {...stylex.props(filesStyles.folderName)}>{folder.name}</span>
+                      <span {...stylex.props(filesStyles.folderCount)}>
+                        {folderCounts.get(folder.id) ?? 0} tài liệu
                       </span>
-                      <ChevronRight size={15} strokeWidth={1.7} {...stylex.props(filesStyles.folderChevron)} aria-hidden="true" />
-                    </button>
-                  );
-                })}
-              </div>
-            </section>
-          ) : null}
+                    </span>
+                    <ChevronRight size={15} strokeWidth={1.7} {...stylex.props(filesStyles.folderChevron)} aria-hidden="true" />
+                  </button>
+                );
+              })}
+            </div>
+          </section>
+        ) : null}
 
-          <section aria-label="Danh sách tệp">
-            <Card padding={0} xstyle={filesStyles.listCard}>
-              <div {...stylex.props(filesStyles.cardHeader)}>
-                <Heading level={2}>Danh sách tệp</Heading>
-                <div {...stylex.props(filesStyles.cardActions)}>
-                  <DropdownMenu
-                    button={{
-                      label: activeFilterLabel,
-                      variant: 'secondary',
-                      size: 'sm',
-                      icon: <ListFilter size={14} strokeWidth={1.7} aria-hidden="true" />,
-                    }}
-                    placement="below"
-                    alignment="end"
-                    items={TYPE_FILTERS.map((opt) => ({
-                      id: opt.id,
-                      label: opt.label,
-                      icon: typeFilter === opt.id ? <Check size={14} aria-hidden="true" /> : undefined,
-                      onClick: () => setTypeFilter(opt.id),
-                    }))}
-                  />
-                  <SegmentedControl
-                    value={viewMode}
-                    onChange={(next) => setViewMode(next as 'list' | 'grid')}
-                    label="Chế độ hiển thị"
+        <section aria-label="Thư viện tài liệu">
+          <Card padding={0} xstyle={filesStyles.listCard}>
+            <div {...stylex.props(filesStyles.cardHeader)}>
+              <Heading level={2}>Thư viện tài liệu</Heading>
+              <div {...stylex.props(filesStyles.cardActions)}>
+                <form
+                  role="search"
+                  onSubmit={(event) => event.preventDefault()}
+                  {...stylex.props(filesStyles.searchForm)}
+                >
+                  <TextInput
+                    type="search"
+                    label="Tìm tài liệu"
+                    isLabelHidden
                     size="sm"
-                  >
-                    <SegmentedControlItem
-                      value="list"
-                      label="Danh sách"
-                      icon={<List size={14} strokeWidth={1.7} aria-hidden="true" />}
-                    />
-                    <SegmentedControlItem
-                      value="grid"
-                      label="Lưới"
-                      icon={<LayoutGrid size={14} strokeWidth={1.7} aria-hidden="true" />}
-                    />
-                  </SegmentedControl>
-                </div>
+                    width="100%"
+                    placeholder="Tìm tài liệu..."
+                    value={query}
+                    onChange={setQuery}
+                    hasSpellCheck={false}
+                    hasAutoCorrect={false}
+                    hasClear
+                    startIcon={<Search size={14} strokeWidth={1.7} aria-hidden="true" />}
+                  />
+                </form>
+                <DropdownMenu
+                  button={{
+                    label: activeFilterLabel,
+                    variant: 'secondary',
+                    size: 'sm',
+                    icon: <ListFilter size={14} strokeWidth={1.7} aria-hidden="true" />,
+                  }}
+                  placement="below"
+                  alignment="end"
+                  items={TYPE_FILTERS.map((opt) => ({
+                    id: opt.id,
+                    label: opt.label,
+                    icon: typeFilter === opt.id ? <Check size={14} aria-hidden="true" /> : undefined,
+                    onClick: () => setTypeFilter(opt.id),
+                  }))}
+                />
+                <SegmentedControl
+                  value={viewMode}
+                  onChange={(next) => setViewMode(next as 'list' | 'grid')}
+                  label="Chế độ hiển thị"
+                  size="sm"
+                >
+                  <SegmentedControlItem
+                    value="list"
+                    label="Danh sách"
+                    icon={<List size={14} strokeWidth={1.7} aria-hidden="true" />}
+                  />
+                  <SegmentedControlItem
+                    value="grid"
+                    label="Lưới"
+                    icon={<LayoutGrid size={14} strokeWidth={1.7} aria-hidden="true" />}
+                  />
+                </SegmentedControl>
               </div>
+            </div>
 
+            <div style={{ paddingInline: 16, borderBottom: '1px solid var(--color-border)' }}>
+              <TabList
+                value={tab}
+                onChange={(nextTab) => setTab(nextTab as ScopeTab)}
+                size="sm"
+                role="tablist"
+                aria-label="Phân loại tài liệu"
+                xstyle={filesStyles.tabs}
+              >
+                {TABS.map((t) => (
+                  <Tab
+                    key={t.id}
+                    id={`${tabIdPrefix}-${t.id}`}
+                    value={t.id}
+                    label={t.label}
+                    panelId={panelId}
+                  />
+                ))}
+              </TabList>
+            </div>
+
+            <div
+              id={panelId}
+              role="tabpanel"
+              aria-labelledby={`${tabIdPrefix}-${tab}`}
+            >
               {viewMode === 'list' ? (
-                <div {...stylex.props(filesStyles.tableWrap)}>
+                <div tabIndex={0} {...stylex.props(filesStyles.tableWrap)}>
                   <Table density="balanced" hasHover={visibleRows.length > 0} xstyle={filesStyles.table}>
                     <TableHeader>
                       <TableRow>
@@ -1079,6 +1110,7 @@ export default function FilesPage() {
                   })}
                 </div>
               )}
+              </div>
 
               <div {...stylex.props(filesStyles.cardFooter)}>
                 <Text as="span" type="supporting" color="secondary" hasTabularNumbers>
@@ -1094,8 +1126,40 @@ export default function FilesPage() {
               </div>
             </Card>
           </section>
+
+          <section aria-label="Dung lượng lưu trữ">
+            <Card padding={5}>
+              <VStack gap={3}>
+                <HStack gap={2} hAlign="between" vAlign="center" wrap="wrap">
+                  <Heading level={2}>Dung lượng lưu trữ</Heading>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    label={quotaRequested ? 'Đã gửi yêu cầu mở rộng' : 'Chi tiết gói lưu trữ'}
+                    onClick={() => setQuotaModalOpen(true)}
+                  />
+                </HStack>
+                <div style={{ display: 'grid', gap: 8 }}>
+                  <HStack gap={2} hAlign="between" vAlign="center">
+                    <Text as="span" type="supporting" color="secondary">
+                      Đã sử dụng
+                    </Text>
+                    <Text as="span" size="sm" weight="semibold" hasTabularNumbers>
+                      {`${usedLabel} / 10 GB`}
+                    </Text>
+                  </HStack>
+                  <progress
+                    className="qhrm-progress"
+                    value={Math.min(100, Math.round(rawPct))}
+                    max={100}
+                    aria-label="Dung lượng lưu trữ đã sử dụng"
+                  />
+                </div>
+              </VStack>
+            </Card>
+          </section>
         </VStack>
-      </div>
 
       <Dialog
         isOpen={folderModalOpen}

@@ -76,7 +76,8 @@ type ModelName =
   | 'project'
   | 'workPackage'
   | 'crmCustomer'
-  | 'crmDeal';
+  | 'crmDeal'
+  | 'crmContact';
 
 const BASE_MODELS = new Set<string>([
   'user',
@@ -88,6 +89,7 @@ const BASE_MODELS = new Set<string>([
   'task',
   'crmCustomer',
   'crmDeal',
+  'crmContact',
   'project',
   'workPackage',
   'taskComment',
@@ -126,6 +128,7 @@ const MODELS: ModelName[] = [
   'workPackage',
   'crmCustomer',
   'crmDeal',
+  'crmContact',
   'taskComment',
   'taskHistory',
   'taskAttachment',
@@ -501,6 +504,7 @@ export class PrismaService extends PrismaClient implements OnModuleDestroy {
   workPackage: ops('workPackage'),
   crmCustomer: ops('crmCustomer'),
   crmDeal: ops('crmDeal'),
+  crmContact: ops('crmContact'),
       taskComment: ops('taskComment'),
       taskHistory: ops('taskHistory'),
       taskAttachment: ops('taskAttachment'),

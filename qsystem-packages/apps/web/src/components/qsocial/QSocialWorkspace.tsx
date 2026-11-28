@@ -2,7 +2,7 @@
 
 import * as React from 'react';
 import NextLink from 'next/link';
-import { useSearchParams } from 'next/navigation';
+import { useRouter, useSearchParams } from 'next/navigation';
 import type {
   MeResponse,
   SocialCategory,
@@ -40,10 +40,12 @@ import {
   Link2,
   Lock,
   MessageCircle,
+  Newspaper,
   Paperclip,
   Pin,
   Plus,
   RotateCcw,
+  Search,
   Send,
   Trash2,
   User,
@@ -297,9 +299,36 @@ function writeStorageJson(key: string, value: unknown) {
   }
 }
 
+type SocialTabId = (typeof TABS)[number]['id'];
+
+function resolveSocialStateFromMuc(muc: string | null): { tab: SocialTabId; channel: string } {
+  if (muc === 'thong-bao') return { tab: 'feed', channel: 'ANNOUNCEMENT' };
+  if (muc === 'nhom') return { tab: 'groups', channel: 'all' };
+  if (muc === 'su-kien') return { tab: 'events', channel: 'all' };
+  if (muc === 'da-luu') return { tab: 'saved', channel: 'all' };
+  return { tab: 'feed', channel: 'all' };
+}
+
+function mucForSocialState(tab: SocialTabId, channel: string): string | null {
+  if (tab === 'groups') return 'nhom';
+  if (tab === 'events') return 'su-kien';
+  if (tab === 'saved') return 'da-luu';
+  if (tab === 'feed' && channel === 'ANNOUNCEMENT') return 'thong-bao';
+  return null;
+}
+
+function useSafeRouter() {
+  try {
+    return useRouter();
+  } catch {
+    return null;
+  }
+}
+
 export function QSocialWorkspace({ me }: { me: MeResponse }) {
+  const router = useSafeRouter();
   const searchParams = useSearchParams();
-  const muc = searchParams?.get('muc');
+  const muc = searchParams?.get('muc') ?? null;
 
   const [persistedFeed] = React.useState<FeedPost[]>(() =>
     readStorageJson<FeedPost[]>(STORAGE_POSTS_KEY, []),
@@ -307,8 +336,11 @@ export function QSocialWorkspace({ me }: { me: MeResponse }) {
   const [posts, setPosts] = React.useState<SocialPostItem[]>([]);
   const [localPosts, setLocalPosts] = React.useState<FeedPost[]>([]);
   const [feedError, setFeedError] = React.useState(false);
-  const [channel, setChannel] = React.useState<string>('all');
-  const [tab, setTab] = React.useState<(typeof TABS)[number]['id']>('feed');
+  const [channel, setChannel] = React.useState<string>(() => resolveSocialStateFromMuc(muc).channel);
+  const [tab, setTab] = React.useState<SocialTabId>(() => resolveSocialStateFromMuc(muc).tab);
+  const [groupFilter, setGroupFilter] = React.useState<'all' | 'mine'>('all');
+  const [savedSearch, setSavedSearch] = React.useState('');
+  const [eventCreateOpen, setEventCreateOpen] = React.useState(false);
   const [sortBy, setSortBy] = React.useState<'newest' | 'popular'>('newest');
   const [audienceIdx, setAudienceIdx] = React.useState(0);
   const [draft, setDraft] = React.useState('');
@@ -374,45 +406,38 @@ export function QSocialWorkspace({ me }: { me: MeResponse }) {
   const [deletingPost, setDeletingPost] = React.useState(false);
 
   const composerRef = React.useRef<HTMLTextAreaElement>(null);
+  const groupNameInputRef = React.useRef<HTMLInputElement>(null);
   const fileInputRef = React.useRef<HTMLInputElement>(null);
   const tabIdPrefix = React.useId();
   const feedPanelId = React.useId();
+  const groupTabIdPrefix = React.useId();
+  const groupPanelId = React.useId();
+  const lastSyncedMucRef = React.useRef<string | null>(muc);
 
   React.useEffect(() => {
-    if (muc === 'thong-bao') {
-      setChannel('ANNOUNCEMENT');
-      setTab('feed');
-    } else if (muc === 'nhom') {
-      setChannel('all');
-      setTab('groups');
-    } else if (muc === 'su-kien') {
-      setChannel('all');
-      setTab('events');
-    } else if (muc === 'da-luu') {
-      setChannel('all');
-      setTab('saved');
-    }
+    if (muc === lastSyncedMucRef.current) return;
+    lastSyncedMucRef.current = muc;
+    const next = resolveSocialStateFromMuc(muc);
+    setChannel(next.channel);
+    setTab(next.tab);
   }, [muc]);
 
-  React.useEffect(() => {
-    if (typeof window === 'undefined') return;
-    const url = new URL(window.location.href);
-    if (tab === 'groups') {
-      url.searchParams.set('muc', 'nhom');
-    } else if (tab === 'events') {
-      url.searchParams.set('muc', 'su-kien');
-    } else if (tab === 'saved') {
-      url.searchParams.set('muc', 'da-luu');
-    } else if (tab === 'feed' && channel === 'ANNOUNCEMENT') {
-      url.searchParams.set('muc', 'thong-bao');
-    } else {
-      url.searchParams.delete('muc');
-    }
-    const nextUrl = `${url.pathname}${url.search}${url.hash}`;
-    if (nextUrl !== `${window.location.pathname}${window.location.search}${window.location.hash}`) {
-      window.history.replaceState(null, '', nextUrl);
-    }
-  }, [tab, channel]);
+  const navigateSection = React.useCallback(
+    (nextTab: SocialTabId, nextChannel?: string) => {
+      const resolvedChannel = nextChannel ?? (nextTab === 'feed' ? channel : 'all');
+      const targetMuc = mucForSocialState(nextTab, resolvedChannel);
+      lastSyncedMucRef.current = targetMuc;
+      setTab(nextTab);
+      if (nextChannel !== undefined || nextTab !== 'feed') {
+        setChannel(resolvedChannel);
+      }
+      const nextHref = targetMuc ? `/social?muc=${targetMuc}` : '/social';
+      if (targetMuc !== muc) {
+        router?.replace(nextHref, { scroll: false });
+      }
+    },
+    [channel, muc, router],
+  );
 
   const loadFeed = React.useCallback(() => {
     setFeedError(false);
@@ -572,10 +597,21 @@ export function QSocialWorkspace({ me }: { me: MeResponse }) {
   }, []);
 
   const visible = React.useMemo(() => {
+    const savedQuery = tab === 'saved' ? savedSearch.trim().toLowerCase() : '';
     const filtered = baseFeed.filter((post) => {
       if (hiddenIds.has(post.id)) return false;
       if (channel !== 'all' && post.category !== channel) return false;
-      if (tab === 'saved' && !savedIds.has(post.id)) return false;
+      if (tab === 'saved') {
+        if (!savedIds.has(post.id)) return false;
+        if (
+          savedQuery &&
+          !post.body.toLowerCase().includes(savedQuery) &&
+          !post.author.toLowerCase().includes(savedQuery) &&
+          !(post.title ?? '').toLowerCase().includes(savedQuery)
+        ) {
+          return false;
+        }
+      }
       if (tab === 'following') {
         const isSelf = post.authorId ? post.authorId === me.id : post.author === me.name;
         const isFollowed =
@@ -590,7 +626,20 @@ export function QSocialWorkspace({ me }: { me: MeResponse }) {
     return filtered.toSorted((a, b) =>
       sortBy === 'popular' ? b.likes - a.likes || b.createdAtMs - a.createdAtMs : b.createdAtMs - a.createdAtMs,
     );
-  }, [baseFeed, hiddenIds, channel, tab, savedIds, followingIds, authorFilter, hashtagFilter, sortBy, me.id, me.name]);
+  }, [
+    baseFeed,
+    hiddenIds,
+    channel,
+    tab,
+    savedIds,
+    savedSearch,
+    followingIds,
+    authorFilter,
+    hashtagFilter,
+    sortBy,
+    me.id,
+    me.name,
+  ]);
 
   const trendingHashtags = React.useMemo<SocialHashtagItem[]>(() => {
     if (remoteHashtagsLoaded) return remoteHashtags;
@@ -1078,12 +1127,11 @@ export function QSocialWorkspace({ me }: { me: MeResponse }) {
   function handleSelectNotice(notice: (typeof NOTICES)[number]) {
     if (activeNoticeId === notice.id) {
       setActiveNoticeId(null);
-      setChannel('all');
+      navigateSection('feed', 'all');
       return;
     }
     setActiveNoticeId(notice.id);
-    setChannel(notice.category);
-    setTab('feed');
+    navigateSection('feed', notice.category);
     setAuthorFilter(null);
     toast.info(`${notice.title} — ${notice.sub}`);
   }
@@ -1144,76 +1192,146 @@ export function QSocialWorkspace({ me }: { me: MeResponse }) {
   }
 
   const activeChannelLabel = CHANNELS.find((c) => c.id === channel)?.label ?? 'Toàn công ty';
+  const isAnnouncementView = tab === 'feed' && channel === 'ANNOUNCEMENT';
+  const isGroupsView = tab === 'groups';
+  const isEventsView = tab === 'events';
+  const isSavedView = tab === 'saved';
+  const isFocusedSubView = isGroupsView || isEventsView || isSavedView;
+
+  const visibleGroups = React.useMemo(
+    () =>
+      groupFilter === 'mine'
+        ? groups.filter((grp) => grp.myStatus === 'ACTIVE' || grp.myStatus === 'PENDING')
+        : groups,
+    [groups, groupFilter],
+  );
+
+  const pageMeta = isGroupsView
+    ? {
+        title: 'Nhóm & chủ đề',
+        subtitle: 'Kết nối theo phòng ban, dự án và sở thích.',
+      }
+    : isEventsView
+      ? {
+          title: 'Sự kiện nội bộ',
+          subtitle: 'Theo dõi lịch họp, sự kiện và hoạt động nội bộ.',
+        }
+      : isSavedView
+        ? {
+            title: 'Bài viết đã lưu',
+            subtitle: 'Truy cập nhanh nội dung bạn muốn xem lại.',
+          }
+        : isAnnouncementView
+          ? {
+              title: 'Thông báo chung',
+              subtitle: 'Các thông báo chính thức và cập nhật vận hành toàn công ty.',
+            }
+          : {
+              title: `Bảng tin · ${activeChannelLabel}`,
+              subtitle: 'Chia sẻ thông tin, điều phối vận hành và kết nối nội bộ.',
+            };
 
   return (
     <div {...stylex.props(qsocialStyles.page)}>
       <PageHeader
-        title={`Bảng tin · ${activeChannelLabel}`}
-        subtitle="Chia sẻ thông tin, điều phối vận hành và trao đổi nội bộ"
+        title={pageMeta.title}
+        subtitle={pageMeta.subtitle}
         actions={
           <div {...stylex.props(qsocialStyles.profileActions)}>
             <Button
               as={NextLink}
               href={`/social/profile/${encodeURIComponent(me.id)}`}
-              variant="ghost"
+              variant="secondary"
               label="Trang cá nhân"
               icon={<User size={16} strokeWidth={1.5} aria-hidden="true" />}
             />
-            <Button
-              variant="secondary"
-              label="Tạo bài viết"
-              icon={<Plus size={16} strokeWidth={1.5} aria-hidden="true" />}
-              onClick={focusComposer}
-            />
+            {isGroupsView ? (
+              <Button
+                variant="primary"
+                label="Tạo nhóm"
+                icon={<Plus size={16} strokeWidth={1.5} aria-hidden="true" />}
+                onClick={() => groupNameInputRef.current?.focus()}
+              />
+            ) : isEventsView ? (
+              <Button
+                variant="primary"
+                label="Tạo sự kiện"
+                icon={<Plus size={16} strokeWidth={1.5} aria-hidden="true" />}
+                onClick={() => setEventCreateOpen(true)}
+              />
+            ) : isSavedView ? null : (
+              <Button
+                variant="primary"
+                label={isAnnouncementView ? 'Tạo thông báo' : 'Tạo bài viết'}
+                icon={<Plus size={16} strokeWidth={1.5} aria-hidden="true" />}
+                onClick={focusComposer}
+              />
+            )}
           </div>
         }
       />
 
       <div {...stylex.props(qsocialStyles.grid)}>
-        <section aria-label="Bảng tin" {...stylex.props(qsocialStyles.feed)}>
-          {/* Facebook-style compact 1-row composer bar above Stories */}
-          {!composerOpen ? (
-            <Card padding={3} xstyle={qsocialStyles.composerCard}>
-              <div className="qsocial-fb-composer-bar">
-                <Avatar name={me.name || 'Q'} src={me.avatarUrl ?? undefined} size="md" tooltip={false} />
-                <button
-                  type="button"
-                  className="qsocial-fb-composer-pill"
-                  onClick={focusComposer}
-                >
-                  {`${(me.name || 'Bạn').split(' ').slice(-1)[0]} ơi, bạn đang nghĩ gì thế?`}
-                </button>
-                <div className="qsocial-fb-composer-quick">
+        <section
+          aria-label={isFocusedSubView ? pageMeta.title : 'Bảng tin'}
+          {...stylex.props(qsocialStyles.feed)}
+        >
+          {/* Composer Card (shown on Feed / Announcements, hidden on dedicated Groups/Events/Saved views) */}
+          {!isFocusedSubView && !composerOpen ? (
+            <Card padding={4} xstyle={qsocialStyles.composerCard}>
+              <div style={{ display: 'grid', gap: 12 }}>
+                <Heading level={2} xstyle={qsocialStyles.panelTitle}>
+                  {isAnnouncementView ? 'Đăng thông báo chung' : 'Tạo bài viết'}
+                </Heading>
+                <div className="qsocial-fb-composer-bar">
+                  <Avatar name={me.name || 'Q'} src={me.avatarUrl ?? undefined} size="md" tooltip={false} />
                   <button
                     type="button"
-                    className="qsocial-fb-quick-btn"
-                    aria-label="Đăng ảnh hoặc video"
-                    title="Ảnh / Video"
+                    className="qsocial-fb-composer-pill"
+                    onClick={focusComposer}
+                  >
+                    {`${(me.name || 'Bạn').split(' ').slice(-1)[0]} ơi, bạn đang nghĩ gì thế?`}
+                  </button>
+                </div>
+                <div {...stylex.props(qsocialStyles.composerFoot)} style={{ marginTop: 0 }}>
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    size="sm"
+                    label="Ảnh"
+                    icon={<ImageIcon size={15} strokeWidth={1.6} aria-hidden="true" />}
                     onClick={() => {
                       setComposerOpen(true);
                       setTimeout(() => fileInputRef.current?.click(), 50);
                     }}
-                  >
-                    <ImageIcon size={18} strokeWidth={1.7} aria-hidden="true" />
-                  </button>
-                  <button
+                  />
+                  <Button
                     type="button"
-                    className="qsocial-fb-quick-btn"
-                    aria-label="Tạo khảo sát nhanh"
-                    title="Khảo sát"
+                    variant="secondary"
+                    size="sm"
+                    label="Khảo sát"
+                    icon={<BarChart3 size={15} strokeWidth={1.6} aria-hidden="true" />}
                     onClick={() => {
                       setComposerOpen(true);
                       setPollOpen(true);
                     }}
-                  >
-                    <BarChart3 size={18} strokeWidth={1.7} aria-hidden="true" />
-                  </button>
+                  />
+                  <div {...stylex.props(qsocialStyles.composerSubmitWrap)}>
+                    <Button
+                      type="button"
+                      variant="primary"
+                      size="sm"
+                      label="Đăng bài"
+                      icon={<Send size={15} strokeWidth={1.6} aria-hidden="true" />}
+                      onClick={focusComposer}
+                    />
+                  </div>
                 </div>
               </div>
             </Card>
           ) : null}
 
-          {composerOpen ? (
+          {!isFocusedSubView && composerOpen ? (
             <Card padding={5} xstyle={qsocialStyles.composerCard}>
               <form onSubmit={handlePublish}>
                 <div {...stylex.props(qsocialStyles.composerRow)}>
@@ -1456,47 +1574,88 @@ export function QSocialWorkspace({ me }: { me: MeResponse }) {
             </Card>
           ) : null}
 
-          <StoriesBar me={me} />
+          {!isFocusedSubView && !isAnnouncementView ? <StoriesBar me={me} /> : null}
 
-          {React.useMemo(
-            () => (
-              <div {...stylex.props(qsocialStyles.tabbar)}>
-                <TabList
-                  value={tab}
-                  onChange={(nextTab) => setTab(nextTab as (typeof TABS)[number]['id'])}
-                  size="md"
-                  role="tablist"
-                  aria-label="Chế độ xem bảng tin"
-                  xstyle={qsocialStyles.tabs}
-                >
-                  {TABS.map((t) => (
-                    <Tab
-                      key={t.id}
-                      id={`${tabIdPrefix}-${t.id}`}
-                      value={t.id}
-                      label={t.label}
-                      panelId={feedPanelId}
-                    />
-                  ))}
-                </TabList>
-
+          {!isFocusedSubView ? (
+            <Card padding={0} xstyle={qsocialStyles.sectionCard}>
+              <div {...stylex.props(qsocialStyles.sectionCardHead)}>
+                <Heading level={2} xstyle={qsocialStyles.panelTitle}>
+                  {isAnnouncementView ? 'Danh sách thông báo' : 'Bài viết'}
+                </Heading>
                 <Button
-                  variant="ghost"
+                  variant="secondary"
                   size="sm"
                   label={sortBy === 'newest' ? 'Mới nhất' : 'Phổ biến nhất'}
-                  endContent={<ChevronDown size={16} strokeWidth={1.5} aria-hidden="true" />}
+                  endContent={<ChevronDown size={15} strokeWidth={1.6} aria-hidden="true" />}
                   xstyle={qsocialStyles.sortBtn}
                   onClick={() => setSortBy((s) => (s === 'newest' ? 'popular' : 'newest'))}
                 />
               </div>
-            ),
-            [tab, sortBy, tabIdPrefix, feedPanelId],
-          )}
+              {!isAnnouncementView ? (
+                <div {...stylex.props(qsocialStyles.sectionCardTabsBar)}>
+                  <TabList
+                    value={tab}
+                    onChange={(nextTab) => navigateSection(nextTab as SocialTabId)}
+                    size="sm"
+                    role="tablist"
+                    aria-label="Chế độ xem bảng tin"
+                    xstyle={qsocialStyles.tabs}
+                  >
+                    {TABS.map((t) => (
+                      <Tab
+                        key={t.id}
+                        id={`${tabIdPrefix}-${t.id}`}
+                        value={t.id}
+                        label={t.label}
+                        panelId={feedPanelId}
+                      />
+                    ))}
+                  </TabList>
+                </div>
+              ) : null}
+
+              {tab !== 'friends' && tab !== 'albums' && tab !== 'trash' && !feedError && visible.length === 0 ? (
+                <div {...stylex.props(qsocialStyles.sectionCardBody)}>
+                  <EmptyState
+                    inline
+                    icon={<Newspaper size={20} strokeWidth={1.6} aria-hidden="true" />}
+                    title={
+                      isAnnouncementView
+                        ? 'Chưa có thông báo chung nào'
+                        : 'Chưa có bài viết phù hợp'
+                    }
+                    description={
+                      isAnnouncementView
+                        ? 'Thông báo chính thức từ ban điều hành và các phòng ban sẽ hiển thị tại đây.'
+                        : 'Hãy viết bài mới để chia sẻ với mọi người hoặc xem tất cả bài viết.'
+                    }
+                    action={
+                      <Button
+                        variant="secondary"
+                        size="sm"
+                        label={isAnnouncementView ? 'Tạo thông báo' : 'Xem tất cả bài viết'}
+                        onClick={() => {
+                          if (isAnnouncementView) {
+                            focusComposer();
+                          } else {
+                            navigateSection('feed', 'all');
+                            setAuthorFilter(null);
+                            setHashtagFilter(null);
+                            setActiveNoticeId(null);
+                          }
+                        }}
+                      />
+                    }
+                  />
+                </div>
+              ) : null}
+            </Card>
+          ) : null}
 
           <div
             id={feedPanelId}
             role="tabpanel"
-            aria-labelledby={`${tabIdPrefix}-${tab}`}
+            aria-labelledby={!isFocusedSubView && !isAnnouncementView ? `${tabIdPrefix}-${tab}` : undefined}
             {...stylex.props(qsocialStyles.feedPanel)}
           >
             {authorFilter ? (
@@ -1533,30 +1692,47 @@ export function QSocialWorkspace({ me }: { me: MeResponse }) {
             ) : null}
 
             {tab === 'events' ? (
-              <EventsPanel me={me} />
+              <EventsPanel
+                me={me}
+                createOpen={eventCreateOpen}
+                onCreateOpenChange={setEventCreateOpen}
+              />
             ) : tab === 'groups' ? (
               <div {...stylex.props(qsocialStyles.feedPanel)}>
-                <Card padding={4} xstyle={qsocialStyles.postCard}>
-                  <form onSubmit={(e) => void handleCreateGroup(e)} {...stylex.props(qsocialStyles.feedPanel)}>
+                <Card padding={0} xstyle={qsocialStyles.sectionCard}>
+                  <div {...stylex.props(qsocialStyles.sectionCardHead)}>
                     <Heading level={2} xstyle={qsocialStyles.panelTitle}>
                       Tạo nhóm mới
                     </Heading>
-                    <div {...stylex.props(qsocialStyles.albumCreateForm)}>
-                      <TextInput
-                        type="text"
-                        size="md"
-                        width="100%"
-                        label="Tên nhóm mới"
-                        isLabelHidden
-                        placeholder="Nhập tên nhóm (phòng ban, dự án hoặc sở thích)"
-                        value={newGroupName}
-                        containerXstyle={qsocialStyles.commentInputWrap}
-                        onChange={setNewGroupName}
-                      />
+                  </div>
+                  <form
+                    onSubmit={(e) => void handleCreateGroup(e)}
+                    {...stylex.props(qsocialStyles.sectionCardBody)}
+                  >
+                    <TextInput
+                      ref={groupNameInputRef}
+                      type="text"
+                      size="md"
+                      width="100%"
+                      label="Tên nhóm"
+                      placeholder="Nhập tên nhóm (phòng ban, dự án, sở thích)"
+                      value={newGroupName}
+                      onChange={setNewGroupName}
+                    />
+                    <TextInput
+                      type="text"
+                      size="md"
+                      width="100%"
+                      label="Mô tả (tùy chọn)"
+                      placeholder="Mô tả mục tiêu hoặc phạm vi trao đổi"
+                      value={newGroupDesc}
+                      onChange={setNewGroupDesc}
+                    />
+                    <div {...stylex.props(qsocialStyles.groupFormFooter)}>
                       <Button
                         type="button"
-                        variant="secondary"
-                        size="md"
+                        variant="ghost"
+                        size="sm"
                         label={newGroupPrivacy === 'PRIVATE' ? 'Nhóm riêng tư' : 'Nhóm công khai'}
                         icon={
                           newGroupPrivacy === 'PRIVATE' ? (
@@ -1575,84 +1751,134 @@ export function QSocialWorkspace({ me }: { me: MeResponse }) {
                         size="md"
                         isLoading={creatingGroup}
                         isDisabled={!newGroupName.trim() || creatingGroup}
+                        icon={<Plus size={15} strokeWidth={1.6} aria-hidden="true" />}
                         label="Tạo nhóm"
                       />
                     </div>
-                    <TextInput
-                      type="text"
-                      size="md"
-                      width="100%"
-                      label="Mô tả nhóm"
-                      isLabelHidden
-                      placeholder="Mô tả mục tiêu hoặc phạm vi trao đổi của nhóm (tùy chọn)"
-                      value={newGroupDesc}
-                      onChange={setNewGroupDesc}
-                    />
                   </form>
                 </Card>
 
-                {groups.length === 0 ? (
-                  <EmptyState title="Chưa có nhóm nội bộ nào. Tạo nhóm công khai hoặc nhóm riêng tư đầu tiên." />
-                ) : (
-                  groups.map((grp) => (
-                    <Card key={grp.id} padding={4} xstyle={qsocialStyles.postCard}>
-                      <div {...stylex.props(qsocialStyles.profileHeaderRow)}>
-                        <div {...stylex.props(qsocialStyles.postAuthorMeta)}>
-                          <NextLink
-                            href={`/social/groups/${encodeURIComponent(grp.id)}`}
-                            {...stylex.props(qsocialStyles.authorLink)}
-                          >
-                            {grp.name}
-                          </NextLink>
-                          <div {...stylex.props(qsocialStyles.profileBadges)}>
-                            <Badge
-                              label={grp.privacy === 'PRIVATE' ? 'Riêng tư' : 'Công khai'}
-                              variant={grp.privacy === 'PRIVATE' ? 'warning' : 'neutral'}
-                            />
-                            <Text as="span" size="sm" color="secondary" hasTabularNumbers>
-                              {grp.memberCount} thành viên · {grp.postCount} bài viết
-                            </Text>
-                          </div>
-                          {grp.description ? (
-                            <Text as="p" size="sm" color="secondary">
-                              {grp.description}
-                            </Text>
-                          ) : null}
-                        </div>
+                <Card padding={0} xstyle={qsocialStyles.sectionCard}>
+                  <div {...stylex.props(qsocialStyles.sectionCardHead)}>
+                    <Heading level={2} xstyle={qsocialStyles.panelTitle}>
+                      Nhóm nội bộ
+                    </Heading>
+                    <Badge variant="neutral" label={`${visibleGroups.length}`} />
+                  </div>
+                  <div {...stylex.props(qsocialStyles.sectionCardTabsBar)}>
+                    <TabList
+                      value={groupFilter}
+                      onChange={(val) => setGroupFilter(val as 'all' | 'mine')}
+                      size="sm"
+                      role="tablist"
+                      aria-label="Lọc nhóm nội bộ"
+                    >
+                      <Tab
+                        id={`${groupTabIdPrefix}-all`}
+                        value="all"
+                        label="Tất cả nhóm"
+                        panelId={groupPanelId}
+                      />
+                      <Tab
+                        id={`${groupTabIdPrefix}-mine`}
+                        value="mine"
+                        label="Nhóm của tôi"
+                        panelId={groupPanelId}
+                      />
+                    </TabList>
+                  </div>
 
-                        <div {...stylex.props(qsocialStyles.profileActions)}>
-                          {grp.myStatus === 'NONE' ? (
+                  <div id={groupPanelId} role="tabpanel" aria-labelledby={`${groupTabIdPrefix}-${groupFilter}`}>
+                    {visibleGroups.length === 0 ? (
+                      <div {...stylex.props(qsocialStyles.sectionCardBody)}>
+                        <EmptyState
+                          inline
+                          icon={<Hash size={20} strokeWidth={1.6} aria-hidden="true" />}
+                          title={
+                            groupFilter === 'mine'
+                              ? 'Bạn chưa tham gia nhóm nào'
+                              : 'Chưa có nhóm nội bộ'
+                          }
+                          description="Tạo nhóm công khai hoặc riêng tư để bắt đầu cộng tác."
+                          action={
                             <Button
-                              variant="secondary"
+                              variant="primary"
                               size="sm"
-                              label={grp.privacy === 'PRIVATE' ? 'Xin tham gia' : 'Tham gia'}
-                              onClick={() => {
-                                void joinSocialGroup(grp.id).then((res) => {
-                                  refreshGroups();
-                                  loadFeed();
-                                  toast.success(
-                                    res.status === 'ACTIVE'
-                                      ? `Đã tham gia nhóm ${grp.name}`
-                                      : 'Đã gửi yêu cầu tham gia nhóm riêng tư',
-                                  );
-                                });
-                              }}
+                              label="Tạo nhóm"
+                              icon={<Plus size={15} strokeWidth={1.6} aria-hidden="true" />}
+                              onClick={() => groupNameInputRef.current?.focus()}
                             />
-                          ) : grp.myStatus === 'PENDING' ? (
-                            <Badge label="Chờ duyệt" variant="neutral" />
-                          ) : null}
-                          <Button
-                            as={NextLink}
-                            href={`/social/groups/${encodeURIComponent(grp.id)}`}
-                            variant="ghost"
-                            size="sm"
-                            label="Mở nhóm"
-                          />
-                        </div>
+                          }
+                        />
                       </div>
-                    </Card>
-                  ))
-                )}
+                    ) : (
+                      visibleGroups.map((grp, idx) => (
+                        <div
+                          key={grp.id}
+                          {...stylex.props(
+                            qsocialStyles.listRowItem,
+                            idx === visibleGroups.length - 1 && qsocialStyles.listRowItemLast,
+                          )}
+                        >
+                          <div {...stylex.props(qsocialStyles.profileHeaderRow)}>
+                            <div {...stylex.props(qsocialStyles.postAuthorMeta)}>
+                              <NextLink
+                                href={`/social/groups/${encodeURIComponent(grp.id)}`}
+                                {...stylex.props(qsocialStyles.authorLink)}
+                              >
+                                {grp.name}
+                              </NextLink>
+                              <div {...stylex.props(qsocialStyles.profileBadges)}>
+                                <Badge
+                                  label={grp.privacy === 'PRIVATE' ? 'Riêng tư' : 'Công khai'}
+                                  variant={grp.privacy === 'PRIVATE' ? 'warning' : 'neutral'}
+                                />
+                                <Text as="span" size="sm" color="secondary" hasTabularNumbers>
+                                  {grp.memberCount} thành viên · {grp.postCount} bài viết
+                                </Text>
+                              </div>
+                              {grp.description ? (
+                                <Text as="p" size="sm" color="secondary">
+                                  {grp.description}
+                                </Text>
+                              ) : null}
+                            </div>
+
+                            <div {...stylex.props(qsocialStyles.profileActions)}>
+                              {grp.myStatus === 'NONE' ? (
+                                <Button
+                                  variant="secondary"
+                                  size="sm"
+                                  label={grp.privacy === 'PRIVATE' ? 'Xin tham gia' : 'Tham gia'}
+                                  onClick={() => {
+                                    void joinSocialGroup(grp.id).then((res) => {
+                                      refreshGroups();
+                                      loadFeed();
+                                      toast.success(
+                                        res.status === 'ACTIVE'
+                                          ? `Đã tham gia nhóm ${grp.name}`
+                                          : 'Đã gửi yêu cầu tham gia nhóm riêng tư',
+                                      );
+                                    });
+                                  }}
+                                />
+                              ) : grp.myStatus === 'PENDING' ? (
+                                <Badge label="Chờ duyệt" variant="neutral" />
+                              ) : null}
+                              <Button
+                                as={NextLink}
+                                href={`/social/groups/${encodeURIComponent(grp.id)}`}
+                                variant="ghost"
+                                size="sm"
+                                label="Mở nhóm"
+                              />
+                            </div>
+                          </div>
+                        </div>
+                      ))
+                    )}
+                  </div>
+                </Card>
               </div>
             ) : tab === 'friends' ? (
               <div {...stylex.props(qsocialStyles.feedPanel)}>
@@ -1874,28 +2100,145 @@ export function QSocialWorkspace({ me }: { me: MeResponse }) {
                 description="Không kết nối được máy chủ. Dữ liệu chưa được tải."
                 onRetry={loadFeed}
               />
-            ) : visible.length === 0 ? (
-              <EmptyState
-                title={
-                  tab === 'saved'
-                    ? 'Chưa có bài viết nào được lưu. Bấm biểu tượng tùy chọn trên bài viết để lưu lại.'
-                    : 'Chưa có bài viết nào phù hợp với bộ lọc hiện tại.'
-                }
-                action={
-                  <Button
-                    variant="secondary"
-                    size="sm"
-                    label="Xem tất cả bài viết"
-                    onClick={() => {
-                      setChannel('all');
-                      setTab('feed');
-                      setAuthorFilter(null);
-                      setActiveNoticeId(null);
-                    }}
-                  />
-                }
-              />
-            ) : (
+            ) : isSavedView ? (
+              <div {...stylex.props(qsocialStyles.feedPanel)}>
+                <Card padding={0} xstyle={qsocialStyles.sectionCard}>
+                  <div {...stylex.props(qsocialStyles.sectionCardHead)}>
+                    <Heading level={2} xstyle={qsocialStyles.panelTitle}>
+                      Nội dung đã lưu
+                    </Heading>
+                    <Badge variant="neutral" label={`${visible.length}`} />
+                  </div>
+                  <div {...stylex.props(qsocialStyles.savedToolbar)}>
+                    <div {...stylex.props(qsocialStyles.savedSearchWrap)}>
+                      <TextInput
+                        type="search"
+                        label="Tìm bài viết đã lưu"
+                        isLabelHidden
+                        size="sm"
+                        width="100%"
+                        hasClear
+                        startIcon={<Search size={15} strokeWidth={1.6} aria-hidden="true" />}
+                        value={savedSearch}
+                        onChange={setSavedSearch}
+                        placeholder="Tìm bài viết đã lưu"
+                      />
+                    </div>
+                    <Button
+                      variant="secondary"
+                      size="sm"
+                      label={sortBy === 'newest' ? 'Mới nhất' : 'Phổ biến nhất'}
+                      endContent={<ChevronDown size={15} strokeWidth={1.6} aria-hidden="true" />}
+                      xstyle={qsocialStyles.sortBtn}
+                      onClick={() => setSortBy((s) => (s === 'newest' ? 'popular' : 'newest'))}
+                    />
+                  </div>
+                  {visible.length === 0 ? (
+                    <div {...stylex.props(qsocialStyles.sectionCardBody)}>
+                      <EmptyState
+                        inline
+                        icon={<Bookmark size={20} strokeWidth={1.6} aria-hidden="true" />}
+                        title={
+                          savedSearch.trim()
+                            ? 'Không tìm thấy bài viết đã lưu phù hợp'
+                            : 'Chưa có bài viết đã lưu'
+                        }
+                        description={
+                          savedSearch.trim()
+                            ? 'Thử đổi từ khóa tìm kiếm hoặc xóa bộ lọc.'
+                            : 'Chọn Lưu bài viết từ menu bài viết để dễ dàng quay lại sau.'
+                        }
+                        action={
+                          savedSearch.trim() ? (
+                            <Button
+                              variant="secondary"
+                              size="sm"
+                              label="Xóa tìm kiếm"
+                              onClick={() => setSavedSearch('')}
+                            />
+                          ) : (
+                            <Button
+                              variant="secondary"
+                              size="sm"
+                              label="Khám phá bảng tin"
+                              onClick={() => navigateSection('feed', 'all')}
+                            />
+                          )
+                        }
+                      />
+                    </div>
+                  ) : null}
+                </Card>
+
+                {visible.map((post, index) => {
+                  const isCommentsOpen = openComments.has(post.id);
+                  return (
+                    <article key={post.id} id={post.id} {...stylex.props(qsocialStyles.postArticle)}>
+                      <Card padding={5} xstyle={qsocialStyles.postCard}>
+                        <div {...stylex.props(qsocialStyles.postHead)}>
+                          <Avatar name={post.author} size={32} tooltip={false} />
+                          <div {...stylex.props(qsocialStyles.postAuthorMeta)}>
+                            <Text as="span" size="base" weight="medium" color="primary">
+                              {post.author}
+                            </Text>
+                            <Text as="span" size="sm" color="secondary" hasTabularNumbers>
+                              {post.meta}
+                            </Text>
+                          </div>
+                          <div {...stylex.props(qsocialStyles.postMoreWrap)}>
+                            <MoreMenu
+                              label="Tùy chọn bài viết"
+                              size="sm"
+                              alignment="end"
+                              items={buildPostMenuItems(post)}
+                            />
+                          </div>
+                        </div>
+                        <Text as="p" size="base" color="primary" xstyle={qsocialStyles.postBodyPlain}>
+                          <RichPostContent text={post.body} onHashtagClick={handleSelectHashtag} />
+                        </Text>
+                        {post.media.length > 0 ? (
+                          <MediaGallery
+                            items={post.media}
+                            isLeadPost={index === 0}
+                            onOpenLightbox={(items, activeIdx) =>
+                              setLightboxState({ items, index: activeIdx })
+                            }
+                          />
+                        ) : null}
+                        <div {...stylex.props(qsocialStyles.postFoot)}>
+                          <ReactionPicker
+                            postId={post.id}
+                            count={post.likes}
+                            myReaction={post.myReaction}
+                            reactionCounts={post.reactionCounts}
+                            onQuickToggle={() => void handleLike(post)}
+                            onSelectReaction={(type) => void handleReact(post, type)}
+                          />
+                          <Button
+                            variant={isCommentsOpen ? 'secondary' : 'ghost'}
+                            size="sm"
+                            label={`${post.comments} bình luận`}
+                            aria-expanded={isCommentsOpen}
+                            icon={<MessageCircle size={16} strokeWidth={1.5} aria-hidden="true" />}
+                            onClick={() => toggleComments(post.id)}
+                          />
+                          <div {...stylex.props(qsocialStyles.postShareWrap)}>
+                            <Button
+                              variant="ghost"
+                              size="sm"
+                              label="Bỏ lưu"
+                              icon={<Bookmark size={15} strokeWidth={1.6} aria-hidden="true" />}
+                              onClick={() => toggleSave(post.id)}
+                            />
+                          </div>
+                        </div>
+                      </Card>
+                    </article>
+                  );
+                })}
+              </div>
+            ) : visible.length === 0 ? null : (
               visible.map((post, index) => {
                 const isCommentsOpen = openComments.has(post.id);
                 const showFooter = post.likes > 0 || post.comments > 0 || post.real || isCommentsOpen;
@@ -2193,9 +2536,13 @@ export function QSocialWorkspace({ me }: { me: MeResponse }) {
                 <Heading level={2} xstyle={qsocialStyles.panelTitle}>
                   Thông báo nổi bật
                 </Heading>
-                <Text as="span" type="code" size="sm" color="secondary" hasTabularNumbers>
-                  {NOTICES.length} mục
-                </Text>
+                <button
+                  type="button"
+                  {...stylex.props(qsocialStyles.sideSeeAllBtn)}
+                  onClick={() => navigateSection('feed', 'ANNOUNCEMENT')}
+                >
+                  Xem
+                </button>
               </div>
               <ul {...stylex.props(qsocialStyles.sideList)}>
                 {NOTICES.map((notice) => {

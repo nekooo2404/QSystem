@@ -72,8 +72,9 @@ beforeEach(() => {
 it('defaults /setting directly to Giao diện hiển thị without profile fields', () => {
   renderSettingPage();
 
-  expect(screen.getByRole('heading', { level: 1, name: 'Cài đặt' })).toBeInTheDocument();
-  expect(screen.getByRole('heading', { level: 2, name: 'Giao diện hiển thị' })).toBeInTheDocument();
+  expect(screen.getByRole('heading', { level: 1, name: 'Giao diện hiển thị' })).toBeInTheDocument();
+  expect(screen.getByRole('heading', { level: 2, name: 'Chế độ màu' })).toBeInTheDocument();
+  expect(screen.getByRole('heading', { level: 2, name: 'Chủ đề Astryx' })).toBeInTheDocument();
   expect(screen.queryByRole('heading', { level: 2, name: 'Bảo mật & đăng nhập' })).toBeNull();
   expect(screen.queryByRole('heading', { level: 2, name: 'Thông báo' })).toBeNull();
   expect(screen.queryByRole('heading', { level: 1, name: 'Thông tin cá nhân' })).toBeNull();

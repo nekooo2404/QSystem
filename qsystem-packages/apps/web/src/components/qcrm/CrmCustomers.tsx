@@ -9,6 +9,7 @@ import { getCachedEntry } from '../../lib/api/cache';
 import {
   buildSampleCustomers,
   canUseCrmApiFallback,
+  canUseCrmLocalStore,
   DEFAULT_CRM_OWNERS,
   loadStoredContacts,
   loadStoredOpportunities,
@@ -22,6 +23,18 @@ import {
   type OpportunityRow,
 } from './crm.storage';
 import { CrmCustomersView } from './CrmCustomersView';
+import {
+  addCrmContactInteraction,
+  createCrmContact,
+  createCrmOpportunity,
+  deleteCrmContact,
+  deleteCrmOpportunity,
+  listCrmContacts,
+  listCrmOpportunities,
+  updateCrmContact,
+  updateCrmOpportunity,
+} from '../../lib/adapters/crm.adapter';
+import { toast } from '../ui';
 
 const CrmOverviewView = dynamic(
   () => import('./CrmOverviewView').then((mod) => mod.CrmOverviewView),
@@ -84,9 +97,11 @@ export function CrmWorkspace() {
   const [loadError, setLoadError] = React.useState<string | null>(null);
 
   const [opportunities, setOpportunities] = React.useState<OpportunityRow[]>(() =>
-    loadStoredOpportunities(),
+    canUseCrmLocalStore() ? loadStoredOpportunities() : [],
   );
-  const [contacts, setContacts] = React.useState<ContactRow[]>(() => loadStoredContacts());
+  const [contacts, setContacts] = React.useState<ContactRow[]>(() =>
+    canUseCrmLocalStore() ? loadStoredContacts() : [],
+  );
   const [apiUsers, setApiUsers] = React.useState<string[]>([]);
 
   const hydrateDevCrm = React.useCallback(() => {
@@ -149,6 +164,26 @@ export function CrmWorkspace() {
     return loadCustomers();
   }, [loadCustomers]);
 
+  React.useEffect(() => {
+    if (canUseCrmLocalStore()) return undefined;
+    let active = true;
+    void Promise.all([listCrmOpportunities(), listCrmContacts()]).then(
+      ([nextOpportunities, nextContacts]) => {
+        if (!active) return;
+        setOpportunities(nextOpportunities);
+        setContacts(nextContacts);
+      },
+      () => {
+        if (!active) return;
+        setOpportunities([]);
+        setContacts([]);
+      },
+    );
+    return () => {
+      active = false;
+    };
+  }, []);
+
   // API-first: an empty or failed backend response renders as empty/loading,
   // never as fabricated sample customers (demo mode hydrates elsewhere).
   const effectiveCustomers = customers ?? [];
@@ -168,14 +203,78 @@ export function CrmWorkspace() {
   }, []);
 
   const handleUpdateOpportunities = React.useCallback((next: OpportunityRow[]) => {
+    const previous = opportunities;
     setOpportunities(next);
-    persistStoredOpportunities(next);
-  }, []);
+    if (canUseCrmLocalStore()) {
+      persistStoredOpportunities(next);
+      return;
+    }
+    const created = next.find((item) => !previous.some((old) => old.id === item.id));
+    const removed = previous.find((item) => !next.some((current) => current.id === item.id));
+    const changed = next.find((item) => {
+      const old = previous.find((entry) => entry.id === item.id);
+      return old && JSON.stringify(old) !== JSON.stringify(item);
+    });
+    void (async () => {
+      try {
+        if (created) {
+          const saved = await createCrmOpportunity(created);
+          setOpportunities((current) => current.map((item) => (item.id === created.id ? saved : item)));
+        } else if (removed) {
+          await deleteCrmOpportunity(removed.id);
+        } else if (changed) {
+          const saved = await updateCrmOpportunity(changed.id, changed);
+          setOpportunities((current) => current.map((item) => (item.id === saved.id ? saved : item)));
+        }
+      } catch {
+        setOpportunities(previous);
+        toast.error('Không thể đồng bộ cơ hội với máy chủ. Dữ liệu đã được khôi phục.');
+      }
+    })();
+  }, [opportunities]);
 
   const handleUpdateContacts = React.useCallback((next: ContactRow[]) => {
+    const previous = contacts;
     setContacts(next);
-    persistStoredContacts(next);
-  }, []);
+    if (canUseCrmLocalStore()) {
+      persistStoredContacts(next);
+      return;
+    }
+    const created = next.find((item) => !previous.some((old) => old.id === item.id));
+    const removed = previous.find((item) => !next.some((current) => current.id === item.id));
+    const changed = next.find((item) => {
+      const old = previous.find((entry) => entry.id === item.id);
+      return old && JSON.stringify(old) !== JSON.stringify(item);
+    });
+    void (async () => {
+      try {
+        if (created) {
+          const saved = await createCrmContact(created);
+          setContacts((current) => current.map((item) => (item.id === created.id ? saved : item)));
+        } else if (removed) {
+          await deleteCrmContact(removed.id);
+        } else if (changed) {
+          const old = previous.find((item) => item.id === changed.id);
+          const addedInteraction = old
+            ? changed.interactions.find(
+                (interaction) => !old.interactions.some((previous) => previous.id === interaction.id),
+              ) ?? null
+            : null;
+          const saved = addedInteraction
+            ? await addCrmContactInteraction(changed.id, {
+                dateIso: addedInteraction.dateIso,
+                channel: addedInteraction.channel,
+                note: addedInteraction.note,
+              })
+            : await updateCrmContact(changed.id, changed);
+          setContacts((current) => current.map((item) => (item.id === saved.id ? saved : item)));
+        }
+      } catch {
+        setContacts(previous);
+        toast.error('Không thể đồng bộ liên hệ với máy chủ. Dữ liệu đã được khôi phục.');
+      }
+    })();
+  }, [contacts]);
 
   if (activeMuc === 'tong-quan') {
     return (

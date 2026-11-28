@@ -488,6 +488,7 @@ model CrmCustomer {
   createdBy  User        @relation("CrmCustomerCreator", fields: [createdById], references: [id], onDelete: Restrict)
   department Department? @relation(fields: [departmentId], references: [id], onDelete: SetNull)
   deals      CrmDeal[]
+  contacts   CrmContact[]
 
   @@index([ownerId])
   @@index([departmentId])
@@ -497,13 +498,19 @@ model CrmCustomer {
 
 model CrmDeal {
   id          String    @id @default(cuid())
+  code        String?   @unique
   customerId  String    @map("customer_id")
   name        String
-  amountCents Int       @default(0) @map("amount_cents")
+  amountCents BigInt    @default(0) @map("amount_cents")
   currency    String    @default("VND")
   probability Int       @default(0)
   stage       String
   closeDate   DateTime? @map("close_date")
+  closedAt    DateTime? @map("closed_at")
+  ownerId     String?   @map("owner_id")
+  ownerName   String?   @map("owner_name")
+  ownerInitials String? @map("owner_initials")
+  notes       String    @default("")
   tenantId    String?   @map("tenant_id")
   createdAt   DateTime  @default(now()) @map("created_at")
   updatedAt   DateTime  @updatedAt @map("updated_at")
@@ -512,6 +519,32 @@ model CrmDeal {
 
   @@index([customerId, stage])
   @@map("crm_deals")
+}
+
+model CrmContact {
+  id                   String   @id @default(cuid())
+  fullName             String   @map("full_name")
+  jobTitle             String   @map("job_title")
+  customerId           String   @map("customer_id")
+  phone                String
+  email                String
+  contactRole          String   @map("contact_role")
+  channel              String
+  lastInteraction      DateTime @map("last_interaction")
+  ownerId              String   @map("owner_id")
+  ownerName            String   @map("owner_name")
+  ownerInitials        String   @map("owner_initials")
+  interactions         Json     @default("[]")
+  createdById          String   @map("created_by_id")
+  createdAt            DateTime @default(now()) @map("created_at")
+  updatedAt            DateTime @updatedAt @map("updated_at")
+
+  customer CrmCustomer @relation(fields: [customerId], references: [id], onDelete: Cascade)
+
+  @@index([customerId])
+  @@index([ownerId])
+  @@index([contactRole])
+  @@map("crm_contacts")
 }
 
 model File {

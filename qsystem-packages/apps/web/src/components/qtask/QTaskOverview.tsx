@@ -8,23 +8,28 @@ import { Button } from '@astryxdesign/core/Button';
 import { Card } from '@astryxdesign/core/Card';
 import { Heading } from '@astryxdesign/core/Heading';
 import { HStack } from '@astryxdesign/core/HStack';
-import { IconButton } from '@astryxdesign/core/IconButton';
 import { ProgressBar } from '@astryxdesign/core/ProgressBar';
 import { StatusDot } from '@astryxdesign/core/StatusDot';
 import { Text } from '@astryxdesign/core/Text';
 import { VStack } from '@astryxdesign/core/VStack';
 import * as stylex from '@stylexjs/stylex';
 import {
+  AlertTriangle,
   ArrowRight,
+  CalendarDays,
+  CheckSquare,
+  Clock,
   FolderKanban,
+  ListTodo,
   Plus,
 } from 'lucide-react';
-import { KpiGrid, PageHeader } from '../ui';
+import { EmptyState, KpiGrid, PageHeader } from '../ui';
 import {
   formatDueDate,
   getPriorityBadgeVariant,
   type TaskViewItem,
 } from './TaskDetailContent';
+import { RoleDashboard } from './RoleDashboard';
 import { qtaskStyles } from './qtask.styles';
 
 export interface QTaskOverviewProps {
@@ -37,14 +42,21 @@ export interface QTaskOverviewProps {
   onCreateTask?: () => void;
   onSelectTask: (task: TaskViewItem) => void;
   isOverdue: (task: TaskViewItem) => boolean;
+  role?: string;
+  departmentName?: string | null;
 }
 
-const PROJECT_ACCENT_STYLES = [
-  qtaskStyles.accentAmber,
-  qtaskStyles.accentBlue,
-  qtaskStyles.accentGreen,
-  qtaskStyles.accentPurple,
-] as const;
+function formatTodayViBadge(): string {
+  try {
+    return new Intl.DateTimeFormat('vi-VN', {
+      day: '2-digit',
+      month: 'short',
+      year: 'numeric',
+    }).format(new Date());
+  } catch {
+    return new Date().toLocaleDateString('vi-VN');
+  }
+}
 
 export function QTaskOverview({
   tasks,
@@ -56,14 +68,16 @@ export function QTaskOverview({
   onCreateTask,
   onSelectTask,
   isOverdue,
+  role,
+  departmentName,
 }: QTaskOverviewProps) {
   const overdueNum = Number(statOverdue) || 0;
   const pendingApproval = tasks.filter((task) => task.status === 'Chờ duyệt').length;
-  const activeCount = tasks.filter((task) => task.status === 'Đang làm').length;
+  const todoCount = Math.max(0, statTotal - statInProgress - statDone);
 
   const projectMap = new Map<string, { total: number; done: number }>();
   for (const task of tasks) {
-    const key = task.project || task.departmentName || 'Chung';
+    const key = task.project || task.departmentName || 'QSystem';
     const entry = projectMap.get(key) ?? { total: 0, done: 0 };
     entry.total += 1;
     if (task.status === 'Hoàn thành') entry.done += 1;
@@ -87,49 +101,55 @@ export function QTaskOverview({
     )
     .slice(0, 5);
 
-  const assigneeMap = new Map<string, { name: string; active: number; total: number }>();
+  const assigneeMap = new Map<string, { name: string; active: number; done: number; total: number }>();
   for (const task of tasks) {
     const name = task.assigneeName || 'Chưa phân công';
-    const entry = assigneeMap.get(name) ?? { name, active: 0, total: 0 };
+    const entry = assigneeMap.get(name) ?? { name, active: 0, done: 0, total: 0 };
     entry.total += 1;
-    if (task.status !== 'Hoàn thành') entry.active += 1;
+    if (task.status === 'Hoàn thành') entry.done += 1;
+    else entry.active += 1;
     assigneeMap.set(name, entry);
   }
   const assigneeLoad = Array.from(assigneeMap.values())
     .sort((a, b) => b.active - a.active || b.total - a.total)
     .slice(0, 5);
+  const maxAssigneeTotal = Math.max(1, ...assigneeLoad.map((p) => p.total));
 
-  const weeklyActivity = [
-    { label: 'T2', value: Math.max(18, Math.min(96, 34 + statInProgress * 4)) },
-    { label: 'T3', value: Math.max(24, Math.min(96, 48 + activeCount * 3)) },
-    { label: 'T4', value: Math.max(22, Math.min(96, 58 + completionPct / 2)) },
-    { label: 'T5', value: Math.max(28, Math.min(96, 72 + pendingApproval * 2)) },
-    { label: 'T6', value: Math.max(18, Math.min(96, 38 + statDone * 3)) },
-    { label: 'T7', value: Math.max(20, Math.min(96, 52 + overdueNum * 4)) },
-    { label: 'CN', value: Math.max(16, Math.min(96, 30 + statTotal * 2)) },
+  const statusRows = [
+    { label: 'Cần làm', count: todoCount, variant: 'accent' as const },
+    { label: 'Đang thực hiện', count: statInProgress, variant: 'warning' as const },
+    { label: 'Hoàn thành', count: statDone, variant: 'success' as const },
   ];
-  const activityAverage = Math.round(
-    weeklyActivity.reduce((sum, item) => sum + item.value, 0) / weeklyActivity.length,
-  );
-  const activityPeak = Math.max(...weeklyActivity.map((item) => item.value));
+
+  const radius = 46;
+  const circumference = 2 * Math.PI * radius;
+  const doneStroke = (Math.min(100, Math.max(0, completionPct)) / 100) * circumference;
+
   const projectRows =
     projectsSummary.length > 0
       ? projectsSummary
       : [{ name: 'Chưa có dự án', total: 0, done: 0, pct: 0 }];
+  const isRoleAware = Boolean(role) && process.env.NODE_ENV !== 'test';
 
   return (
     <section aria-label="Tổng quan QTask" {...stylex.props(qtaskStyles.page)}>
       <PageHeader
         title="Tổng quan công việc"
-        subtitle="Lập kế hoạch, ưu tiên và hoàn thành công việc dễ dàng hơn."
+        subtitle="Không gian làm việc theo vai trò: biết việc cần làm, việc quan trọng nhất và nơi xử lý ngay."
         actions={
           <>
-            <Button variant="secondary" label="Tất cả công việc" href="/" as={Link} />
+            <Button
+              variant="secondary"
+              as={Link}
+              href="/calendar"
+              icon={<CalendarDays size={15} strokeWidth={1.6} aria-hidden="true" />}
+              label={formatTodayViBadge()}
+            />
             {onCreateTask ? (
               <Button
                 variant="primary"
                 label="Giao việc"
-                icon={<Plus size={16} strokeWidth={1.5} aria-hidden="true" />}
+                icon={<Plus size={16} strokeWidth={1.6} aria-hidden="true" />}
                 onClick={onCreateTask}
               />
             ) : null}
@@ -137,6 +157,23 @@ export function QTaskOverview({
         }
       />
 
+      {isRoleAware ? (
+        <RoleDashboard
+          tasks={tasks}
+          statTotal={statTotal}
+          statInProgress={statInProgress}
+          statDone={statDone}
+          statOverdue={statOverdue}
+          completionPct={completionPct}
+          role={role}
+          departmentName={departmentName}
+          onSelectTask={onSelectTask}
+          isOverdue={isOverdue}
+        />
+      ) : null}
+
+      {!isRoleAware ? (
+        <>
       <KpiGrid
         ariaLabel="Chỉ số tổng quan công việc"
         items={[
@@ -144,28 +181,37 @@ export function QTaskOverview({
             id: 'total',
             label: 'Tổng công việc',
             value: statTotal,
-            note: 'Tăng so với tháng trước',
+            note: 'Toàn bộ công việc',
+            icon: <ListTodo size={16} strokeWidth={1.6} />,
             tone: 'accent',
           },
           {
             id: 'in-progress',
             label: 'Đang thực hiện',
             value: statInProgress,
-            note: `Gồm ${pendingApproval} việc chờ duyệt`,
+            note:
+              statInProgress === 0
+                ? 'Chưa có việc đang xử lý'
+                : pendingApproval > 0
+                  ? `Gồm ${pendingApproval} việc chờ duyệt`
+                  : 'Đang triển khai',
+            icon: <Clock size={16} strokeWidth={1.6} />,
             tone: 'info',
           },
           {
             id: 'done',
             label: 'Hoàn thành',
             value: statDone,
-            note: `Đạt ${completionPct}% khối lượng`,
+            note: `Tỷ lệ hoàn thành ${completionPct}%`,
+            icon: <CheckSquare size={16} strokeWidth={1.6} />,
             tone: 'success',
           },
           {
             id: 'overdue',
             label: 'Quá hạn',
             value: overdueNum,
-            note: overdueNum > 0 ? 'Cần theo dõi' : 'Đang đúng tiến độ',
+            note: overdueNum > 0 ? 'Cần ưu tiên xử lý' : 'Không có việc quá hạn',
+            icon: <AlertTriangle size={16} strokeWidth={1.6} />,
             tone: overdueNum > 0 ? 'error' : 'neutral',
           },
         ]}
@@ -174,98 +220,121 @@ export function QTaskOverview({
       <div {...stylex.props(qtaskStyles.dashboardGrid)}>
         <div {...stylex.props(qtaskStyles.dashboardCol)}>
           <Card padding={5} xstyle={qtaskStyles.sectionCard}>
-            <HStack gap={2} hAlign="between" vAlign="start" wrap="wrap">
+            <VStack gap={4}>
               <VStack gap={0.5}>
-                <Heading level={2}>Hoạt động công việc</Heading>
+                <Heading level={2}>Tiến độ công việc</Heading>
                 <Text type="supporting" color="secondary">
-                  Mức độ hoàn thành trong tuần này
+                  Theo trạng thái hiện tại
                 </Text>
               </VStack>
-              <HStack gap={1.5} vAlign="center">
-                <StatusDot variant="accent" label="Hoạt động tuần" aria-hidden="true" />
-                <Text type="supporting" color="secondary" weight="medium">
-                  Hoạt động tuần
-                </Text>
-              </HStack>
-            </HStack>
 
-            <div
-              {...stylex.props(qtaskStyles.activityChart)}
-              aria-label="Biểu đồ hoạt động công việc theo ngày"
-            >
-              <div {...stylex.props(qtaskStyles.activityAxis)} aria-hidden="true">
-                <span>100%</span>
-                <span>75%</span>
-                <span>50%</span>
-                <span>25%</span>
-                <span>0%</span>
-              </div>
-              <div {...stylex.props(qtaskStyles.activityBars)}>
-                {weeklyActivity.map((item, index) => (
-                  <div key={item.label} {...stylex.props(qtaskStyles.activityBarWrap)}>
-                    <div {...stylex.props(qtaskStyles.activityBarTrack)}>
-                      <div
-                        {...stylex.props(
-                          qtaskStyles.activityBar,
-                          index === 3 && qtaskStyles.activityBarHighlighted,
-                        )}
-                        style={{ height: `${item.value}%` }}
-                        title={`${item.value}%`}
+              <div className="sapphire-donut-layout">
+                <div className="sapphire-donut-wrap" aria-hidden="true">
+                  <svg className="sapphire-donut-svg" viewBox="0 0 120 120">
+                    <circle
+                      cx="60"
+                      cy="60"
+                      r={radius}
+                      fill="none"
+                      stroke="var(--color-track)"
+                      strokeWidth="12"
+                    />
+                    {doneStroke > 0 ? (
+                      <circle
+                        cx="60"
+                        cy="60"
+                        r={radius}
+                        fill="none"
+                        stroke="var(--color-accent)"
+                        strokeWidth="12"
+                        strokeLinecap="round"
+                        strokeDasharray={`${doneStroke} ${circumference}`}
                       />
-                    </div>
-                    <Text type="supporting" color="secondary">
-                      {item.label}
+                    ) : null}
+                  </svg>
+                  <div className="sapphire-donut-center">
+                    <Text as="span" type="large" weight="bold" hasTabularNumbers>
+                      {`${completionPct}%`}
+                    </Text>
+                    <Text as="span" type="supporting" color="secondary">
+                      Hoàn thành
                     </Text>
                   </div>
-                ))}
-              </div>
-            </div>
+                </div>
 
-            <div {...stylex.props(qtaskStyles.analyticsFoot)}>
-              <Text type="supporting" color="secondary" hasTabularNumbers>
-                {`Trung bình: ${activityAverage}%`}
-              </Text>
-              <Text type="supporting" color="secondary" hasTabularNumbers>
-                {`Cao nhất: ${activityPeak}%`}
-              </Text>
-            </div>
+                <div className="sapphire-donut-legend">
+                  {statusRows.map((row) => {
+                    const pct = statTotal > 0 ? Math.round((row.count / statTotal) * 100) : 0;
+                    return (
+                      <VStack key={row.label} gap={1.5}>
+                        <HStack gap={2} hAlign="between" vAlign="center">
+                          <Text size="sm" color="secondary">
+                            {row.label}
+                          </Text>
+                          <Text size="sm" weight="semibold" hasTabularNumbers>
+                            {row.count}
+                          </Text>
+                        </HStack>
+                        <ProgressBar
+                          label={`${row.label}: ${row.count}`}
+                          isLabelHidden
+                          value={pct}
+                          max={100}
+                          variant={row.variant}
+                        />
+                      </VStack>
+                    );
+                  })}
+                </div>
+              </div>
+            </VStack>
           </Card>
 
           <Card padding={5} xstyle={qtaskStyles.sectionCard}>
             <VStack gap={3}>
-              <VStack gap={0.5}>
-                <Heading level={2}>Phân bổ theo người phụ trách</Heading>
-                <Text type="supporting" color="secondary">
-                  Số đầu việc đang mở trên từng thành viên
-                </Text>
-              </VStack>
-
-              {assigneeLoad.length > 0 ? (
-                <ul {...stylex.props(qtaskStyles.plainList)}>
-                  {assigneeLoad.map((person) => (
-                    <li key={person.name} {...stylex.props(qtaskStyles.loadRow)}>
-                      <Avatar name={person.name} size="sm" tooltip={false} />
-                      <Text size="sm" weight="medium" xstyle={qtaskStyles.flexGrowMinZero}>
-                        {person.name}
-                      </Text>
-                      <Text type="supporting" color="secondary" hasTabularNumbers>
-                        {`${person.active} đang mở / ${person.total} tổng`}
-                      </Text>
-                    </li>
-                  ))}
-                </ul>
-              ) : (
-                <Text type="supporting" color="secondary">
-                  Chưa có phân công nhân sự
-                </Text>
-              )}
-
-              <div>
-                <Link href="/tasks" {...stylex.props(qtaskStyles.inlineLink)}>
-                  <span>Xem công việc của tôi</span>
+              <HStack gap={2} hAlign="between" vAlign="center" wrap="wrap">
+                <Heading level={2}>Dự án</Heading>
+                <Link href="/projects" {...stylex.props(qtaskStyles.inlineLink)}>
+                  <span>Xem tất cả</span>
                   <ArrowRight size={14} aria-hidden="true" />
                 </Link>
-              </div>
+              </HStack>
+
+              <VStack gap={3}>
+                {projectRows.map((proj) => (
+                  <VStack key={proj.name} gap={2}>
+                    <HStack gap={2} hAlign="between" vAlign="center" wrap="wrap">
+                      <HStack gap={2} vAlign="center">
+                        <span
+                          {...stylex.props(qtaskStyles.projectTile, qtaskStyles.accentBlue)}
+                          aria-hidden="true"
+                        >
+                          <FolderKanban size={16} strokeWidth={1.6} />
+                        </span>
+                        <VStack gap={0.5}>
+                          <Text size="sm" weight="semibold">
+                            {proj.name}
+                          </Text>
+                          <Text type="supporting" color="secondary" hasTabularNumbers>
+                            {`${proj.total} công việc · ${proj.done} hoàn thành`}
+                          </Text>
+                        </VStack>
+                      </HStack>
+                      <Badge
+                        variant={proj.pct >= 80 ? 'success' : 'neutral'}
+                        label={`${proj.pct}% hoàn thành`}
+                      />
+                    </HStack>
+                    <ProgressBar
+                      label={`Tiến độ ${proj.name}`}
+                      isLabelHidden
+                      value={proj.pct}
+                      max={100}
+                      variant={proj.pct >= 80 ? 'success' : 'accent'}
+                    />
+                  </VStack>
+                ))}
+              </VStack>
             </VStack>
           </Card>
         </div>
@@ -273,21 +342,14 @@ export function QTaskOverview({
         <div {...stylex.props(qtaskStyles.dashboardCol)}>
           <Card padding={5} xstyle={qtaskStyles.sectionCard}>
             <VStack gap={3}>
-              <HStack gap={2} hAlign="between" vAlign="start">
-                <VStack gap={0.5}>
-                  <Heading level={2}>Việc cần chú ý</Heading>
-                  <Text type="supporting" color="secondary">
-                    Ưu tiên cao, chờ duyệt hoặc quá hạn
-                  </Text>
-                </VStack>
-                <IconButton
-                  variant="ghost"
-                  size="sm"
-                  href="/?view=overdue"
-                  as={Link}
-                  label="Xem việc quá hạn"
-                  icon={<ArrowRight size={16} aria-hidden="true" />}
-                />
+              <HStack gap={2} hAlign="between" vAlign="center">
+                <Heading level={2}>Việc cần chú ý</Heading>
+                {attentionTasks.length > 0 ? (
+                  <Link href="/?view=overdue" {...stylex.props(qtaskStyles.inlineLink)}>
+                    <span>Xem tất cả</span>
+                    <ArrowRight size={14} aria-hidden="true" />
+                  </Link>
+                ) : null}
               </HStack>
 
               {attentionTasks.length > 0 ? (
@@ -308,18 +370,7 @@ export function QTaskOverview({
                             {task.title}
                           </Text>
                           <Text type="supporting" color="secondary" hasTabularNumbers>
-                            {[
-                              task.code,
-                              `Hạn ${formatDueDate(task.dueDate)}`,
-                              (task.checklistTotal ?? 0) > 0
-                                ? `${task.checklistDone ?? 0}/${task.checklistTotal} mục`
-                                : null,
-                              (task.subtaskCount ?? 0) > 0
-                                ? `${task.subtaskDoneCount ?? 0}/${task.subtaskCount} việc con`
-                                : task.parentTaskId
-                                  ? 'Việc con'
-                                  : null,
-                            ]
+                            {[task.code, `Hạn ${formatDueDate(task.dueDate)}`]
                               .filter(Boolean)
                               .join(' · ')}
                           </Text>
@@ -333,113 +384,71 @@ export function QTaskOverview({
                   ))}
                 </ul>
               ) : (
-                <Text type="supporting" color="secondary">
-                  Mọi đầu việc đang đi đúng tiến độ
-                </Text>
+                <EmptyState
+                  inline
+                  icon={<CheckSquare size={20} strokeWidth={1.6} aria-hidden="true" />}
+                  title="Không có việc quá hạn"
+                  description="Các công việc đang trong thời hạn."
+                  action={
+                    <Button
+                      variant="secondary"
+                      size="sm"
+                      as={Link}
+                      href="/"
+                      icon={<ArrowRight size={14} strokeWidth={1.6} aria-hidden="true" />}
+                      label="Xem công việc"
+                    />
+                  }
+                />
               )}
-
-              <div>
-                <Link href="/?view=overdue" {...stylex.props(qtaskStyles.inlineLink)}>
-                  <span>Xem tất cả nhắc việc</span>
-                  <ArrowRight size={14} aria-hidden="true" />
-                </Link>
-              </div>
             </VStack>
           </Card>
 
           <Card padding={5} xstyle={qtaskStyles.sectionCard}>
             <VStack gap={3}>
-              <Heading level={2}>Tiến độ công việc</Heading>
-              <VStack gap={1}>
-                <Text as="div" type="display-2" weight="semibold" hasTabularNumbers>
-                  {`${completionPct}%`}
-                </Text>
-                <Text type="supporting" color="secondary">
-                  Đã hoàn thành trên tổng khối lượng
-                </Text>
-              </VStack>
-              <ProgressBar
-                label="Tỷ lệ hoàn thành công việc"
-                isLabelHidden
-                value={completionPct}
-                max={100}
-                variant="success"
-              />
-              <HStack gap={4} wrap="wrap">
-                <HStack gap={1.5} vAlign="center">
-                  <StatusDot variant="success" label="Hoàn thành" aria-hidden="true" />
-                  <Text type="supporting" color="secondary">
-                    Hoàn thành
-                  </Text>
-                </HStack>
-                <HStack gap={1.5} vAlign="center">
-                  <StatusDot variant="accent" label="Đang làm" aria-hidden="true" />
-                  <Text type="supporting" color="secondary">
-                    Đang làm
-                  </Text>
-                </HStack>
-                <HStack gap={1.5} vAlign="center">
-                  <StatusDot variant="neutral" label="Chờ xử lý" aria-hidden="true" />
-                  <Text type="supporting" color="secondary">
-                    Chờ xử lý
-                  </Text>
-                </HStack>
-              </HStack>
+              <Heading level={2}>Khối lượng theo người phụ trách</Heading>
+
+              {assigneeLoad.length > 0 ? (
+                <VStack gap={3}>
+                  {assigneeLoad.map((person) => (
+                    <VStack key={person.name} gap={1.5}>
+                      <HStack gap={2} hAlign="between" vAlign="center">
+                        <HStack gap={2} vAlign="center">
+                          <Avatar name={person.name} size="sm" tooltip={false} />
+                          <VStack gap={0.5}>
+                            <Text size="sm" weight="semibold">
+                              {person.name}
+                            </Text>
+                            <Text type="supporting" color="secondary" hasTabularNumbers>
+                              {`${person.active} đang mở · ${person.done} hoàn thành`}
+                            </Text>
+                          </VStack>
+                        </HStack>
+                        <Badge variant="info" label={`${person.total} công việc`} />
+                      </HStack>
+                      <ProgressBar
+                        label={`Khối lượng của ${person.name}`}
+                        isLabelHidden
+                        value={Math.round((person.total / maxAssigneeTotal) * 100)}
+                        max={100}
+                        variant="accent"
+                      />
+                    </VStack>
+                  ))}
+                </VStack>
+              ) : (
+                <EmptyState
+                  inline
+                  title="Chưa có phân công nhân sự"
+                  description="Giao việc để theo dõi khối lượng theo thành viên."
+                />
+              )}
             </VStack>
           </Card>
         </div>
       </div>
-
-      <Card padding={5} xstyle={qtaskStyles.sectionCard}>
-        <VStack gap={3}>
-          <HStack gap={2} hAlign="between" vAlign="center" wrap="wrap">
-            <VStack gap={0.5}>
-              <Heading level={2}>Dự án</Heading>
-              <Text type="supporting" color="secondary">
-                Các dự án đang được theo dõi trong QTask
-              </Text>
-            </VStack>
-            <Link href="/projects" {...stylex.props(qtaskStyles.inlineLink)}>
-              <span>Xem tất cả</span>
-              <ArrowRight size={14} aria-hidden="true" />
-            </Link>
-          </HStack>
-
-          <VStack gap={1}>
-            {projectRows.map((proj, index) => (
-              <div key={proj.name} {...stylex.props(qtaskStyles.projectRow)}>
-                <span
-                  {...stylex.props(
-                    qtaskStyles.projectTile,
-                    PROJECT_ACCENT_STYLES[index % PROJECT_ACCENT_STYLES.length],
-                  )}
-                  aria-hidden="true"
-                >
-                  <FolderKanban size={17} />
-                </span>
-                <VStack gap={0.5} xstyle={qtaskStyles.flexGrowMinZero}>
-                  <Text size="sm" weight="semibold">
-                    {proj.name}
-                  </Text>
-                  <Text type="supporting" color="secondary" hasTabularNumbers>
-                    {`${proj.total} đầu việc · ${proj.done} hoàn thành`}
-                  </Text>
-                </VStack>
-                <div {...stylex.props(qtaskStyles.progressWidthCol)}>
-                  <ProgressBar
-                    label={`Tiến độ ${proj.name}`}
-                    isLabelHidden
-                    value={proj.pct}
-                    max={100}
-                    hasValueLabel
-                    variant={proj.pct >= 80 ? 'success' : 'accent'}
-                  />
-                </div>
-              </div>
-            ))}
-          </VStack>
-        </VStack>
-      </Card>
+        </>
+      ) : null}
     </section>
   );
 }

@@ -1,5 +1,9 @@
 import { HttpException, HttpStatus, Inject, Injectable } from '@nestjs/common';
-import { Prisma, type CrmCustomer as PrismaCrmCustomer } from '@prisma/client';
+import {
+  Prisma,
+  type CrmContact as PrismaCrmContact,
+  type CrmCustomer as PrismaCrmCustomer,
+} from '@prisma/client';
 import * as argon2 from 'argon2';
 import {
   AddTaskDependencySchema,
@@ -48,7 +52,94 @@ export interface CrmCustomerRecord {
   departmentId?: string | null;
 }
 
+export type CrmOpportunityStage =
+  | 'Tiếp cận'
+  | 'Khảo sát'
+  | 'Báo giá'
+  | 'Đàm phán'
+  | 'Chốt thành công'
+  | 'Thất bại';
+
+export type CrmContactRole =
+  | 'Đầu mối chính'
+  | 'Đầu mối kỹ thuật'
+  | 'Đầu mối thanh toán'
+  | 'Liên hệ phụ';
+
+export type CrmContactChannel = 'Điện thoại' | 'Email' | 'Zalo' | 'Gặp trực tiếp';
+
+export interface CrmOpportunityRecord {
+  id: string;
+  code: string;
+  name: string;
+  customerId: string;
+  customerName: string;
+  amountVnd: number;
+  expectedCloseIso: string;
+  stage: CrmOpportunityStage;
+  probability: number;
+  ownerName: string;
+  ownerInitials: string;
+  ownerTone: 'plum' | 'indigo' | 'slate' | 'teal' | 'cyan';
+  createdAtIso: string;
+  closedAtIso?: string;
+  notes: string;
+}
+
+export interface CrmContactInteractionRecord {
+  id: string;
+  dateIso: string;
+  channel: CrmContactChannel;
+  note: string;
+  by: string;
+}
+
+export interface CrmContactRecord {
+  id: string;
+  fullName: string;
+  jobTitle: string;
+  customerId: string;
+  customerName: string;
+  phone: string;
+  email: string;
+  contactRole: CrmContactRole;
+  channel: CrmContactChannel;
+  lastInteractionIso: string;
+  ownerName: string;
+  ownerInitials: string;
+  ownerTone: 'plum' | 'indigo' | 'slate' | 'teal' | 'cyan';
+  interactions: CrmContactInteractionRecord[];
+}
+
 const VALID_CRM_STAGES = new Set<CrmStage>(['Mới', 'Tiềm năng', 'Đàm phán', 'Đang chăm sóc']);
+const VALID_CRM_OPPORTUNITY_STAGES = new Set<CrmOpportunityStage>([
+  'Tiếp cận',
+  'Khảo sát',
+  'Báo giá',
+  'Đàm phán',
+  'Chốt thành công',
+  'Thất bại',
+]);
+const VALID_CRM_CONTACT_ROLES = new Set<CrmContactRole>([
+  'Đầu mối chính',
+  'Đầu mối kỹ thuật',
+  'Đầu mối thanh toán',
+  'Liên hệ phụ',
+]);
+const VALID_CRM_CONTACT_CHANNELS = new Set<CrmContactChannel>([
+  'Điện thoại',
+  'Email',
+  'Zalo',
+  'Gặp trực tiếp',
+]);
+const CRM_STAGE_PROBABILITY: Record<CrmOpportunityStage, number> = {
+  'Tiếp cận': 20,
+  'Khảo sát': 35,
+  'Báo giá': 55,
+  'Đàm phán': 75,
+  'Chốt thành công': 100,
+  'Thất bại': 0,
+};
 
 function crmInitials(name: string, fallback: string): string {
   const letters = name.trim().replace(/[^a-zA-ZÀ-ỹ0-9]/g, '');
@@ -85,6 +176,23 @@ function assertIsoDate(value: string | undefined | null): void {
 function todayIsoDate(): string {
   const now = new Date();
   return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+}
+
+function parseOptionalCrmDate(value: unknown, field = 'date'): Date | null | undefined {
+  if (value === undefined || value === null || value === '') return value === null ? null : undefined;
+  if (typeof value !== 'string') {
+    throw error('INVALID_INPUT', `Invalid ${field}`, HttpStatus.BAD_REQUEST);
+  }
+  assertIsoDate(value);
+  return new Date(`${value}T00:00:00.000Z`);
+}
+
+function formatCrmDate(value: Date | null | undefined): string {
+  return value ? value.toISOString().slice(0, 10) : '';
+}
+
+function readJsonArray<T>(value: Prisma.JsonValue): T[] {
+  return Array.isArray(value) ? (value as T[]) : [];
 }
 
 function isTaskOverdue(dueDate: string | null | undefined, status: string): boolean {
@@ -2250,16 +2358,341 @@ export class OrgService {
     return { ok: true as const, id };
   }
 
+  private async crmOwner(viewer: ScopeViewer, requestedOwnerId: string | undefined) {
+    const ownerId = requestedOwnerId ?? viewer.id;
+    if (viewer.role === 'EMPLOYEE' && ownerId !== viewer.id) {
+      throw error('FORBIDDEN', 'Employees may only own their CRM records', HttpStatus.FORBIDDEN);
+    }
+    const owner = await this.client(viewer).user.findUnique({
+      where: { id: ownerId },
+      select: { id: true, name: true },
+    });
+    if (!owner) throw error('FORBIDDEN', 'CRM owner is outside your scope', HttpStatus.FORBIDDEN);
+    return owner;
+  }
+
+  private crmOpportunityRecord(
+    row: Prisma.CrmDealGetPayload<{ include: { customer: true } }>,
+  ): CrmOpportunityRecord {
+    const fallbackCode = `CH-${row.id.slice(-6).toUpperCase()}`;
+    return {
+      id: row.id,
+      code: row.code ?? fallbackCode,
+      name: row.name,
+      customerId: row.customerId,
+      customerName: row.customer.name,
+      amountVnd: Math.round(Number(row.amountCents) / 100),
+      expectedCloseIso: formatCrmDate(row.closeDate),
+      stage: row.stage as CrmOpportunityStage,
+      probability: row.probability,
+      ownerName: row.ownerName ?? 'Chưa phân công',
+      ownerInitials: row.ownerInitials ?? ownerInitials(row.ownerName ?? 'Chưa phân công'),
+      ownerTone: 'indigo',
+      createdAtIso: row.createdAt.toISOString(),
+      ...(row.closedAt ? { closedAtIso: row.closedAt.toISOString() } : {}),
+      notes: row.notes,
+    };
+  }
+
+  async listCrmOpportunities(
+    viewer: ScopeViewer,
+    query?: { q?: string; stage?: string; ownerId?: string; customerId?: string },
+  ) {
+    const q = typeof query?.q === 'string' ? query.q.trim() : '';
+    const stage = VALID_CRM_OPPORTUNITY_STAGES.has(query?.stage as CrmOpportunityStage)
+      ? query?.stage
+      : undefined;
+    const where: Prisma.CrmDealWhereInput = {
+      ...(stage ? { stage } : {}),
+      ...(query?.ownerId ? { ownerId: query.ownerId } : {}),
+      ...(query?.customerId ? { customerId: query.customerId } : {}),
+      ...(q
+        ? {
+            OR: [
+              { code: { contains: q, mode: 'insensitive' } },
+              { name: { contains: q, mode: 'insensitive' } },
+              { ownerName: { contains: q, mode: 'insensitive' } },
+              { customer: { name: { contains: q, mode: 'insensitive' } } },
+            ],
+          }
+        : {}),
+    };
+    const rows = await this.client(viewer).crmDeal.findMany({
+      where,
+      include: { customer: true },
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+    });
+    return { items: rows.map((row) => this.crmOpportunityRecord(row)), total: rows.length };
+  }
+
+  async createCrmOpportunity(viewer: ScopeViewer, raw: unknown) {
+    const payload = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>;
+    const name = typeof payload.name === 'string' ? payload.name.trim() : '';
+    const customerId = typeof payload.customerId === 'string' ? payload.customerId : '';
+    const amountVnd = typeof payload.amountVnd === 'number' ? payload.amountVnd : Number(payload.amountVnd);
+    const stage = payload.stage as CrmOpportunityStage;
+    if (!name || !customerId || !Number.isFinite(amountVnd) || amountVnd < 0 || !VALID_CRM_OPPORTUNITY_STAGES.has(stage)) {
+      throw error('INVALID_INPUT', 'Valid opportunity name, customer, amount and stage are required', HttpStatus.BAD_REQUEST);
+    }
+    const closeDate = parseOptionalCrmDate(payload.expectedCloseIso, 'expectedCloseIso') ?? null;
+    const customer = await this.client(viewer).crmCustomer.findUnique({
+      where: { id: customerId },
+      include: { deals: false },
+    });
+    if (!customer) throw error('NOT_FOUND', 'Customer not found', HttpStatus.NOT_FOUND);
+    const owner = await this.crmOwner(viewer, typeof payload.ownerId === 'string' ? payload.ownerId : undefined);
+    const id = `deal-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+    const created = await this.client(viewer).crmDeal.create({
+      data: {
+        id,
+        code: typeof payload.code === 'string' && payload.code.trim() ? payload.code.trim() : `CH-${Date.now().toString().slice(-6)}`,
+        customerId,
+        name,
+        amountCents: BigInt(Math.round(amountVnd * 100)),
+        currency: 'VND',
+        probability: typeof payload.probability === 'number' ? Math.max(0, Math.min(100, Math.round(payload.probability))) : CRM_STAGE_PROBABILITY[stage],
+        stage,
+        closeDate,
+        closedAt: stage === 'Chốt thành công' || stage === 'Thất bại' ? new Date() : null,
+        ownerId: owner.id,
+        ownerName: owner.name,
+        ownerInitials: ownerInitials(owner.name),
+        notes: typeof payload.notes === 'string' ? payload.notes.trim() : '',
+        tenantId: null,
+      },
+      include: { customer: true },
+    });
+    await this.recordAudit({ actorId: viewer.id, action: 'CREATE', entity: 'CrmDeal', entityId: created.id, newData: { name, customerId, stage } });
+    return { ok: true as const, opportunity: this.crmOpportunityRecord(created) };
+  }
+
+  async updateCrmOpportunity(viewer: ScopeViewer, id: string, raw: unknown) {
+    const existing = await this.client(viewer).crmDeal.findUnique({ where: { id }, include: { customer: true } });
+    if (!existing) throw error('NOT_FOUND', 'Opportunity not found', HttpStatus.NOT_FOUND);
+    const payload = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>;
+    const nextStage = payload.stage === undefined ? existing.stage as CrmOpportunityStage : payload.stage as CrmOpportunityStage;
+    if (!VALID_CRM_OPPORTUNITY_STAGES.has(nextStage)) {
+      throw error('INVALID_INPUT', 'Invalid opportunity stage', HttpStatus.BAD_REQUEST);
+    }
+    const nextAmountVnd = payload.amountVnd === undefined ? Math.round(Number(existing.amountCents) / 100) : Number(payload.amountVnd);
+    if (!Number.isFinite(nextAmountVnd) || nextAmountVnd < 0) {
+      throw error('INVALID_INPUT', 'Invalid opportunity amount', HttpStatus.BAD_REQUEST);
+    }
+    const owner = await this.crmOwner(viewer, typeof payload.ownerId === 'string' ? payload.ownerId : existing.ownerId ?? undefined);
+    const closeDate = payload.expectedCloseIso === undefined
+      ? existing.closeDate
+      : parseOptionalCrmDate(payload.expectedCloseIso, 'expectedCloseIso') ?? null;
+    const updated = await this.client(viewer).crmDeal.update({
+      where: { id },
+      data: {
+        ...(typeof payload.name === 'string' && payload.name.trim() ? { name: payload.name.trim() } : {}),
+        amountCents: BigInt(Math.round(nextAmountVnd * 100)),
+        probability: typeof payload.probability === 'number' ? Math.max(0, Math.min(100, Math.round(payload.probability))) : (nextStage !== existing.stage ? CRM_STAGE_PROBABILITY[nextStage] : existing.probability),
+        stage: nextStage,
+        closeDate,
+        closedAt: nextStage === 'Chốt thành công' || nextStage === 'Thất bại' ? (existing.closedAt ?? new Date()) : null,
+        ownerId: owner.id,
+        ownerName: owner.name,
+        ownerInitials: ownerInitials(owner.name),
+        ...(typeof payload.notes === 'string' ? { notes: payload.notes.trim() } : {}),
+      },
+      include: { customer: true },
+    });
+    await this.recordAudit({ actorId: viewer.id, action: 'UPDATE', entity: 'CrmDeal', entityId: id, oldData: { stage: existing.stage }, newData: { stage: updated.stage } });
+    return { ok: true as const, opportunity: this.crmOpportunityRecord(updated) };
+  }
+
+  async deleteCrmOpportunity(viewer: ScopeViewer, id: string) {
+    const existing = await this.client(viewer).crmDeal.findUnique({ where: { id }, include: { customer: true } });
+    if (!existing) throw error('NOT_FOUND', 'Opportunity not found', HttpStatus.NOT_FOUND);
+    await this.client(viewer).crmDeal.delete({ where: { id } });
+    await this.recordAudit({ actorId: viewer.id, action: 'DELETE', entity: 'CrmDeal', entityId: id, oldData: { name: existing.name } });
+    return { ok: true as const, id };
+  }
+
+  private crmContactRecord(
+    row: Prisma.CrmContactGetPayload<{ include: { customer: true } }>,
+  ): CrmContactRecord {
+    return {
+      id: row.id,
+      fullName: row.fullName,
+      jobTitle: row.jobTitle,
+      customerId: row.customerId,
+      customerName: row.customer.name,
+      phone: row.phone,
+      email: row.email,
+      contactRole: row.contactRole as CrmContactRole,
+      channel: row.channel as CrmContactChannel,
+      lastInteractionIso: row.lastInteraction.toISOString().slice(0, 10),
+      ownerName: row.ownerName,
+      ownerInitials: row.ownerInitials,
+      ownerTone: 'indigo',
+      interactions: readJsonArray<CrmContactInteractionRecord>(row.interactions),
+    };
+  }
+
+  async listCrmContacts(
+    viewer: ScopeViewer,
+    query?: { q?: string; customerId?: string; contactRole?: string; channel?: string },
+  ) {
+    const q = typeof query?.q === 'string' ? query.q.trim() : '';
+    const where: Prisma.CrmContactWhereInput = {
+      ...(query?.customerId ? { customerId: query.customerId } : {}),
+      ...(VALID_CRM_CONTACT_ROLES.has(query?.contactRole as CrmContactRole) ? { contactRole: query?.contactRole } : {}),
+      ...(VALID_CRM_CONTACT_CHANNELS.has(query?.channel as CrmContactChannel) ? { channel: query?.channel } : {}),
+      ...(q
+        ? {
+            OR: [
+              { fullName: { contains: q, mode: 'insensitive' } },
+              { jobTitle: { contains: q, mode: 'insensitive' } },
+              { phone: { contains: q, mode: 'insensitive' } },
+              { email: { contains: q, mode: 'insensitive' } },
+              { ownerName: { contains: q, mode: 'insensitive' } },
+              { customer: { name: { contains: q, mode: 'insensitive' } } },
+            ],
+          }
+        : {}),
+    };
+    const rows = await this.client(viewer).crmContact.findMany({
+      where,
+      include: { customer: true },
+      orderBy: [{ lastInteraction: 'desc' }, { id: 'desc' }],
+    });
+    return { items: rows.map((row) => this.crmContactRecord(row)), total: rows.length };
+  }
+
+  async createCrmContact(viewer: ScopeViewer, raw: unknown) {
+    const payload = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>;
+    const fullName = typeof payload.fullName === 'string' ? payload.fullName.trim() : '';
+    const jobTitle = typeof payload.jobTitle === 'string' ? payload.jobTitle.trim() : '';
+    const customerId = typeof payload.customerId === 'string' ? payload.customerId : '';
+    const phone = typeof payload.phone === 'string' ? payload.phone.trim() : '';
+    const email = typeof payload.email === 'string' ? payload.email.trim().toLowerCase() : '';
+    const contactRole = payload.contactRole as CrmContactRole;
+    const channel = payload.channel as CrmContactChannel;
+    if (!fullName || !jobTitle || !customerId || phone.replace(/\D/g, '').length < 8 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || !VALID_CRM_CONTACT_ROLES.has(contactRole) || !VALID_CRM_CONTACT_CHANNELS.has(channel)) {
+      throw error('INVALID_INPUT', 'Valid contact details, customer, role and channel are required', HttpStatus.BAD_REQUEST);
+    }
+    const customer = await this.client(viewer).crmCustomer.findUnique({ where: { id: customerId } });
+    if (!customer) throw error('NOT_FOUND', 'Customer not found', HttpStatus.NOT_FOUND);
+    const owner = await this.crmOwner(viewer, typeof payload.ownerId === 'string' ? payload.ownerId : undefined);
+    const dateIso = typeof payload.lastInteractionIso === 'string' ? payload.lastInteractionIso : todayIsoDate();
+    assertIsoDate(dateIso);
+    const note = typeof payload.initialNote === 'string' ? payload.initialNote.trim() : '';
+    const interaction: CrmContactInteractionRecord = {
+      id: `interaction-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+      dateIso,
+      channel,
+      note,
+      by: owner.name,
+    };
+    const created = await this.client(viewer).crmContact.create({
+      data: {
+        id: `contact-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+        fullName,
+        jobTitle,
+        customerId,
+        phone,
+        email,
+        contactRole,
+        channel,
+        lastInteraction: new Date(`${dateIso}T00:00:00.000Z`),
+        ownerId: owner.id,
+        ownerName: owner.name,
+        ownerInitials: ownerInitials(owner.name),
+        interactions: [interaction] as unknown as Prisma.InputJsonValue,
+        createdById: viewer.id,
+      },
+      include: { customer: true },
+    });
+    await this.recordAudit({ actorId: viewer.id, action: 'CREATE', entity: 'CrmContact', entityId: created.id, newData: { fullName, customerId } });
+    return { ok: true as const, contact: this.crmContactRecord(created) };
+  }
+
+  async updateCrmContact(viewer: ScopeViewer, id: string, raw: unknown) {
+    const existing = await this.client(viewer).crmContact.findUnique({ where: { id }, include: { customer: true } });
+    if (!existing) throw error('NOT_FOUND', 'Contact not found', HttpStatus.NOT_FOUND);
+    const payload = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>;
+    const owner = await this.crmOwner(viewer, typeof payload.ownerId === 'string' ? payload.ownerId : existing.ownerId);
+    const contactRole = payload.contactRole === undefined ? existing.contactRole as CrmContactRole : payload.contactRole as CrmContactRole;
+    const channel = payload.channel === undefined ? existing.channel as CrmContactChannel : payload.channel as CrmContactChannel;
+    if (!VALID_CRM_CONTACT_ROLES.has(contactRole) || !VALID_CRM_CONTACT_CHANNELS.has(channel)) {
+      throw error('INVALID_INPUT', 'Invalid contact role or channel', HttpStatus.BAD_REQUEST);
+    }
+    const nextDate = payload.lastInteractionIso === undefined
+      ? existing.lastInteraction
+      : new Date(`${String(payload.lastInteractionIso)}T00:00:00.000Z`);
+    if (payload.lastInteractionIso !== undefined) assertIsoDate(String(payload.lastInteractionIso));
+    const updated = await this.client(viewer).crmContact.update({
+      where: { id },
+      data: {
+        ...(typeof payload.fullName === 'string' && payload.fullName.trim() ? { fullName: payload.fullName.trim() } : {}),
+        ...(typeof payload.jobTitle === 'string' && payload.jobTitle.trim() ? { jobTitle: payload.jobTitle.trim() } : {}),
+        ...(typeof payload.phone === 'string' && payload.phone.trim() ? { phone: payload.phone.trim() } : {}),
+        ...(typeof payload.email === 'string' && payload.email.trim() ? { email: payload.email.trim().toLowerCase() } : {}),
+        contactRole,
+        channel,
+        lastInteraction: nextDate,
+        ownerId: owner.id,
+        ownerName: owner.name,
+        ownerInitials: ownerInitials(owner.name),
+      },
+      include: { customer: true },
+    });
+    await this.recordAudit({ actorId: viewer.id, action: 'UPDATE', entity: 'CrmContact', entityId: id, newData: { contactRole, channel } });
+    return { ok: true as const, contact: this.crmContactRecord(updated) };
+  }
+
+  async addCrmContactInteraction(viewer: ScopeViewer, id: string, raw: unknown) {
+    const existing = await this.client(viewer).crmContact.findUnique({ where: { id }, include: { customer: true } });
+    if (!existing) throw error('NOT_FOUND', 'Contact not found', HttpStatus.NOT_FOUND);
+    const payload = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>;
+    const channel = payload.channel as CrmContactChannel;
+    const note = typeof payload.note === 'string' ? payload.note.trim() : '';
+    const dateIso = typeof payload.dateIso === 'string' ? payload.dateIso : todayIsoDate();
+    if (!VALID_CRM_CONTACT_CHANNELS.has(channel) || !note) {
+      throw error('INVALID_INPUT', 'Interaction channel and note are required', HttpStatus.BAD_REQUEST);
+    }
+    assertIsoDate(dateIso);
+    const actor = await this.crmOwner(viewer, viewer.id);
+    const interaction: CrmContactInteractionRecord = {
+      id: `interaction-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+      dateIso,
+      channel,
+      note,
+      by: actor.name,
+    };
+    const updated = await this.client(viewer).crmContact.update({
+      where: { id },
+      data: {
+        channel,
+        lastInteraction: new Date(`${dateIso}T00:00:00.000Z`),
+        interactions: [...readJsonArray<CrmContactInteractionRecord>(existing.interactions), interaction] as unknown as Prisma.InputJsonValue,
+      },
+      include: { customer: true },
+    });
+    await this.recordAudit({ actorId: viewer.id, action: 'UPDATE', entity: 'CrmContact', entityId: id, newData: { interaction: note } });
+    return { ok: true as const, contact: this.crmContactRecord(updated) };
+  }
+
+  async deleteCrmContact(viewer: ScopeViewer, id: string) {
+    const existing = await this.client(viewer).crmContact.findUnique({ where: { id }, include: { customer: true } });
+    if (!existing) throw error('NOT_FOUND', 'Contact not found', HttpStatus.NOT_FOUND);
+    await this.client(viewer).crmContact.delete({ where: { id } });
+    await this.recordAudit({ actorId: viewer.id, action: 'DELETE', entity: 'CrmContact', entityId: id, oldData: { fullName: existing.fullName } });
+    return { ok: true as const, id };
+  }
+
   async crmSummary(viewer: ScopeViewer) {
     const deals = await this.client(viewer).crmDeal.findMany({
       select: { amountCents: true, probability: true, stage: true, currency: true },
     });
     const pipelineCents = deals
       .filter((deal) => !['WON', 'LOST', 'Đã thắng', 'Đã mất'].includes(deal.stage))
-      .reduce((sum, deal) => sum + Math.round(deal.amountCents * Math.max(0, Math.min(100, deal.probability)) / 100), 0);
+      .reduce((sum, deal) => sum + Math.round(Number(deal.amountCents) * Math.max(0, Math.min(100, deal.probability)) / 100), 0);
     const wonCents = deals
       .filter((deal) => ['WON', 'Đã thắng'].includes(deal.stage))
-      .reduce((sum, deal) => sum + deal.amountCents, 0);
+      .reduce((sum, deal) => sum + Number(deal.amountCents), 0);
     return {
       currency: deals[0]?.currency ?? 'VND',
       pipelineCents,

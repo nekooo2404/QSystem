@@ -1,7 +1,7 @@
 'use client';
 
 import * as React from 'react';
-import { Download } from 'lucide-react';
+import { Award, Banknote, BarChart3, Download, MessageSquare, Target, TrendingUp } from 'lucide-react';
 import { Avatar } from '@astryxdesign/core/Avatar';
 import { Badge, type BadgeVariant } from '@astryxdesign/core/Badge';
 import { Button } from '@astryxdesign/core/Button';
@@ -357,7 +357,7 @@ export function CrmReportsView({
 
       <KpiGrid
         ariaLabel="Chỉ số báo cáo theo kỳ"
-        columns={{ minWidth: 190, max: 5 }}
+        columns={{ minWidth: 210, max: 4 }}
         items={[
           {
             id: 'report-open-pipeline',
@@ -369,6 +369,7 @@ export function CrmReportsView({
               </Text>
             ),
             tone: 'info',
+            icon: <Banknote size={16} strokeWidth={1.75} aria-hidden="true" />,
           },
           {
             id: 'report-won-revenue',
@@ -380,6 +381,7 @@ export function CrmReportsView({
               </Text>
             ),
             tone: 'success',
+            icon: <TrendingUp size={16} strokeWidth={1.75} aria-hidden="true" />,
           },
           {
             id: 'report-win-rate',
@@ -390,6 +392,7 @@ export function CrmReportsView({
                 {`${formatViCount(wonOpps.length)} thắng / ${formatViCount(closedCount)} đã đóng`}
               </Text>
             ),
+            icon: <Award size={16} strokeWidth={1.75} aria-hidden="true" />,
           },
           {
             id: 'report-avg-deal',
@@ -400,16 +403,7 @@ export function CrmReportsView({
                 {`Trên ${formatViCount(scopedOpportunities.length)} cơ hội trong kỳ`}
               </Text>
             ),
-          },
-          {
-            id: 'report-interactions',
-            label: 'Số lượt tương tác đầu mối',
-            value: formatViCount(interactionCount),
-            note: (
-              <Text type="supporting" color="secondary" hasTabularNumbers>
-                {`Trên ${formatViCount(scopedContacts.length)} đầu mối theo dõi`}
-              </Text>
-            ),
+            icon: <Target size={16} strokeWidth={1.75} aria-hidden="true" />,
           },
         ]}
       />
@@ -463,7 +457,7 @@ export function CrmReportsView({
           </VStack>
         </div>
 
-        <div {...stylex.props(qcrmStyles.tableScroll)}>
+        <div tabIndex={0} {...stylex.props(qcrmStyles.tableScroll)}>
           <Table density="balanced" dividers="rows" aria-label="Hiệu suất theo giai đoạn bán hàng">
             <TableHeader>
               <TableRow isHeaderRow>
@@ -528,14 +522,31 @@ export function CrmReportsView({
               Đối chiếu kết quả chốt doanh thu, pipeline mở và tần suất chăm sóc đầu mối
             </Text>
           </div>
+          <div {...stylex.props(qcrmStyles.reportSummaryBadgeRow)}>
+            <MessageSquare size={15} strokeWidth={1.75} aria-hidden="true" />
+            <Text type="supporting" color="secondary">
+              Lượt tương tác đầu mối:
+            </Text>
+            <Text size="sm" weight="semibold" hasTabularNumbers>
+              {formatViCount(interactionCount)}
+            </Text>
+            <Text type="supporting" color="secondary" hasTabularNumbers>
+              {`(${formatViCount(scopedContacts.length)} đầu mối)`}
+            </Text>
+          </div>
         </div>
 
         {ownerPerformance.length === 0 ? (
           <div {...stylex.props(qcrmStyles.emptyPad)}>
-            <EmptyState title="Chưa có dữ liệu hiệu suất trong kỳ lọc đã chọn" />
+            <EmptyState
+              inline
+              icon={<BarChart3 size={20} strokeWidth={1.6} aria-hidden="true" />}
+              title="Chưa có dữ liệu hiệu suất trong kỳ lọc đã chọn"
+              description="Thử mở rộng kỳ lọc hoặc chọn tất cả nhân viên phụ trách để đối chiếu hiệu suất."
+            />
           </div>
         ) : (
-          <div {...stylex.props(qcrmStyles.tableScroll)}>
+          <div tabIndex={0} {...stylex.props(qcrmStyles.tableScroll)}>
             <Table
               density="balanced"
               dividers="rows"

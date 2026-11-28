@@ -682,13 +682,13 @@
 }
 
 .qsocial-messenger-win[data-theme='purple'] {
-  --messenger-accent: #7c3aed;
-  --messenger-accent-gradient: linear-gradient(135deg, #7c3aed, #5b21b6);
+  --messenger-accent: #4f46e5;
+  --messenger-accent-gradient: #4f46e5;
 }
 
 .qsocial-messenger-win[data-theme='emerald'] {
-  --messenger-accent: #059669;
-  --messenger-accent-gradient: linear-gradient(135deg, #059669, #047857);
+  --messenger-accent: #157339;
+  --messenger-accent-gradient: #157339;
 }
 
 .qsocial-messenger-win-head {
@@ -1938,6 +1938,334 @@
     min-width: 44px;
     min-height: 44px;
   }
+}
+
+/* Sapphire Enterprise 4-tier shell & data-table refinement */
+[data-astryx-theme='qsystem'] nav[aria-label='Điều hướng chính'] {
+  background: light-dark(#ffffff, #0d1524);
+  border-inline-end: 1px solid var(--color-border);
+}
+
+[data-astryx-theme='qsystem'] nav[aria-label='Điều hướng trên cùng'] {
+  background: light-dark(#ffffff, #0b121f);
+  border-bottom: 1px solid var(--color-border);
+}
+
+/* Signature left Sapphire indicator bar on active Sidebar item */
+nav[aria-label='Điều hướng chính'] :is(a, button)[aria-current='page'],
+nav[aria-label='Điều hướng chính'] [data-selected='true'] {
+  position: relative;
+  background-color: var(--color-accent-muted);
+  color: var(--color-text-accent);
+  font-weight: 600;
+}
+
+nav[aria-label='Điều hướng chính'] :is(a, button)[aria-current='page']::before,
+nav[aria-label='Điều hướng chính'] [data-selected='true']::before {
+  content: '';
+  position: absolute;
+  inset-block: 6px;
+  inset-inline-start: 0;
+  width: 3px;
+  border-radius: 0 3px 3px 0;
+  background: var(--color-accent);
+}
+
+/* Unified crisp table header tint across Astryx Table and custom responsive tables */
+[data-astryx-theme='qsystem'] table thead th {
+  background-color: var(--color-background-muted);
+  color: var(--color-text-secondary);
+  font-size: 0.75rem;
+  font-weight: 600;
+}
+
+/* Sapphire Enterprise Monthly Calendar Grid */
+.sapphire-cal-grid-wrap {
+  display: grid;
+  gap: 14px;
+}
+
+.sapphire-cal-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.sapphire-cal-table {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  border: 1px solid var(--color-border);
+  border-radius: 10px;
+  overflow: hidden;
+  background: var(--color-border);
+  gap: 1px;
+}
+
+.sapphire-cal-dow {
+  padding: 8px 6px;
+  text-align: center;
+  font-size: 0.75rem;
+  font-weight: 600;
+  color: var(--color-text-secondary);
+  background: var(--color-background-muted);
+}
+
+.sapphire-cal-cell {
+  appearance: none;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: flex-start;
+  gap: 4px;
+  min-height: 76px;
+  padding: 8px;
+  border: 0;
+  background: var(--color-background-surface);
+  color: var(--color-text-primary);
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+  min-inline-size: 0;
+  transition: background-color 125ms ease;
+}
+
+.sapphire-cal-cell:hover {
+  background: var(--color-overlay-hover);
+}
+
+.sapphire-cal-cell:focus-visible {
+  outline: 2px solid var(--color-accent);
+  outline-offset: -2px;
+  z-index: 2;
+}
+
+.sapphire-cal-cell-outside {
+  background: var(--color-background-body);
+  color: var(--color-text-disabled);
+}
+
+.sapphire-cal-cell-selected {
+  background: var(--color-accent-muted);
+}
+
+.sapphire-cal-cell-day {
+  font-size: 0.8125rem;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.2;
+}
+
+.sapphire-cal-cell-today .sapphire-cal-cell-day {
+  color: var(--color-text-accent);
+  font-weight: 700;
+}
+
+.sapphire-cal-pill {
+  display: block;
+  width: 100%;
+  padding: 2px 5px;
+  border-radius: 4px;
+  background: var(--color-accent-muted);
+  color: var(--color-text-accent);
+  font-size: 0.6875rem;
+  font-weight: 500;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.sapphire-cal-pill-warn {
+  background: var(--color-background-yellow);
+  color: var(--color-text-yellow);
+}
+
+@media (max-width: 640px) {
+  .sapphire-cal-cell {
+    min-height: 54px;
+    padding: 6px 4px;
+  }
+}
+
+/* Sapphire Enterprise Donut & Bar Charts */
+.sapphire-donut-layout {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  gap: 24px;
+}
+
+@media (max-width: 560px) {
+  .sapphire-donut-layout {
+    grid-template-columns: 1fr;
+    justify-items: center;
+  }
+}
+
+.sapphire-donut-wrap {
+  position: relative;
+  width: 120px;
+  height: 120px;
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+}
+
+.sapphire-donut-svg {
+  width: 120px;
+  height: 120px;
+  transform: rotate(-90deg);
+}
+
+.sapphire-donut-center {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  pointer-events: none;
+}
+
+.sapphire-donut-legend {
+  display: grid;
+  gap: 12px;
+  width: 100%;
+  min-inline-size: 0;
+}
+
+/* Theme preview thumbnails using component-specific color-scheme (modern-web-guidance) */
+.sapphire-theme-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(210px, 100%), 1fr));
+  gap: 14px;
+}
+
+.sapphire-theme-card {
+  appearance: none;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  width: 100%;
+  padding: 10px;
+  border: 1.5px solid var(--color-border);
+  border-radius: 12px;
+  background: var(--color-background-surface);
+  color: var(--color-text-primary);
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+  transition: border-color 140ms ease, background-color 140ms ease;
+}
+
+.sapphire-theme-card:hover {
+  border-color: var(--color-border-emphasized);
+  background: var(--color-overlay-hover);
+}
+
+.sapphire-theme-card:focus-visible {
+  outline: 2px solid var(--color-accent);
+  outline-offset: 2px;
+}
+
+.sapphire-theme-card[aria-checked='true'] {
+  border-color: var(--color-accent);
+  box-shadow: 0 0 0 1px var(--color-accent);
+}
+
+.sapphire-theme-thumb {
+  display: grid;
+  grid-template-columns: 52px minmax(0, 1fr);
+  gap: 8px;
+  height: 82px;
+  padding: 10px;
+  border-radius: 8px;
+  border: 1px solid var(--color-border);
+  overflow: hidden;
+}
+
+.sapphire-theme-thumb-light {
+  color-scheme: only light;
+  background: #f2f6fb;
+  color: #0f1c2e;
+  border-color: #dce5f0;
+}
+
+.sapphire-theme-thumb-dark {
+  color-scheme: only dark;
+  background: #0a101b;
+  color: #f1f5fb;
+  border-color: #1f2e44;
+}
+
+.sapphire-theme-thumb-system {
+  background: linear-gradient(135deg, #f2f6fb 0 49%, #0a101b 51% 100%);
+  color: var(--color-text-primary);
+}
+
+.sapphire-theme-thumb-stone {
+  color-scheme: only dark;
+  background: #171513;
+  color: #f1ede8;
+  border-color: #2e2924;
+}
+
+.sapphire-theme-thumb-neutral {
+  color-scheme: only dark;
+  background: #121214;
+  color: #f4f4f5;
+  border-color: #27272a;
+}
+
+.sapphire-theme-thumb-stone-light {
+  color-scheme: only light;
+  background: #f5f2ec;
+  color: #1c1917;
+  border-color: #e2dbd1;
+}
+
+.sapphire-theme-thumb-neutral-light {
+  color-scheme: only light;
+  background: #f4f4f5;
+  color: #18181b;
+  border-color: #e4e4e7;
+}
+
+.sapphire-theme-thumb-side {
+  border-radius: 5px;
+  background: currentColor;
+  opacity: 0.14;
+}
+
+.sapphire-theme-thumb-main {
+  display: grid;
+  grid-template-rows: 10px 1fr;
+  gap: 8px;
+}
+
+.sapphire-theme-thumb-bar {
+  border-radius: 4px;
+  background: #2c568f;
+}
+
+.sapphire-theme-thumb-dark .sapphire-theme-thumb-bar,
+.sapphire-theme-thumb-stone .sapphire-theme-thumb-bar,
+.sapphire-theme-thumb-neutral .sapphire-theme-thumb-bar {
+  background: #79adf6;
+}
+
+.sapphire-theme-thumb-cards {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+}
+
+.sapphire-theme-thumb-box {
+  border-radius: 5px;
+  background: currentColor;
+  opacity: 0.12;
 }
 
 } /* end @layer app */

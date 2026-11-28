@@ -468,4 +468,79 @@ export class OrgController {
   async crmSummary(@CurrentUser() user: RequestViewer | undefined) {
     return this.org.crmSummary(await this.viewer(user));
   }
+
+  @Get('crm/opportunities')
+  async listCrmOpportunities(
+    @CurrentUser() user: RequestViewer | undefined,
+    @Query() query: { q?: string; stage?: string; ownerId?: string; customerId?: string },
+  ) {
+    return this.org.listCrmOpportunities(await this.viewer(user), query);
+  }
+
+  @Post('crm/opportunities')
+  async createCrmOpportunity(
+    @CurrentUser() user: RequestViewer | undefined,
+    @Body() body: unknown,
+  ) {
+    return this.org.createCrmOpportunity(await this.viewer(user), body);
+  }
+
+  @Patch('crm/opportunities/:id')
+  async updateCrmOpportunity(
+    @CurrentUser() user: RequestViewer | undefined,
+    @Param('id') id: string,
+    @Body() body: unknown,
+  ) {
+    return this.org.updateCrmOpportunity(await this.viewer(user), id, body);
+  }
+
+  @Delete('crm/opportunities/:id')
+  async deleteCrmOpportunity(
+    @CurrentUser() user: RequestViewer | undefined,
+    @Param('id') id: string,
+  ) {
+    return this.org.deleteCrmOpportunity(await this.viewer(user), id);
+  }
+
+  @Get('crm/contacts')
+  async listCrmContacts(
+    @CurrentUser() user: RequestViewer | undefined,
+    @Query() query: { q?: string; customerId?: string; contactRole?: string; channel?: string },
+  ) {
+    return this.org.listCrmContacts(await this.viewer(user), query);
+  }
+
+  @Post('crm/contacts')
+  async createCrmContact(
+    @CurrentUser() user: RequestViewer | undefined,
+    @Body() body: unknown,
+  ) {
+    return this.org.createCrmContact(await this.viewer(user), body);
+  }
+
+  @Patch('crm/contacts/:id')
+  async updateCrmContact(
+    @CurrentUser() user: RequestViewer | undefined,
+    @Param('id') id: string,
+    @Body() body: unknown,
+  ) {
+    return this.org.updateCrmContact(await this.viewer(user), id, body);
+  }
+
+  @Post('crm/contacts/:id/interactions')
+  async addCrmContactInteraction(
+    @CurrentUser() user: RequestViewer | undefined,
+    @Param('id') id: string,
+    @Body() body: unknown,
+  ) {
+    return this.org.addCrmContactInteraction(await this.viewer(user), id, body);
+  }
+
+  @Delete('crm/contacts/:id')
+  async deleteCrmContact(
+    @CurrentUser() user: RequestViewer | undefined,
+    @Param('id') id: string,
+  ) {
+    return this.org.deleteCrmContact(await this.viewer(user), id);
+  }
 }

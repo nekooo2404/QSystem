@@ -29,18 +29,26 @@ function buildCspHeader(nonce: string): string {
   const isDev = process.env.NODE_ENV === 'development';
   const apiUrl = process.env.QSYSTEM_API_URL?.trim();
   let apiOrigin = '';
+  let apiWsOrigin = '';
   if (apiUrl) {
     try {
-      apiOrigin = ` ${new URL(apiUrl).origin}`;
+      const parsed = new URL(apiUrl);
+      apiOrigin = ` ${parsed.origin}`;
+      if (parsed.protocol === 'http:') {
+        apiWsOrigin = ` ws://${parsed.host}`;
+      } else if (parsed.protocol === 'https:') {
+        apiWsOrigin = ` wss://${parsed.host}`;
+      }
     } catch {
       apiOrigin = '';
+      apiWsOrigin = '';
     }
   }
   const scriptSrc = `script-src 'self' 'nonce-${nonce}' 'strict-dynamic'${isDev ? " 'unsafe-eval'" : ''} 'report-sample'`;
   const imgSrc = isDev ? "img-src 'self' data: blob: https: http:" : "img-src 'self' data: blob: https:";
   const connectSrc = isDev
-    ? `connect-src 'self'${apiOrigin} https: http: ws: wss:`
-    : `connect-src 'self'${apiOrigin} https: wss:`;
+    ? `connect-src 'self'${apiOrigin}${apiWsOrigin} https: http: ws: wss:`
+    : `connect-src 'self'${apiOrigin}${apiWsOrigin} https: wss:`;
 
   return [
     "default-src 'self'",

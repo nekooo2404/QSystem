@@ -4,6 +4,8 @@ import * as React from 'react';
 import { ChevronLeft, ChevronRight, Eye, ImagePlus, Plus, Trash2, X } from 'lucide-react';
 import { Avatar } from '@astryxdesign/core/Avatar';
 import { Button } from '@astryxdesign/core/Button';
+import { Card } from '@astryxdesign/core/Card';
+import { Heading } from '@astryxdesign/core/Heading';
 import { Text } from '@astryxdesign/core/Text';
 import type { MeResponse } from '@qsystem/contracts';
 import { toast } from '../ui';
@@ -260,11 +262,27 @@ export function StoriesBar({ me }: StoriesBarProps) {
   const totalSlides = stories.length + 1;
 
   return (
-    <section
-      className="qsocial-stories-carousel"
-      aria-roledescription="carousel"
-      aria-label="Tin 24 giờ"
-    >
+    <Card padding={4}>
+      <section
+        className="qsocial-stories-carousel"
+        aria-roledescription="carousel"
+        aria-label="Tin 24 giờ"
+      >
+        <div
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            flexWrap: 'wrap',
+            gap: 8,
+            marginBottom: 12,
+          }}
+        >
+          <Heading level={2}>Tin nội bộ</Heading>
+          <Text as="span" type="supporting" color="secondary">
+            Chia sẻ cập nhật ngắn với đồng nghiệp.
+          </Text>
+        </div>
       <div className="qsocial-stories-controls">
         <button
           ref={prevBtnRef}
@@ -596,6 +614,7 @@ export function StoriesBar({ me }: StoriesBarProps) {
           </div>
         ) : null}
       </dialog>
-    </section>
+      </section>
+    </Card>
   );
 }

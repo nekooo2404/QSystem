@@ -309,7 +309,7 @@ describe('QTask workspace', () => {
     renderWorkspace();
 
     expect(await screen.findByRole('heading', { level: 1, name: 'Tổng quan công việc' })).toBeInTheDocument();
-    expect(screen.getByText('Hoạt động công việc')).toBeInTheDocument();
+    expect(screen.getByText('Tiến độ công việc')).toBeInTheDocument();
     expect(screen.getByText('Việc cần chú ý')).toBeInTheDocument();
   });
 
@@ -349,7 +349,7 @@ describe('QTask workspace', () => {
     const user = userEvent.setup();
     renderWithTheme(<ProjectsView />);
 
-    expect(screen.getByText('08')).toBeInTheDocument();
+    expect(screen.getByText('8')).toBeInTheDocument();
     expect(screen.getByText('128')).toBeInTheDocument();
 
     await user.click(screen.getByRole('button', { name: 'QSystem Core' }));
@@ -364,7 +364,7 @@ describe('QTask workspace', () => {
     await user.click(within(createDialog).getByRole('button', { name: 'Tạo dự án' }));
 
     expect(screen.getByText('QAudit Automation')).toBeInTheDocument();
-    expect(screen.getByText('09')).toBeInTheDocument();
+    expect(screen.getByText('9')).toBeInTheDocument();
     expect(screen.getByText('136')).toBeInTheDocument();
   });
 
@@ -382,7 +382,7 @@ describe('QTask workspace', () => {
     await user.type(within(dialog).getByLabelText(/Tên sự kiện/), 'Họp đồng bộ sprint');
     await user.click(within(dialog).getByRole('button', { name: 'Thêm sự kiện' }));
 
-    expect(await screen.findByText('Họp đồng bộ sprint')).toBeInTheDocument();
+    expect((await screen.findAllByText('Họp đồng bộ sprint')).length).toBeGreaterThanOrEqual(1);
 
     await user.click(screen.getByRole('button', { name: 'Xóa sự kiện Họp đồng bộ sprint' }));
     await waitFor(() => expect(screen.queryByText('Họp đồng bộ sprint')).toBeNull());
@@ -394,7 +394,7 @@ describe('QTask workspace', () => {
     expect(await screen.findByRole('heading', { level: 1, name: 'Phân tích hiệu suất' })).toBeInTheDocument();
     expect(await screen.findByText('Hoàn thành theo tháng')).toBeInTheDocument();
     expect(screen.getByText('Phân bổ trạng thái')).toBeInTheDocument();
-    expect(screen.getByText('24')).toBeInTheDocument();
+    expect(screen.getAllByText('24').length).toBeGreaterThanOrEqual(1);
     expect(container.querySelector('[class*="qx-"], [class*="qs-"], [class*="qtk-"]')).toBeNull();
   });
 

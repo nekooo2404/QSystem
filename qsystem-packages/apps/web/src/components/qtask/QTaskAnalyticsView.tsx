@@ -2,17 +2,25 @@
 
 import * as React from 'react';
 import { Avatar } from '@astryxdesign/core/Avatar';
+import { Badge } from '@astryxdesign/core/Badge';
+import { Button } from '@astryxdesign/core/Button';
 import { Card } from '@astryxdesign/core/Card';
 import { Heading } from '@astryxdesign/core/Heading';
 import { HStack } from '@astryxdesign/core/HStack';
 import { ProgressBar } from '@astryxdesign/core/ProgressBar';
-import { StatusDot } from '@astryxdesign/core/StatusDot';
 import { Text } from '@astryxdesign/core/Text';
 import { VStack } from '@astryxdesign/core/VStack';
 import * as stylex from '@stylexjs/stylex';
+import {
+  AlertTriangle,
+  CalendarDays,
+  CheckSquare,
+  ListTodo,
+  Users,
+} from 'lucide-react';
 import { apiFetch } from '../../lib/api/client';
 import { humanizeApiError } from '../../lib/errors/humanize';
-import { EmptyState, ErrorState, KpiGrid, LoadingSkeleton, PageHeader } from '../ui';
+import { EmptyState, ErrorState, KpiGrid, PageHeader, WorkspaceSkeleton } from '../ui';
 import { qtaskStyles } from './qtask.styles';
 
 interface AnalyticsOverview {
@@ -24,21 +32,6 @@ interface AnalyticsOverview {
   overdue: number;
   monthly: { month: string; tasks: number }[];
   workload: { name: string; active: number; total: number }[];
-}
-
-function getStatusDotVariant(label: string) {
-  switch (label) {
-    case 'Hoàn thành':
-      return 'success' as const;
-    case 'Chờ duyệt':
-      return 'warning' as const;
-    case 'Quá hạn':
-      return 'error' as const;
-    case 'Đang làm':
-      return 'accent' as const;
-    default:
-      return 'neutral' as const;
-  }
 }
 
 export function QTaskAnalyticsView() {
@@ -69,30 +62,58 @@ export function QTaskAnalyticsView() {
     };
   }, [reloadTick]);
 
-  if (loading) {
-    return (
-      <section aria-label="Phân tích hiệu suất QTask" {...stylex.props(qtaskStyles.page)}>
-        <LoadingSkeleton rows={6} label="Đang tải dữ liệu phân tích hiệu suất" />
-      </section>
-    );
-  }
-
   const monthly = data?.monthly ?? [];
   const maxValue = Math.max(1, ...monthly.map((item) => item.tasks));
-  const statusEntries = data
-    ? Object.entries(data.byStatus).filter(([, count]) => count > 0)
-    : [];
+  const totalCompletedInPeriod = monthly.reduce((acc, item) => acc + item.tasks, 0);
   const workload = data?.workload ?? [];
-  const trendUp = data ? data.completedThisMonth >= data.completedLastMonth : true;
-  const doneDelta = data ? data.completedThisMonth - data.completedLastMonth : 0;
+  const maxWorkload = Math.max(1, ...workload.map((w) => w.total));
 
-  if (loadError && !data) {
-    return (
-      <section aria-label="Phân tích hiệu suất QTask" {...stylex.props(qtaskStyles.page)}>
-        <PageHeader
-          title="Phân tích hiệu suất"
-          subtitle="Đo lường tiến độ, hiệu suất và tải công việc của QTask."
+  const totalTasks = data?.total ?? 0;
+  const doneCount = data?.byStatus?.['Hoàn thành'] ?? 0;
+  const inProgressCount =
+    (data?.byStatus?.['Đang làm'] ?? 0) + (data?.byStatus?.['Chờ duyệt'] ?? 0);
+  const todoCount = Math.max(0, totalTasks - inProgressCount - doneCount);
+
+  const hasVerifiedDelta =
+    Boolean(data) && (data!.completedThisMonth > 0 || data!.completedLastMonth > 0);
+  const doneDelta = data ? data.completedThisMonth - data.completedLastMonth : 0;
+  const trendUp = doneDelta >= 0;
+
+  const statusBreakdown = [
+    { label: 'Cần làm', count: todoCount, variant: 'accent' as const },
+    { label: 'Đang thực hiện', count: inProgressCount, variant: 'warning' as const },
+    { label: 'Hoàn thành', count: doneCount, variant: 'success' as const },
+  ];
+
+  const radius = 46;
+  const circumference = 2 * Math.PI * radius;
+  const doneRatio = totalTasks > 0 ? Math.min(1, totalTasks > 0 ? 1 : 0) : 0;
+
+  return (
+    <section aria-label="Phân tích hiệu suất QTask" {...stylex.props(qtaskStyles.page)}>
+      <PageHeader
+        title="Phân tích hiệu suất"
+        subtitle="Tổng hợp tiến độ và phân bổ công việc trong QTask."
+        actions={
+          <Button
+            variant="secondary"
+            size="sm"
+            icon={<CalendarDays size={15} strokeWidth={1.6} aria-hidden="true" />}
+            label="6 tháng gần nhất"
+            onClick={() => setReloadTick((tick) => tick + 1)}
+          />
+        }
+      />
+
+      {loading ? (
+        <WorkspaceSkeleton
+          kpiCount={4}
+          tableTitle="Phân tích công việc"
+          tableColumns={['Chỉ số', 'Tháng', 'Trạng thái', 'Tải công việc']}
+          rows={4}
+          label="Đang tải dữ liệu phân tích hiệu suất"
         />
+      ) : loadError && !data ? (
         <ErrorState
           title="Không tải được số liệu phân tích"
           description={`${loadError} Không thể tải số liệu phân tích lúc này.`}
@@ -101,137 +122,236 @@ export function QTaskAnalyticsView() {
             setReloadTick((tick) => tick + 1);
           }}
         />
-      </section>
-    );
-  }
+      ) : (
+        <>
+          <KpiGrid
+            ariaLabel="Chỉ số phân tích hiệu suất"
+            items={[
+              {
+                id: 'completed-month',
+                label: 'Công việc hoàn thành',
+                value: data?.completedThisMonth ?? 0,
+                delta: hasVerifiedDelta
+                  ? `${doneDelta >= 0 ? '+' : ''}${doneDelta} vs tháng trước`
+                  : undefined,
+                note: `${data?.completionRate ?? 0}% tổng công việc`,
+                icon: <CheckSquare size={16} strokeWidth={1.6} />,
+                tone: hasVerifiedDelta ? (trendUp ? 'success' : 'warning') : 'success',
+              },
+              {
+                id: 'total-tasks',
+                label: 'Tổng công việc',
+                value: totalTasks,
+                note: 'Công việc đang theo dõi',
+                icon: <ListTodo size={16} strokeWidth={1.6} />,
+                tone: 'accent',
+              },
+              {
+                id: 'active-members',
+                label: 'Thành viên có việc',
+                value: workload.length,
+                note: 'Có công việc được giao',
+                icon: <Users size={16} strokeWidth={1.6} />,
+                tone: 'info',
+              },
+              {
+                id: 'overdue',
+                label: 'Quá hạn',
+                value: data?.overdue ?? 0,
+                note: data && data.overdue > 0 ? 'Cần ưu tiên xử lý' : 'Không có việc quá hạn',
+                icon: <AlertTriangle size={16} strokeWidth={1.6} />,
+                tone: data && data.overdue > 0 ? 'error' : 'neutral',
+              },
+            ]}
+          />
 
-  return (
-    <section aria-label="Phân tích hiệu suất QTask" {...stylex.props(qtaskStyles.page)}>
-      <PageHeader
-        title="Phân tích hiệu suất"
-        subtitle="Đo lường tiến độ, hiệu suất và tải công việc của QTask."
-      />
+          <div {...stylex.props(qtaskStyles.analyticsGrid)}>
+            <Card padding={5} xstyle={qtaskStyles.sectionCard}>
+              <VStack gap={4}>
+                <VStack gap={0.5}>
+                  <Heading level={2}>Hoàn thành theo tháng</Heading>
+                  <Text type="supporting" color="secondary">
+                    Dữ liệu hoàn thành xác thực trong 6 tháng gần nhất
+                  </Text>
+                </VStack>
 
-      <KpiGrid
-        ariaLabel="Chỉ số phân tích hiệu suất"
-        items={[
-          {
-            id: 'completed-month',
-            label: 'Công việc hoàn thành',
-            value: data?.completedThisMonth ?? 0,
-            delta: `${doneDelta >= 0 ? '+' : ''}${doneDelta} so với tháng trước`,
-            tone: trendUp ? 'success' : 'warning',
-          },
-          {
-            id: 'total-tasks',
-            label: 'Tổng công việc',
-            value: data?.total ?? 0,
-            note: `${data?.completionRate ?? 0}% hoàn thành`,
-            tone: 'info',
-          },
-          {
-            id: 'active-members',
-            label: 'Thành viên có việc',
-            value: workload.length,
-            note: 'Đang mở đầu việc',
-          },
-          {
-            id: 'overdue',
-            label: 'Quá hạn',
-            value: data?.overdue ?? 0,
-            note: data && data.overdue > 0 ? 'Cần theo dõi' : 'Đúng tiến độ',
-            tone: data && data.overdue > 0 ? 'error' : 'success',
-          },
-        ]}
-      />
-
-      <div {...stylex.props(qtaskStyles.analyticsGrid)}>
-        <Card padding={5} xstyle={qtaskStyles.sectionCard}>
-          <VStack gap={4}>
-            <VStack gap={0.5}>
-              <Heading level={2}>Hoàn thành theo tháng</Heading>
-              <Text type="supporting" color="secondary">
-                Số công việc hoàn thành theo từng tháng
-              </Text>
-            </VStack>
-
-            {monthly.length > 0 ? (
-              <VStack gap={3}>
-                {monthly.map((item) => (
-                  <ProgressBar
-                    key={item.month}
-                    label={item.month}
-                    value={item.tasks}
-                    max={maxValue}
-                    hasValueLabel
-                    formatValueLabel={(val) => `${val} công việc`}
-                    variant="accent"
-                  />
-                ))}
-              </VStack>
-            ) : (
-              <EmptyState title="Chưa có dữ liệu hoàn thành theo tháng" />
-            )}
-          </VStack>
-        </Card>
-
-        <Card padding={5} xstyle={qtaskStyles.sectionCard}>
-          <VStack gap={4}>
-            <VStack gap={0.5}>
-              <Heading level={2}>Phân bổ trạng thái</Heading>
-              <Text type="supporting" color="secondary">
-                Tình trạng các đầu việc hiện có
-              </Text>
-            </VStack>
-
-            {statusEntries.length > 0 ? (
-              <VStack gap={2}>
-                {statusEntries.map(([label, count]) => (
-                  <div key={label} {...stylex.props(qtaskStyles.distributionRow)}>
-                    <HStack gap={2} vAlign="center">
-                      <StatusDot variant={getStatusDotVariant(label)} label={label} aria-hidden="true" />
-                      <Text size="sm" weight="medium">
-                        {label}
+                {monthly.length > 0 ? (
+                  <VStack gap={3}>
+                    <div
+                      style={{
+                        display: 'grid',
+                        gridTemplateColumns: `repeat(${monthly.length}, minmax(0, 1fr))`,
+                        alignItems: 'end',
+                        gap: 12,
+                        height: 168,
+                        paddingTop: 12,
+                        borderBottom: '1px solid var(--color-border)',
+                      }}
+                    >
+                      {monthly.map((item) => {
+                        const heightPct =
+                          item.tasks > 0 ? Math.max(12, Math.round((item.tasks / maxValue) * 100)) : 3;
+                        return (
+                          <div
+                            key={item.month}
+                            style={{
+                              display: 'flex',
+                              flexDirection: 'column',
+                              alignItems: 'center',
+                              justifyContent: 'flex-end',
+                              height: '100%',
+                              gap: 8,
+                            }}
+                          >
+                            {item.tasks > 0 ? (
+                              <Text type="supporting" color="secondary" hasTabularNumbers>
+                                {item.tasks}
+                              </Text>
+                            ) : null}
+                            <div
+                              style={{
+                                width: '100%',
+                                maxWidth: 36,
+                                height: `${heightPct}%`,
+                                minHeight: 4,
+                                borderRadius: '4px 4px 0 0',
+                                background:
+                                  item.tasks > 0 ? 'var(--color-accent)' : 'var(--color-border-emphasized)',
+                              }}
+                              title={`${item.month}: ${item.tasks} công việc`}
+                            />
+                            <Text type="supporting" color="secondary" hasTabularNumbers>
+                              {item.month}
+                            </Text>
+                          </div>
+                        );
+                      })}
+                    </div>
+                    {totalCompletedInPeriod === 0 ? (
+                      <Text type="supporting" color="secondary">
+                        Không có công việc hoàn thành trong kỳ.
                       </Text>
-                    </HStack>
-                    <Text size="sm" weight="semibold" hasTabularNumbers>
-                      {count}
-                    </Text>
-                  </div>
-                ))}
+                    ) : null}
+                  </VStack>
+                ) : (
+                  <EmptyState
+                    inline
+                    title="Chưa có dữ liệu hoàn thành theo tháng"
+                    description="Số liệu sẽ hiển thị khi có công việc hoàn thành."
+                  />
+                )}
               </VStack>
-            ) : (
-              <EmptyState title="Chưa có đầu việc nào" />
-            )}
-          </VStack>
-        </Card>
-      </div>
+            </Card>
 
-      {workload.length > 0 ? (
-        <Card padding={5} xstyle={qtaskStyles.sectionCard}>
-          <VStack gap={3}>
-            <VStack gap={0.5}>
+            <Card padding={5} xstyle={qtaskStyles.sectionCard}>
+              <VStack gap={4}>
+                <VStack gap={0.5}>
+                  <Heading level={2}>Phân bổ trạng thái</Heading>
+                  <Text type="supporting" color="secondary">
+                    Tình trạng các đầu việc hiện có
+                  </Text>
+                </VStack>
+
+                {totalTasks > 0 ? (
+                  <div className="sapphire-donut-layout">
+                    <div className="sapphire-donut-wrap" aria-hidden="true">
+                      <svg className="sapphire-donut-svg" viewBox="0 0 120 120">
+                        <circle
+                          cx="60"
+                          cy="60"
+                          r={radius}
+                          fill="none"
+                          stroke="var(--color-track)"
+                          strokeWidth="12"
+                        />
+                        <circle
+                          cx="60"
+                          cy="60"
+                          r={radius}
+                          fill="none"
+                          stroke="var(--color-accent)"
+                          strokeWidth="12"
+                          strokeLinecap="round"
+                          strokeDasharray={`${doneRatio * circumference} ${circumference}`}
+                        />
+                      </svg>
+                      <div className="sapphire-donut-center">
+                        <Text as="span" type="large" weight="bold" hasTabularNumbers>
+                          {totalTasks}
+                        </Text>
+                        <Text as="span" type="supporting" color="secondary">
+                          Công việc
+                        </Text>
+                      </div>
+                    </div>
+
+                    <div className="sapphire-donut-legend">
+                      {statusBreakdown.map((item) => (
+                        <VStack key={item.label} gap={1.5}>
+                          <HStack gap={2} hAlign="between" vAlign="center">
+                            <Text size="sm" color="secondary">
+                              {item.label}
+                            </Text>
+                            <Text size="sm" weight="semibold" hasTabularNumbers>
+                              {item.count}
+                            </Text>
+                          </HStack>
+                          <ProgressBar
+                            label={`${item.label}: ${item.count}`}
+                            isLabelHidden
+                            value={Math.round((item.count / Math.max(1, totalTasks)) * 100)}
+                            max={100}
+                            variant={item.variant}
+                          />
+                        </VStack>
+                      ))}
+                    </div>
+                  </div>
+                ) : (
+                  <EmptyState inline title="Chưa có đầu việc nào" />
+                )}
+              </VStack>
+            </Card>
+          </div>
+
+          <Card padding={5} xstyle={qtaskStyles.sectionCard}>
+            <VStack gap={3}>
               <Heading level={2}>Tải công việc theo thành viên</Heading>
-              <Text type="supporting" color="secondary">
-                Số đầu việc đang mở trên tổng công việc được phân công
-              </Text>
+              {workload.length > 0 ? (
+                <VStack gap={3}>
+                  {workload.map((member) => (
+                    <VStack key={member.name} gap={1.5}>
+                      <HStack gap={2} hAlign="between" vAlign="center" wrap="wrap">
+                        <HStack gap={2} vAlign="center">
+                          <Avatar name={member.name} size="sm" tooltip={false} />
+                          <VStack gap={0.5}>
+                            <Text size="sm" weight="semibold">
+                              {member.name}
+                            </Text>
+                            <Text type="supporting" color="secondary" hasTabularNumbers>
+                              {`${member.total} công việc được phân công`}
+                            </Text>
+                          </VStack>
+                        </HStack>
+                        <Badge variant="info" label={`${member.active} đang mở`} />
+                      </HStack>
+                      <ProgressBar
+                        label={`Tải công việc ${member.name}`}
+                        isLabelHidden
+                        value={Math.round((member.total / maxWorkload) * 100)}
+                        max={100}
+                        variant="accent"
+                      />
+                    </VStack>
+                  ))}
+                </VStack>
+              ) : (
+                <EmptyState inline title="Chưa có phân công nhân sự" />
+              )}
             </VStack>
-            <ul {...stylex.props(qtaskStyles.plainList)}>
-              {workload.map((member) => (
-                <li key={member.name} {...stylex.props(qtaskStyles.loadRow)}>
-                  <Avatar name={member.name} size="sm" tooltip={false} />
-                  <Text size="sm" weight="medium" xstyle={qtaskStyles.flexGrowMinZero}>
-                    {member.name}
-                  </Text>
-                  <Text type="supporting" color="secondary" hasTabularNumbers>
-                    {`${member.active} đang mở / ${member.total} tổng`}
-                  </Text>
-                </li>
-              ))}
-            </ul>
-          </VStack>
-        </Card>
-      ) : null}
+          </Card>
+        </>
+      )}
     </section>
   );
 }

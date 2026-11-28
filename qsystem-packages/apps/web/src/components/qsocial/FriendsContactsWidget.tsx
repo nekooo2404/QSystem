@@ -1,11 +1,12 @@
 'use client';
 
 import * as React from 'react';
+import { Users } from 'lucide-react';
 import { Avatar } from '@astryxdesign/core/Avatar';
 import { Card } from '@astryxdesign/core/Card';
 import { Heading } from '@astryxdesign/core/Heading';
 import { Text } from '@astryxdesign/core/Text';
-import { toast } from '../ui';
+import { EmptyState, toast } from '../ui';
 import {
   listChatFriendsPresence,
   type ChatFriendPresenceItem,
@@ -54,9 +55,12 @@ export function FriendsContactsWidget() {
         </div>
 
         {loaded && friends.length === 0 ? (
-          <Text as="p" size="sm" color="secondary">
-            Chưa có bạn bè nào. Hãy kết bạn ở tab Bạn bè để trò chuyện nhanh tại đây.
-          </Text>
+          <EmptyState
+            inline
+            icon={<Users size={18} strokeWidth={1.6} aria-hidden="true" />}
+            title="Chưa có liên hệ"
+            description="Bạn chưa có bạn bè trong danh sách liên hệ."
+          />
         ) : (
           <ul className="qsocial-contacts-list">
             {friends.map((friend) => (

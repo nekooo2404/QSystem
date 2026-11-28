@@ -3,11 +3,15 @@
 import * as React from 'react';
 import {
   AlertTriangle,
+  Award,
+  Banknote,
+  Briefcase,
   Download,
   RefreshCw,
   ShieldAlert,
   ShieldCheck,
   Trash2,
+  Users,
 } from 'lucide-react';
 import { Badge } from '@astryxdesign/core/Badge';
 import { Button } from '@astryxdesign/core/Button';
@@ -16,7 +20,7 @@ import { Heading } from '@astryxdesign/core/Heading';
 import { Tab, TabList } from '@astryxdesign/core/TabList';
 import { Text } from '@astryxdesign/core/Text';
 import type { HrmCandidateStage, HrmContractType, MeResponse } from '@qsystem/contracts';
-import { EmptyState, KpiGrid, LoadingSkeleton, PageHeader, toast } from '../ui';
+import { EmptyState, ErrorState, KpiGrid, LoadingSkeleton, PageHeader, WorkspaceSkeleton, toast } from '../ui';
 import {
   formatVnd,
   getHrmAnalyticsDashboard,
@@ -68,6 +72,7 @@ export function QhrmAnalytics({ me }: QhrmAnalyticsProps) {
   const [month, setMonth] = React.useState(defaultMonthString);
   const [data, setData] = React.useState<HrmAnalyticsDashboard | null>(null);
   const [loading, setLoading] = React.useState(true);
+  const [loadError, setLoadError] = React.useState<string | null>(null);
 
   const [gov, setGov] = React.useState<HrmGovernanceOverview | null>(null);
   const [loadingGov, setLoadingGov] = React.useState(false);
@@ -78,9 +83,17 @@ export function QhrmAnalytics({ me }: QhrmAnalyticsProps) {
 
   const loadAnalytics = React.useCallback((ym: string) => {
     setLoading(true);
+    setLoadError(null);
     void getHrmAnalyticsDashboard(ym)
-      .then((res) => setData(res))
-      .catch((err) => toast.error(errMsg(err)))
+      .then((res) => {
+        setData(res);
+        setLoadError(null);
+      })
+      .catch((err) => {
+        const message = errMsg(err);
+        setLoadError(message);
+        toast.error(message);
+      })
       .finally(() => setLoading(false));
   }, []);
 
@@ -243,10 +256,22 @@ export function QhrmAnalytics({ me }: QhrmAnalyticsProps) {
       ) : null}
 
       {activeTab === 'analytics' ? (
-        loading || !data ? (
-          <Card padding={4}>
-            <LoadingSkeleton rows={6} label="Đang tổng hợp báo cáo nhân sự" />
-          </Card>
+        loading ? (
+          <WorkspaceSkeleton
+            statusTitle="Đang tải báo cáo nhân sự"
+            statusDescription="Vui lòng chờ trong khi hệ thống tổng hợp dữ liệu cho tháng đã chọn."
+            kpiCount={4}
+            tableTitle="Tổng hợp chỉ số"
+            tableColumns={['Chỉ số', 'Giá trị', 'Kỳ báo cáo', 'Trạng thái']}
+            rows={5}
+            label="Đang tổng hợp báo cáo nhân sự"
+          />
+        ) : !data ? (
+          <ErrorState
+            title="Không tải được báo cáo nhân sự"
+            description={loadError ?? 'Không thể kết nối máy chủ để tổng hợp dữ liệu HRM.'}
+            onRetry={() => loadAnalytics(month)}
+          />
         ) : (
           <div style={{ display: 'grid', gap: 16 }}>
             {/* Top Executive KPIs */}
@@ -258,6 +283,8 @@ export function QhrmAnalytics({ me }: QhrmAnalyticsProps) {
                   label: 'Nhân sự đang hoạt động',
                   value: `${data.headcount.active}/${data.headcount.total}`,
                   note: `${data.contracts.activeTotal} HĐLĐ hiệu lực · ${data.contracts.expiringSoon30Days.length} sắp hết hạn`,
+                  icon: <Users size={16} strokeWidth={1.6} />,
+                  tone: 'accent',
                 },
                 {
                   id: 'ana-payroll',
@@ -268,12 +295,16 @@ export function QhrmAnalytics({ me }: QhrmAnalyticsProps) {
                   note: data.payroll.current
                     ? `Net: ${formatVnd(data.payroll.current.totalNetVnd)} · ${HRM_PAYROLL_STATUS_LABELS[data.payroll.current.status]}`
                     : 'Chưa khởi tạo kỳ lương tháng này',
+                  icon: <Banknote size={16} strokeWidth={1.6} />,
+                  tone: 'info',
                 },
                 {
                   id: 'ana-recruit',
                   label: 'Tuyển dụng & Hội nhập',
                   value: `${data.recruitment.openJobs} vị trí mở`,
                   note: `${data.recruitment.totalCandidates} ứng viên · ${data.recruitment.hiredCount} đã tuyển · TB hội nhập ${data.recruitment.avgOnboardingProgressPct}%`,
+                  icon: <Briefcase size={16} strokeWidth={1.6} />,
+                  tone: 'info',
                 },
                 {
                   id: 'ana-perf',
@@ -283,6 +314,8 @@ export function QhrmAnalytics({ me }: QhrmAnalyticsProps) {
                       ? `${data.performanceAndTraining.avgFinalScore}/100`
                       : 'Chưa có điểm',
                   note: `${data.performanceAndTraining.openCourses} khóa học mở · ${data.performanceAndTraining.certificatesIssued} chứng nhận`,
+                  icon: <Award size={16} strokeWidth={1.6} />,
+                  tone: 'success',
                 },
               ]}
             />

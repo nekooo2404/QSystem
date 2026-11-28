@@ -1,7 +1,7 @@
 'use client';
 
 import * as React from 'react';
-import { MessageSquare, Plus, Search } from 'lucide-react';
+import { BarChart3, Clock, MessageSquare, Plus, Search, UserCheck, Users } from 'lucide-react';
 import { Avatar } from '@astryxdesign/core/Avatar';
 import { Badge, type BadgeVariant } from '@astryxdesign/core/Badge';
 import { Button } from '@astryxdesign/core/Button';
@@ -666,6 +666,7 @@ export function CrmContactsView({
                 {`Gắn với ${formatViCount(customers.length)} khách hàng`}
               </Text>
             ),
+            icon: <Users size={16} strokeWidth={1.75} aria-hidden="true" />,
           },
           {
             id: 'primary-contacts',
@@ -673,6 +674,7 @@ export function CrmContactsView({
             value: formatViCount(primaryContactsCount),
             note: 'Người quyết định và phê duyệt chính',
             tone: 'success',
+            icon: <UserCheck size={16} strokeWidth={1.75} aria-hidden="true" />,
           },
           {
             id: 'recent-contacts',
@@ -680,12 +682,14 @@ export function CrmContactsView({
             value: formatViCount(interactedLast7Days),
             note: 'Đầu mối vừa có trao đổi gần đây',
             tone: 'info',
+            icon: <Clock size={16} strokeWidth={1.75} aria-hidden="true" />,
           },
           {
             id: 'total-interactions',
             label: 'Tổng lượt tương tác',
             value: formatViCount(totalInteractionsCount),
             note: 'Lịch sử trao đổi đã ghi nhận',
+            icon: <BarChart3 size={16} strokeWidth={1.75} aria-hidden="true" />,
           },
         ]}
       />
@@ -768,10 +772,46 @@ export function CrmContactsView({
             <div id={panelId} role="tabpanel" aria-labelledby={`${tabIdPrefix}-${roleTab}`}>
               {visibleContacts.length === 0 ? (
                 <div {...stylex.props(qcrmStyles.emptyPad)}>
-                  <EmptyState title="Không tìm thấy đầu mối liên hệ phù hợp" />
+                  <EmptyState
+                    inline
+                    icon={<Users size={20} strokeWidth={1.6} aria-hidden="true" />}
+                    title={
+                      contacts.length === 0
+                        ? 'Chưa có đầu mối liên hệ nào'
+                        : 'Không tìm thấy đầu mối liên hệ phù hợp'
+                    }
+                    description={
+                      contacts.length === 0
+                        ? 'Lưu người liên hệ phía khách hàng để quản lý lịch sử trao đổi tập trung.'
+                        : 'Thử xóa bộ lọc vai trò, khách hàng hoặc từ khóa tìm kiếm.'
+                    }
+                    action={
+                      contacts.length === 0 ? (
+                        <Button
+                          variant="primary"
+                          size="sm"
+                          label="Thêm liên hệ"
+                          icon={<Plus size={15} strokeWidth={1.6} aria-hidden="true" />}
+                          onClick={() => setCreating(true)}
+                        />
+                      ) : (
+                        <Button
+                          variant="secondary"
+                          size="sm"
+                          label="Xóa bộ lọc"
+                          onClick={() => {
+                            setRoleTab('all');
+                            setCustomerFilter('all');
+                            setChannelFilter('all');
+                            setSearch('');
+                          }}
+                        />
+                      )
+                    }
+                  />
                 </div>
               ) : (
-                <div {...stylex.props(qcrmStyles.tableScroll)}>
+                <div tabIndex={0} {...stylex.props(qcrmStyles.tableScroll)}>
                   <Table
                     density="balanced"
                     dividers="rows"
@@ -780,13 +820,10 @@ export function CrmContactsView({
                   >
                     <TableHeader>
                       <TableRow isHeaderRow>
-                        <TableHeaderCell>Họ tên đầu mối</TableHeaderCell>
-                        {!isSplitOpen ? <TableHeaderCell>Vai trò / Chức vụ</TableHeaderCell> : null}
+                        <TableHeaderCell>Đầu mối / Chức vụ</TableHeaderCell>
                         {!isSplitOpen ? <TableHeaderCell>Khách hàng</TableHeaderCell> : null}
-                        {!isSplitOpen ? <TableHeaderCell>Số điện thoại</TableHeaderCell> : null}
-                        {!isSplitOpen ? <TableHeaderCell>Email</TableHeaderCell> : null}
-                        <TableHeaderCell>Vai trò đầu mối</TableHeaderCell>
-                        {!isSplitOpen ? <TableHeaderCell>Kênh chính</TableHeaderCell> : null}
+                        {!isSplitOpen ? <TableHeaderCell>Thông tin liên hệ</TableHeaderCell> : null}
+                        <TableHeaderCell>Vai trò</TableHeaderCell>
                         <TableHeaderCell>Tương tác gần nhất</TableHeaderCell>
                         {!isSplitOpen ? <TableHeaderCell>Phụ trách</TableHeaderCell> : null}
                         <TableHeaderCell aria-label="Thao tác" />
@@ -824,34 +861,31 @@ export function CrmContactsView({
                               >
                                 {ct.fullName}
                               </button>
-                              {isSplitOpen ? (
-                                <div {...stylex.props(qcrmStyles.cellSubtext)}>
-                                  <Text type="supporting" color="secondary">
-                                    {`${ct.jobTitle} · ${ct.customerName}`}
-                                  </Text>
-                                </div>
-                              ) : null}
+                              <div {...stylex.props(qcrmStyles.cellSubtext)}>
+                                <Text type="supporting" color="secondary">
+                                  {isSplitOpen
+                                    ? `${ct.jobTitle} · ${ct.customerName}`
+                                    : ct.jobTitle}
+                                </Text>
+                              </div>
                             </TableCell>
-                            {!isSplitOpen ? (
-                              <TableCell>
-                                <Text size="sm">{ct.jobTitle}</Text>
-                              </TableCell>
-                            ) : null}
                             {!isSplitOpen ? (
                               <TableCell>
                                 <Text size="sm">{ct.customerName}</Text>
                               </TableCell>
                             ) : null}
                             {!isSplitOpen ? (
-                              <TableCell xstyle={qcrmStyles.nowrapCell}>
-                                <Text size="sm" hasTabularNumbers>
-                                  {ct.phone}
-                                </Text>
-                              </TableCell>
-                            ) : null}
-                            {!isSplitOpen ? (
                               <TableCell>
-                                <Text size="sm">{ct.email}</Text>
+                                <div>
+                                  <Text size="sm" hasTabularNumbers>
+                                    {ct.phone}
+                                  </Text>
+                                </div>
+                                <div {...stylex.props(qcrmStyles.cellSubtext)}>
+                                  <Text type="supporting" color="secondary">
+                                    {ct.email}
+                                  </Text>
+                                </div>
                               </TableCell>
                             ) : null}
                             <TableCell xstyle={qcrmStyles.nowrapCell}>
@@ -860,15 +894,17 @@ export function CrmContactsView({
                                 label={ct.contactRole}
                               />
                             </TableCell>
-                            {!isSplitOpen ? (
-                              <TableCell>
-                                <Text size="sm">{ct.channel}</Text>
-                              </TableCell>
-                            ) : null}
                             <TableCell xstyle={qcrmStyles.nowrapCell}>
-                              <Text size="sm" hasTabularNumbers>
-                                {relativeDate}
-                              </Text>
+                              <div>
+                                <Text size="sm" hasTabularNumbers>
+                                  {relativeDate}
+                                </Text>
+                              </div>
+                              <div {...stylex.props(qcrmStyles.cellSubtext)}>
+                                <Text type="supporting" color="secondary">
+                                  {ct.channel}
+                                </Text>
+                              </div>
                             </TableCell>
                             {!isSplitOpen ? (
                               <TableCell xstyle={qcrmStyles.nowrapCell}>

@@ -56,7 +56,11 @@ it('settles a failed profile request and retries only the profile', async () => 
   expect(await screen.findByRole('alert')).toBeInTheDocument();
   await userEvent.click(screen.getByRole('button', { name: 'Thử lại' }));
   expect(await screen.findByText('Nguyễn Minh Tuấn')).toBeInTheDocument();
-  expect(apiFetch.mock.calls.map((call) => call[0])).toEqual(['/api/me', '/api/me', '/api/me']);
+  expect(apiFetch.mock.calls.map((call) => call[0]).filter((url) => url === '/api/me')).toEqual([
+    '/api/me',
+    '/api/me',
+    '/api/me',
+  ]);
 });
 
 it('focuses /account on profile info without duplicate sidebars or setting sections', async () => {

@@ -3,15 +3,12 @@
 import * as React from 'react';
 import NextLink from 'next/link';
 import { useSearchParams } from 'next/navigation';
-import { KeyRound, Monitor, Moon, ShieldCheck, Sun } from 'lucide-react';
+import { KeyRound, ShieldCheck } from 'lucide-react';
 import { Badge } from '@astryxdesign/core/Badge';
 import { Button } from '@astryxdesign/core/Button';
 import { Card } from '@astryxdesign/core/Card';
-import { Divider } from '@astryxdesign/core/Divider';
 import { Heading } from '@astryxdesign/core/Heading';
 import { HStack } from '@astryxdesign/core/HStack';
-import { RadioList, RadioListItem } from '@astryxdesign/core/RadioList';
-import { SegmentedControl, SegmentedControlItem } from '@astryxdesign/core/SegmentedControl';
 import { Switch } from '@astryxdesign/core/Switch';
 import { Text } from '@astryxdesign/core/Text';
 import { VStack } from '@astryxdesign/core/VStack';
@@ -30,27 +27,60 @@ import { settingStyles } from './setting.styles';
 
 type SettingSection = 'giao-dien' | 'bao-mat' | 'thong-bao';
 
+const COLOR_MODE_OPTIONS: ReadonlyArray<{
+  id: ThemePreference;
+  label: string;
+  thumbClass: string;
+}> = [
+  { id: 'light', label: 'Sáng', thumbClass: 'sapphire-theme-thumb sapphire-theme-thumb-light' },
+  { id: 'dark', label: 'Tối', thumbClass: 'sapphire-theme-thumb sapphire-theme-thumb-dark' },
+  { id: 'system', label: 'Theo hệ thống', thumbClass: 'sapphire-theme-thumb sapphire-theme-thumb-system' },
+];
+
 const PRESET_OPTIONS: ReadonlyArray<{
   id: ThemePresetSlug;
   label: string;
   description: string;
+  darkThumbClass: string;
+  lightThumbClass: string;
 }> = [
   {
     id: 'qsystem',
     label: 'QSystem',
-    description: 'Chủ đề Steel-Cobalt mặc định của không gian làm việc',
+    description: 'Sapphire-Navy mặc định của không gian làm việc',
+    darkThumbClass: 'sapphire-theme-thumb sapphire-theme-thumb-dark',
+    lightThumbClass: 'sapphire-theme-thumb sapphire-theme-thumb-light',
   },
   {
     id: 'stone',
     label: 'Stone',
-    description: 'Bảng màu trung tính ấm, dịu mắt cho phiên làm việc dài',
+    description: 'Trung tính ấm dịu mắt cho phiên làm việc dài',
+    darkThumbClass: 'sapphire-theme-thumb sapphire-theme-thumb-stone',
+    lightThumbClass: 'sapphire-theme-thumb sapphire-theme-thumb-stone-light',
   },
   {
     id: 'neutral',
     label: 'Neutral',
-    description: 'Bảng màu tối giản cân bằng với độ tương phản rõ nét',
+    description: 'Tối giản cân bằng với độ tương phản rõ nét',
+    darkThumbClass: 'sapphire-theme-thumb sapphire-theme-thumb-neutral',
+    lightThumbClass: 'sapphire-theme-thumb sapphire-theme-thumb-neutral-light',
   },
 ];
+
+function ThemeThumbnail({ className }: { className: string }) {
+  return (
+    <span className={className} aria-hidden="true">
+      <span className="sapphire-theme-thumb-side" />
+      <span className="sapphire-theme-thumb-main">
+        <span className="sapphire-theme-thumb-bar" />
+        <span className="sapphire-theme-thumb-cards">
+          <span className="sapphire-theme-thumb-box" />
+          <span className="sapphire-theme-thumb-box" />
+        </span>
+      </span>
+    </span>
+  );
+}
 
 function useSafeSearchParams() {
   try {
@@ -102,71 +132,99 @@ function SettingPageContent() {
   const showSecurity = activeSection === 'bao-mat';
   const showNotifications = activeSection === 'thong-bao';
 
+  const pageHeaderCopy = showSecurity
+    ? {
+        title: 'Bảo mật & đăng nhập',
+        subtitle: 'Quản lý mật khẩu và các lớp bảo vệ tài khoản của bạn.',
+      }
+    : showNotifications
+      ? {
+          title: 'Cài đặt thông báo',
+          subtitle: 'Kiểm soát hộp thư và các kênh nhận cập nhật từ từng phân hệ.',
+        }
+      : {
+          title: 'Giao diện hiển thị',
+          subtitle: 'Cá nhân hóa chế độ màu và chủ đề cho không gian làm việc.',
+        };
+
   return (
-    <section aria-label="Cài đặt" {...stylex.props(settingStyles.page)}>
+    <section aria-label={pageHeaderCopy.title} {...stylex.props(settingStyles.page)}>
       <PageHeader
-        title="Cài đặt"
-        subtitle="Quản lý giao diện hiển thị, bảo mật đăng nhập và thông báo"
+        title={pageHeaderCopy.title}
+        subtitle={pageHeaderCopy.subtitle}
       />
 
       <div {...stylex.props(settingStyles.stack)}>
         {showAppearance && themeCtx ? (
-          <div id="giao-dien">
+          <div id="giao-dien" style={{ display: 'grid', gap: 16 }}>
             <Card padding={5} xstyle={settingStyles.sectionCard}>
               <VStack gap={4}>
                 <VStack gap={1}>
-                  <Heading level={2}>Giao diện hiển thị</Heading>
+                  <Heading level={2}>Chế độ màu</Heading>
                   <Text as="p" type="supporting" color="secondary">
-                    Chọn chế độ màu hiển thị và chủ đề Astryx cho toàn bộ không gian làm việc.
+                    Chọn chế độ phù hợp với môi trường làm việc.
                   </Text>
                 </VStack>
 
-                <div {...stylex.props(settingStyles.appearanceGroup)}>
-                  <Text as="p" type="label">
-                    Chế độ màu
-                  </Text>
-                  <SegmentedControl
-                    label="Chế độ màu"
-                    value={themeCtx.preference}
-                    onChange={(next) => themeCtx.setPreference(next as ThemePreference)}
-                    size="sm"
-                  >
-                    <SegmentedControlItem
-                      value="light"
-                      label="Sáng"
-                      icon={<Sun size={15} strokeWidth={1.6} aria-hidden="true" />}
-                    />
-                    <SegmentedControlItem
-                      value="dark"
-                      label="Tối"
-                      icon={<Moon size={15} strokeWidth={1.6} aria-hidden="true" />}
-                    />
-                    <SegmentedControlItem
-                      value="system"
-                      label="Theo hệ thống"
-                      icon={<Monitor size={15} strokeWidth={1.6} aria-hidden="true" />}
-                    />
-                  </SegmentedControl>
+                <div className="sapphire-theme-grid" role="radiogroup" aria-label="Chế độ màu">
+                  {COLOR_MODE_OPTIONS.map((option) => {
+                    const checked = themeCtx.preference === option.id;
+                    return (
+                      <button
+                        key={option.id}
+                        type="button"
+                        role="radio"
+                        aria-checked={checked}
+                        className="sapphire-theme-card"
+                        onClick={() => themeCtx.setPreference(option.id)}
+                      >
+                        <ThemeThumbnail className={option.thumbClass} />
+                        <Text as="span" size="sm" weight="semibold">
+                          {option.label}
+                        </Text>
+                      </button>
+                    );
+                  })}
                 </div>
+              </VStack>
+            </Card>
 
-                <Divider />
+            <Card padding={5} xstyle={settingStyles.sectionCard}>
+              <VStack gap={4}>
+                <VStack gap={1}>
+                  <Heading level={2}>Chủ đề Astryx</Heading>
+                  <Text as="p" type="supporting" color="secondary">
+                    Thay đổi bảng màu giao diện. Chế độ Sáng/Tối được giữ nguyên.
+                  </Text>
+                </VStack>
 
-                <RadioList
-                  label="Chủ đề Astryx"
-                  description="Áp dụng bảng màu và độ bo góc trên toàn hệ thống."
-                  value={themeCtx.preset}
-                  onChange={(next) => themeCtx.setPreset(next as ThemePresetSlug)}
-                  size="sm"
-                >
-                  {PRESET_OPTIONS.map((option) => (
-                    <RadioListItem
-                      key={option.id}
-                      value={option.id}
-                      label={option.label}
-                      description={option.description}
-                    />
-                  ))}
-                </RadioList>
+                <div className="sapphire-theme-grid" role="radiogroup" aria-label="Chủ đề Astryx">
+                  {PRESET_OPTIONS.map((option) => {
+                    const checked = themeCtx.preset === option.id;
+                    const thumbClass =
+                      themeCtx.theme === 'light' ? option.lightThumbClass : option.darkThumbClass;
+                    return (
+                      <button
+                        key={option.id}
+                        type="button"
+                        role="radio"
+                        aria-checked={checked}
+                        className="sapphire-theme-card"
+                        onClick={() => themeCtx.setPreset(option.id)}
+                      >
+                        <ThemeThumbnail className={thumbClass} />
+                        <div style={{ display: 'grid', gap: 2 }}>
+                          <Text as="span" size="sm" weight="semibold">
+                            {option.label}
+                          </Text>
+                          <Text as="span" type="supporting" color="secondary">
+                            {option.description}
+                          </Text>
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
               </VStack>
             </Card>
           </div>

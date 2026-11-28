@@ -294,14 +294,12 @@ describe('AppWorkspaceShell', () => {
     expect(within(breadcrumb).getByText('Thông tin cá nhân')).toHaveAttribute('aria-current', 'page');
 
     const sidebar = screen.getByRole('navigation', { name: 'Điều hướng chính' });
-    expect(within(sidebar).queryByRole('group', { name: 'Phân hệ' })).toBeNull();
     expect(within(sidebar).queryByText('Không gian làm việc')).toBeNull();
-    expect(within(sidebar).queryByText('QTask / Điều hướng')).toBeNull();
     expect(within(sidebar).queryByRole('link', { name: 'Tất cả công việc' })).toBeNull();
     expect(within(sidebar).queryByRole('link', { name: /^Công việc của tôi/ })).toBeNull();
     expect(within(sidebar).queryByRole('link', { name: 'Dự án' })).toBeNull();
 
-    const accountNav = within(sidebar).getByRole('group', { name: 'Tài khoản / Điều hướng' });
+    const accountNav = within(sidebar).getByRole('group', { name: 'Điều hướng' });
     expect(within(accountNav).getByRole('link', { name: 'Thông tin cá nhân' })).toHaveAttribute('aria-current', 'page');
     expect(within(accountNav).queryByRole('link', { name: 'Thông báo' })).toBeNull();
     expect(within(accountNav).queryByRole('link', { name: 'Cài đặt' })).toBeNull();
@@ -333,7 +331,7 @@ describe('AppWorkspaceShell', () => {
     expect(within(breadcrumb).getByText('Cài đặt')).toBeInTheDocument();
     expect(within(breadcrumb).getByText('Giao diện hiển thị')).toHaveAttribute('aria-current', 'page');
 
-    const settingNav = screen.getByRole('group', { name: 'Cài đặt / Điều hướng' });
+    const settingNav = screen.getByRole('group', { name: 'Điều hướng' });
     expect(within(settingNav).queryByRole('link', { name: 'Tổng quan cài đặt' })).toBeNull();
     expect(within(settingNav).getByRole('link', { name: 'Giao diện hiển thị' })).toHaveAttribute('aria-current', 'page');
     expect(within(settingNav).getByRole('link', { name: 'Bảo mật & đăng nhập' })).toHaveAttribute('href', '/setting?muc=bao-mat');
@@ -344,7 +342,7 @@ describe('AppWorkspaceShell', () => {
     rerender(shell());
     breadcrumb = screen.getByRole('navigation', { name: 'Breadcrumb' });
     expect(within(breadcrumb).getByText('Bảo mật & đăng nhập')).toHaveAttribute('aria-current', 'page');
-    expect(within(screen.getByRole('group', { name: 'Cài đặt / Điều hướng' })).getByRole('link', { name: 'Bảo mật & đăng nhập' })).toHaveAttribute('aria-current', 'page');
+    expect(within(screen.getByRole('group', { name: 'Điều hướng' })).getByRole('link', { name: 'Bảo mật & đăng nhập' })).toHaveAttribute('aria-current', 'page');
   });
 
   it('decouples /files and /notifications from QTask without duplicating sidebar links', () => {
@@ -358,8 +356,8 @@ describe('AppWorkspaceShell', () => {
     expect(screen.getByRole('button', { name: 'Mở App Launcher' })).toHaveAttribute('data-module', 'system');
 
     let sidebar = screen.getByRole('navigation', { name: 'Điều hướng chính' });
-    expect(within(sidebar).queryByText('QTask / Điều hướng')).toBeNull();
-    expect(within(sidebar).getByText('Hệ thống / Điều hướng')).toBeInTheDocument();
+    expect(within(sidebar).queryByRole('link', { name: 'Tất cả công việc' })).toBeNull();
+    expect(within(sidebar).getByRole('group', { name: 'Điều hướng' })).toBeInTheDocument();
     const filesLinks = within(sidebar).getAllByRole('link', { name: 'Tài liệu' });
     expect(filesLinks).toHaveLength(1);
     expect(filesLinks[0]).toHaveAttribute('aria-current', 'page');
@@ -391,15 +389,14 @@ describe('AppWorkspaceShell', () => {
     expect(within(screen.getByRole('navigation', { name: 'Breadcrumb' })).getByText('QTask')).toBeInTheDocument();
   });
 
-  it('removes workspace module chips from the sidebar and switches modules from the Navbar App Launcher', async () => {
+  it('renders the sidebar App Launcher and switches modules cleanly', async () => {
     const user = userEvent.setup();
     const { rerender } = renderShell();
 
     const sidebar = screen.getByRole('navigation', { name: 'Điều hướng chính' });
-    expect(within(sidebar).queryByRole('group', { name: 'Phân hệ' })).toBeNull();
     expect(within(sidebar).queryByText('Không gian làm việc')).toBeNull();
 
-    const trigger = screen.getByRole('button', { name: 'Mở App Launcher' });
+    const trigger = within(sidebar).getByRole('button', { name: 'Mở App Launcher' });
     expect(trigger).toHaveAttribute('aria-haspopup', 'dialog');
     expect(trigger).toHaveAttribute('aria-expanded', 'false');
     expect(trigger).toHaveAttribute('data-module', 'qtask');
@@ -416,15 +413,15 @@ describe('AppWorkspaceShell', () => {
     await waitFor(() => expect(trigger).toHaveFocus());
 
     await switchTo('QCRM', rerender);
-    expect(screen.getByText('QCRM / Điều hướng')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Mở App Launcher' })).toHaveAttribute('data-module', 'qcrm');
     expect(screen.getByRole('link', { name: 'Khách hàng' })).toBeInTheDocument();
 
     await switchTo('QSocial', rerender);
-    expect(screen.getByText('QSocial / Điều hướng')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Mở App Launcher' })).toHaveAttribute('data-module', 'qsocial');
     expect(screen.getByRole('link', { name: 'Bảng tin' })).toBeInTheDocument();
 
     await switchTo('QTask', rerender);
-    expect(screen.getByText('QTask / Điều hướng')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Mở App Launcher' })).toHaveAttribute('data-module', 'qtask');
   });
 
   it('filters App Launcher modules by Vietnamese name and sub-function without diacritics', async () => {
@@ -591,7 +588,9 @@ describe('AppWorkspaceShell', () => {
     expect(container.querySelector('[class*="qx-"], [class*="qs-"]')).toBeNull();
     await user.click(screen.getByRole('button', { name: /Chọn không gian làm việc/ }));
     await user.click(screen.getByRole('menuitemradio', { name: 'QTS Workspace' }));
-    expect(await screen.findByText('Đã chuyển sang QTS Workspace')).toBeInTheDocument();
+    expect(
+      (await screen.findAllByText('Đã chuyển sang QTS Workspace')).length,
+    ).toBeGreaterThanOrEqual(1);
   });
 
   it('closes only the top-most floating layer on Escape when Ctrl+K opens over AppLauncher', async () => {

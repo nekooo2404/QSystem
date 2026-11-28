@@ -19,13 +19,16 @@ import { TextInput } from '@astryxdesign/core/TextInput';
 import { VStack } from '@astryxdesign/core/VStack';
 import * as stylex from '@stylexjs/stylex';
 import {
+  AlertTriangle,
   Archive,
   Check,
   CheckCircle2,
   Folder,
+  FolderKanban,
   LayoutGrid,
   List,
   ListFilter,
+  ListTodo,
   Plus,
   RotateCcw,
   TrendingUp,
@@ -33,7 +36,7 @@ import {
 import { ApiError, apiFetch, invalidateApiCache } from '../../lib/api/client';
 import { addLocalDaysIso, formatDdMmYyyy } from '../../lib/date';
 import { humanizeApiError } from '../../lib/errors/humanize';
-import { EmptyState, ErrorState, KpiGrid, LoadingSkeleton, PageHeader, toast } from '../ui';
+import { EmptyState, ErrorState, KpiGrid, PageHeader, WorkspaceSkeleton, toast } from '../ui';
 import {
   canUseDevPersistence,
   loadStoredProjects,
@@ -517,7 +520,17 @@ export function ProjectsView() {
   if (skeletonLoading) {
     return (
       <section aria-label="Dự án" {...stylex.props(qtaskStyles.page)}>
-        <LoadingSkeleton rows={4} label="Đang tải danh sách dự án" />
+        <PageHeader
+          title="Dự án"
+          subtitle="Tổng quan danh mục dự án, tiến độ và nhóm phụ trách"
+        />
+        <WorkspaceSkeleton
+          kpiCount={4}
+          tableTitle="Danh sách dự án"
+          tableColumns={['Dự án', 'Giai đoạn', 'Tiến độ', 'Đầu việc']}
+          rows={4}
+          label="Đang tải danh sách dự án"
+        />
       </section>
     );
   }
@@ -602,21 +615,25 @@ export function ProjectsView() {
           {
             id: 'active-portfolio',
             label: 'Dự án hoạt động',
-            value: String(activePortfolioCount).padStart(2, '0'),
+            value: activePortfolioCount,
             note: `${activeNoteCount} đang thực hiện`,
+            icon: <FolderKanban size={16} strokeWidth={1.6} />,
+            tone: 'accent',
           },
           {
             id: 'on-track',
             label: 'Đúng tiến độ',
             value: onTrackCount,
             note: `${onTrackPct}% danh mục`,
+            icon: <CheckCircle2 size={16} strokeWidth={1.6} />,
             tone: 'success',
           },
           {
             id: 'attention',
             label: 'Cần chú ý',
             value: attentionCount,
-            note: 'Có rủi ro trễ hạn',
+            note: attentionCount > 0 ? 'Có rủi ro trễ hạn' : 'Không có rủi ro trễ hạn',
+            icon: <AlertTriangle size={16} strokeWidth={1.6} />,
             tone: attentionCount > 0 ? 'warning' : 'neutral',
           },
           {
@@ -624,6 +641,7 @@ export function ProjectsView() {
             label: 'Công việc dự án',
             value: portfolioTotalTasks,
             note: `Đã hoàn thành ${portfolioDoneTasks}`,
+            icon: <ListTodo size={16} strokeWidth={1.6} />,
             tone: 'info',
           },
         ]}
@@ -661,8 +679,20 @@ export function ProjectsView() {
       {visible.length === 0 ? (
         <div id={projPanelId} role="tabpanel">
           <EmptyState
+            icon={<FolderKanban size={20} strokeWidth={1.6} aria-hidden="true" />}
             title="Chưa có dự án nào trong nhóm này"
-            description="Tạo dự án mới hoặc chuyển sang thẻ phân loại khác."
+            description="Tạo dự án mới để theo dõi tiến độ đầu việc và nhóm phụ trách."
+            action={
+              <Button
+                variant="primary"
+                label="Tạo dự án"
+                icon={<Plus size={16} strokeWidth={1.6} aria-hidden="true" />}
+                onClick={() => {
+                  setFilterOpen(false);
+                  setCreating(true);
+                }}
+              />
+            }
           />
         </div>
       ) : (

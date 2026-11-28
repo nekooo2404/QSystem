@@ -12,8 +12,11 @@ import { ThemeProvider } from '../src/lib/theme';
 
 let currentSearchParams = new URLSearchParams();
 
+const mockRouterReplace = vi.fn();
+
 vi.mock('next/navigation', () => ({
   useSearchParams: () => currentSearchParams,
+  useRouter: () => ({ replace: mockRouterReplace, push: vi.fn() }),
 }));
 vi.mock('next/link', () => ({
   default: ({ href, children, ...props }: { href: string; children: React.ReactNode }) => (
@@ -308,15 +311,14 @@ describe('QSocialWorkspace', () => {
     await user.click(within(menu).getByRole('menuitem', { name: 'Lưu bài viết' }));
 
     await user.click(screen.getByRole('tab', { name: 'Đã lưu' }));
+    const savedSection = screen.getByRole('region', { name: 'Bài viết đã lưu' });
     expect(
-      within(feed).getByText('Thông báo lịch họp giao ban đầu tuần vào 9 giờ sáng thứ Hai.'),
+      within(savedSection).getByText('Thông báo lịch họp giao ban đầu tuần vào 9 giờ sáng thứ Hai.'),
     ).toBeTruthy();
     expect(
-      within(feed).queryByText('Đã cập nhật bộ tài liệu hướng dẫn quy trình phát hành mới.'),
+      within(savedSection).queryByText('Đã cập nhật bộ tài liệu hướng dẫn quy trình phát hành mới.'),
     ).toBeNull();
-
-    await user.click(screen.getByRole('tab', { name: 'Bảng tin' }));
-    expect(screen.getAllByRole('article')).toHaveLength(2);
+    expect(mockRouterReplace).toHaveBeenCalledWith('/social?muc=da-luu', { scroll: false });
   });
 
   it(
@@ -416,16 +418,25 @@ describe('QSocialWorkspace', () => {
   });
 
   it('hỗ trợ điều hướng qua tham số ?muc= và tuân thủ hệ token Astryx trong qsocial.styles.ts', async () => {
+    mockRouterReplace.mockClear();
     currentSearchParams = new URLSearchParams('muc=thong-bao');
-    const { unmount } = renderWithTheme(<QSocialWorkspace me={me('DIRECTOR')} />);
+    const first = renderWithTheme(<QSocialWorkspace me={me('DIRECTOR')} />);
     await screen.findAllByRole('article');
     expect(screen.getByRole('heading', { level: 1, name: /Thông báo chung/ })).toBeTruthy();
-    unmount();
+    expect(mockRouterReplace).not.toHaveBeenCalled();
+    first.unmount();
+
+    currentSearchParams = new URLSearchParams('muc=nhom');
+    const second = renderWithTheme(<QSocialWorkspace me={me('DIRECTOR')} />);
+    expect(await screen.findByRole('heading', { level: 1, name: 'Nhóm & chủ đề' })).toBeTruthy();
+    expect(mockRouterReplace).not.toHaveBeenCalled();
+    second.unmount();
 
     currentSearchParams = new URLSearchParams('muc=da-luu');
     renderWithTheme(<QSocialWorkspace me={me('DIRECTOR')} />);
-    await screen.findByText(/Chưa có bài viết nào được lưu/);
-    expect(screen.getByRole('tab', { name: 'Đã lưu' }).getAttribute('aria-selected')).toBe('true');
+    await screen.findByText(/Chưa có bài viết đã lưu/);
+    expect(screen.getByRole('heading', { level: 1, name: 'Bài viết đã lưu' })).toBeTruthy();
+    expect(mockRouterReplace).not.toHaveBeenCalled();
 
     const legacyCssPath = path.resolve(__dirname, '../src/components/qsocial/qsocial.css');
     expect(fs.existsSync(legacyCssPath)).toBe(false);
@@ -707,10 +718,12 @@ describe('QSocial Astryx UI migration verification', () => {
 
     // Nhóm tab lets user create a private group
     await user.click(screen.getByRole('tab', { name: 'Nhóm' }));
-    await user.type(screen.getByPlaceholderText('Nhập tên nhóm (phòng ban, dự án hoặc sở thích)'), 'Ban Dự án Lõi');
-    await user.click(screen.getByRole('button', { name: 'Nhóm công khai' }));
-    expect(screen.getByRole('button', { name: 'Nhóm riêng tư' })).toBeInTheDocument();
-    await user.click(screen.getByRole('button', { name: 'Tạo nhóm' }));
+    const groupNameInput = screen.getByLabelText('Tên nhóm');
+    const groupForm = groupNameInput.closest('form')!;
+    await user.type(groupNameInput, 'Ban Dự án Lõi');
+    await user.click(within(groupForm).getByRole('button', { name: 'Nhóm công khai' }));
+    expect(within(groupForm).getByRole('button', { name: 'Nhóm riêng tư' })).toBeInTheDocument();
+    await user.click(within(groupForm).getByRole('button', { name: 'Tạo nhóm' }));
     expect(await screen.findByText('Ban Dự án Lõi')).toBeInTheDocument();
     expect(screen.getByText('Riêng tư')).toBeInTheDocument();
   });

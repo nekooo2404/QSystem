@@ -1,7 +1,7 @@
 'use client';
 
 import * as React from 'react';
-import { Plus, Search, Upload } from 'lucide-react';
+import { Building2, Plus, Search, Upload, User, UserCheck, Users } from 'lucide-react';
 import { Avatar } from '@astryxdesign/core/Avatar';
 import { Badge, type BadgeVariant } from '@astryxdesign/core/Badge';
 import { Banner } from '@astryxdesign/core/Banner';
@@ -34,8 +34,8 @@ import {
   EmptyState,
   ErrorState,
   KpiGrid,
-  LoadingSkeleton,
   PageHeader,
+  WorkspaceSkeleton,
   toast,
   useDesktopViewport,
 } from '../ui';
@@ -644,7 +644,16 @@ export function CrmCustomersView({
   if (customers === null) {
     return (
       <section aria-label="Khách hàng" {...stylex.props(qcrmStyles.page)}>
-        <LoadingSkeleton rows={5} label="Đang tải danh sách khách hàng" />
+        <PageHeader
+          title="Khách hàng"
+          subtitle="Quản lý hồ sơ khách hàng doanh nghiệp và cá nhân đang theo dõi"
+        />
+        <WorkspaceSkeleton
+          kpiCount={4}
+          rows={6}
+          tableColumns={['Khách hàng', 'Loại', 'Ngành', 'Phụ trách', 'Trạng thái', 'Liên hệ gần nhất']}
+          label="Đang tải danh sách khách hàng"
+        />
       </section>
     );
   }
@@ -896,18 +905,21 @@ export function CrmCustomersView({
             label: 'Tổng khách hàng',
             value: formatViCount(customers.length),
             note: 'Hồ sơ đang lưu trong hệ thống',
+            icon: <Users size={16} strokeWidth={1.75} aria-hidden="true" />,
           },
           {
             id: 'enterprise-customers',
             label: 'Doanh nghiệp',
             value: formatViCount(enterpriseCount),
             note: 'Khách hàng tổ chức',
+            icon: <Building2 size={16} strokeWidth={1.75} aria-hidden="true" />,
           },
           {
             id: 'individual-customers',
             label: 'Cá nhân',
             value: formatViCount(individualCount),
             note: 'Khách hàng cá nhân',
+            icon: <User size={16} strokeWidth={1.75} aria-hidden="true" />,
           },
           {
             id: 'active-care',
@@ -915,6 +927,7 @@ export function CrmCustomersView({
             value: formatViCount(activeCareCount),
             note: 'Khách hàng đã ký hoặc duy trì',
             tone: 'success',
+            icon: <UserCheck size={16} strokeWidth={1.75} aria-hidden="true" />,
           },
         ]}
       />
@@ -997,10 +1010,46 @@ export function CrmCustomersView({
             <div id={panelId} role="tabpanel" aria-labelledby={`${tabIdPrefix}-${tab}`}>
               {visibleCustomers.length === 0 ? (
                 <div {...stylex.props(qcrmStyles.emptyPad)}>
-                  <EmptyState title="Không tìm thấy khách hàng phù hợp với bộ lọc hiện tại" />
+                  <EmptyState
+                    inline
+                    icon={<Building2 size={20} strokeWidth={1.6} aria-hidden="true" />}
+                    title={
+                      customers.length === 0
+                        ? 'Chưa có hồ sơ khách hàng nào'
+                        : 'Không tìm thấy khách hàng phù hợp'
+                    }
+                    description={
+                      customers.length === 0
+                        ? 'Thêm khách hàng mới hoặc nhập danh sách từ tệp CSV/JSON để bắt đầu theo dõi.'
+                        : 'Thử điều chỉnh từ khóa tìm kiếm, phân loại hoặc bộ lọc phụ trách.'
+                    }
+                    action={
+                      customers.length === 0 ? (
+                        <Button
+                          variant="primary"
+                          size="sm"
+                          label="Thêm khách hàng"
+                          icon={<Plus size={15} strokeWidth={1.6} aria-hidden="true" />}
+                          onClick={() => setCreating(true)}
+                        />
+                      ) : (
+                        <Button
+                          variant="secondary"
+                          size="sm"
+                          label="Xóa bộ lọc"
+                          onClick={() => {
+                            setTab('all');
+                            setStageFilter('all');
+                            setOwnerFilter('all');
+                            setSearch('');
+                          }}
+                        />
+                      )
+                    }
+                  />
                 </div>
               ) : (
-                <div {...stylex.props(qcrmStyles.tableScroll)}>
+                <div tabIndex={0} {...stylex.props(qcrmStyles.tableScroll)}>
                   <Table
                     density="balanced"
                     dividers="rows"

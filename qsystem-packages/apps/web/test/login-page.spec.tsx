@@ -30,8 +30,7 @@ describe('/login', () => {
     expect(mark).toHaveAttribute('data-fallback', 'true');
     expect(mark).toHaveTextContent('Q');
 
-    expect(screen.getByRole('heading', { level: 1, name: 'Đăng nhập' })).toBeInTheDocument();
-    expect(screen.queryByText('Chào mừng trở lại')).toBeNull();
+    expect(screen.getByRole('heading', { level: 1, name: 'Chào mừng trở lại' })).toBeInTheDocument();
     expect(container.querySelector('[class*="lg-"]')).toBeNull();
     expect(screen.queryByRole('table')).toBeNull();
     expect(container.querySelectorAll('table')).toHaveLength(0);
