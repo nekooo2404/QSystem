@@ -51,6 +51,30 @@ export const openApiComponents = {
         limit: { type: 'integer', minimum: 1, maximum: 100 },
       },
     },
+    MoneyVnd: {
+      type: 'integer',
+      minimum: 0,
+      description: 'Canonical integer amount in Vietnamese Dong (VND), zero decimal places.',
+    },
+    IsoDateUtc: {
+      type: 'string',
+      format: 'date-time',
+      description: 'Canonical ISO-8601 UTC timestamp (YYYY-MM-DDTHH:mm:ss.sssZ).',
+    },
+    PayrollPeriodStatus: {
+      type: 'string',
+      enum: ['DRAFT', 'FINALIZED', 'PAID'],
+      description: 'One-way payroll lifecycle: DRAFT -> FINALIZED -> PAID.',
+    },
+    PayrollTotalsScope: {
+      type: 'string',
+      enum: ['COMPANY', 'DEPARTMENT', 'SELF'],
+      description: 'Field-level authorization scope applied to returned payroll totals.',
+    },
+    WorkflowDecision: {
+      type: 'string',
+      enum: ['APPROVE', 'REJECT', 'CANCEL'],
+    },
     CreateDepartmentInput: {
       type: 'object',
       required: ['name'],
@@ -409,6 +433,84 @@ export function buildOpenApiSpec(options?: { serverUrl?: string; version?: strin
           summary: 'Outbox, notification, and job queue observability metrics (DIRECTOR only)',
           tags: ['Jobs'],
           responses: { '200': { description: 'Queue depth and dead-letter counts' } },
+        },
+      },
+      '/api/v1/jobs/dead-letter': {
+        get: {
+          summary: 'Inspect dead-letter background jobs and outbox domain events (DIRECTOR only)',
+          tags: ['Jobs'],
+          responses: { '200': { description: 'Dead-letter jobs and domain events' }, '403': { description: 'Forbidden' } },
+        },
+      },
+      '/api/v1/jobs/dead-letter/{id}/retry': {
+        post: {
+          summary: 'Retry a DEAD background job (DIRECTOR only)',
+          tags: ['Jobs'],
+          parameters: [{ $ref: '#/components/parameters/IdempotencyKey' }],
+          responses: { '201': { description: 'Job requeued' }, '403': { description: 'Forbidden' } },
+        },
+      },
+      '/api/v1/jobs/outbox/dead-letter/{id}/retry': {
+        post: {
+          summary: 'Retry a DEAD outbox domain event (DIRECTOR only)',
+          tags: ['Jobs'],
+          parameters: [{ $ref: '#/components/parameters/IdempotencyKey' }],
+          responses: { '201': { description: 'Event requeued' }, '403': { description: 'Forbidden' } },
+        },
+      },
+      '/api/v1/hrm/payroll': {
+        get: {
+          summary: 'Get payroll period scoped by caller authority (COMPANY / DEPARTMENT / SELF)',
+          tags: ['QHRM'],
+          responses: { '200': { description: 'Scoped payroll period and payslips' } },
+        },
+      },
+      '/api/v1/hrm/payroll/payslips/{id}': {
+        patch: {
+          summary: 'Update payslip within scope; recalculates company totals via SECURITY DEFINER',
+          tags: ['QHRM'],
+          responses: { '200': { description: 'Payslip updated' } },
+        },
+      },
+      '/api/v1/hrm/payroll/{month}/status': {
+        patch: {
+          summary: 'Advance payroll status one-way DRAFT -> FINALIZED -> PAID (DIRECTOR only)',
+          tags: ['QHRM'],
+          responses: { '200': { description: 'Status transitioned' }, '403': { description: 'Forbidden' } },
+        },
+      },
+      '/api/v1/workflow/templates': {
+        get: {
+          summary: 'List declarative multi-step approval workflow templates',
+          tags: ['Workflow'],
+          responses: { '200': { description: 'Workflow templates catalog' } },
+        },
+      },
+      '/api/v1/workflow/delegations': {
+        get: {
+          summary: 'List approval delegations within caller scope',
+          tags: ['Workflow'],
+          responses: { '200': { description: 'Approval delegations' } },
+        },
+        post: {
+          summary: 'Create approval delegation (MANAGER / DIRECTOR)',
+          tags: ['Workflow'],
+          responses: { '201': { description: 'Delegation created' } },
+        },
+      },
+      '/api/v1/auth/sso/providers': {
+        get: {
+          summary: 'Discover enabled enterprise OIDC/SAML SSO providers and MFA policy',
+          tags: ['Auth'],
+          security: [],
+          responses: { '200': { description: 'Enabled enterprise SSO providers' } },
+        },
+      },
+      '/api/v1/observability/metrics': {
+        get: {
+          summary: 'Structured JSON observability snapshot (DIRECTOR only)',
+          tags: ['Observability'],
+          responses: { '200': { description: 'Runtime, HTTP p95/p99, SQL, and queue metrics' }, '403': { description: 'Forbidden' } },
         },
       },
     },

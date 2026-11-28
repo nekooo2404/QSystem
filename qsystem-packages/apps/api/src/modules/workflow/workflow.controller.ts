@@ -2,6 +2,7 @@ import { Body, Controller, Delete, Get, Inject, Param, Post } from '@nestjs/comm
 import { CurrentUser } from '../../iam/current-user.decorator';
 import type { RequestViewer } from '../../iam/iam.service';
 import { AbilitiesFactory } from '../../org/abilities.factory';
+import { listWorkflowTemplates } from './workflow-engine';
 import { WorkflowService } from './workflow.service';
 
 @Controller('api/v1/workflow')
@@ -16,6 +17,11 @@ export class WorkflowController {
       id: user?.id ?? '',
       role: user?.role ?? 'EMPLOYEE',
     });
+  }
+
+  @Get('templates')
+  listTemplates() {
+    return { templates: listWorkflowTemplates() };
   }
 
   @Get('delegations')

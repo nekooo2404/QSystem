@@ -27,6 +27,7 @@ import { CurrentUser } from './current-user.decorator';
 import { Public } from './jwt-auth.guard';
 import { LoginRateLimiter, loginLimitKey } from './login-rate-limit';
 import { isProductionLike } from '../config/env.config';
+import { getConfiguredSsoProviders } from '../modules/iam/sso-oidc';
 
 @Controller()
 export class IamController {
@@ -228,5 +229,18 @@ export class IamController {
     @Param('id') id: string,
   ): Promise<void> {
     await this.iam.revokeSession(user, id);
+  }
+
+  /** Public discovery of configured Enterprise OIDC SSO providers & MFA readiness. */
+  @Public()
+  @Get(['api/v1/auth/sso/providers', 'auth/sso/providers'])
+  listSsoProviders() {
+    return {
+      providers: getConfiguredSsoProviders(),
+      mfa: {
+        totpSupported: true,
+        recoveryCodesSupported: true,
+      },
+    };
   }
 }

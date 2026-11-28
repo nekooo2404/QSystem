@@ -15,6 +15,9 @@ defaults:
   run:
     working-directory: qsystem-packages
 
+env:
+  TZ: UTC
+
 jobs:
   contracts:
     name: contracts (node ${{ matrix.node }})
@@ -35,6 +38,87 @@ jobs:
       - run: corepack pnpm install --frozen-lockfile
       - run: corepack pnpm --filter @qsystem/contracts test
       - run: corepack pnpm --filter @qsystem/contracts exec tsc --noEmit
+      - run: corepack pnpm --filter @qsystem/domain-events build
+      - run: corepack pnpm --filter @qsystem/domain-events test
+      - run: corepack pnpm --filter @qsystem/domain-events typecheck
+
+  worker:
+    name: worker (node ${{ matrix.node }})
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        node: [20, 24]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node }}
+          cache: pnpm
+          cache-dependency-path: qsystem-packages/pnpm-lock.yaml
+      - run: corepack pnpm install --frozen-lockfile
+      - run: corepack pnpm --filter @qsystem/domain-events build
+      - run: corepack pnpm --filter api db:generate
+      - run: corepack pnpm --filter @qsystem/worker build
+      - run: corepack pnpm --filter @qsystem/worker typecheck
+      - run: corepack pnpm --filter @qsystem/worker exec vitest run --passWithNoTests
+
+  security:
+    name: Security & Ops Policy Gate
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+          cache-dependency-path: qsystem-packages/pnpm-lock.yaml
+      - name: Dependency vulnerability audit (high/critical)
+        run: corepack pnpm audit --audit-level=high --prod
+      - name: Verify least-privilege DB secrets in docker-compose.prod.yml
+        run: |
+          node -e '
+            const fs = require("node:fs");
+            const lines = fs.readFileSync("infra/docker-compose.prod.yml", "utf8").split(/\r?\n/);
+            const services = {};
+            let inServices = false;
+            let current = null;
+            for (const line of lines) {
+              if (/^services:\s*$/.test(line)) { inServices = true; continue; }
+              if (inServices && /^\S/.test(line)) { inServices = false; current = null; continue; }
+              if (!inServices) continue;
+              const m = line.match(/^  ([a-zA-Z0-9_-]+):\s*$/);
+              if (m) { current = m[1]; services[current] = []; continue; }
+              if (current) services[current].push(line);
+            }
+            for (const svc of ["api", "worker", "web"]) {
+              const block = (services[svc] || []).join("\n");
+              if (!block) { console.error(`Missing service "${svc}"`); process.exit(1); }
+              if (/rls_owner_url|RLS_OWNER_URL/i.test(block)) {
+                console.error(`SECURITY VIOLATION: service "${svc}" must NOT mount rls_owner_url!`);
+                process.exit(1);
+              }
+            }
+            if (!/worker_database_url/i.test(services.worker.join("\n"))) {
+              console.error("SECURITY VIOLATION: worker must use least-privilege worker_database_url secret!");
+              process.exit(1);
+            }
+            if (!/metrics_auth_token/i.test(services.api.join("\n"))) {
+              console.error("SECURITY VIOLATION: api must mount metrics_auth_token secret!");
+              process.exit(1);
+            }
+            console.log("Least-privilege DB secret policy verified.");
+          '
+      - name: Validate backup, restore drill & migration test shell scripts
+        run: |
+          bash -n scripts/ops/pg-backup.sh
+          bash -n scripts/ops/pg-restore-drill.sh
+          bash -n scripts/ops/migration-upgrade-test.sh
 
   api:
     name: api (node ${{ matrix.node }})
@@ -254,7 +338,7 @@ jobs:
   containers:
     name: Container Build & Health Smoke
     runs-on: ubuntu-latest
-    needs: [api, web]
+    needs: [api, worker, web]
     steps:
       - uses: actions/checkout@v4
       - uses: docker/setup-buildx-action@v3
@@ -268,6 +352,16 @@ jobs:
           tags: qsystem-api:ci-${{ github.sha }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
+      - name: Build Worker image
+        uses: docker/build-push-action@v6
+        with:
+          context: qsystem-packages
+          file: qsystem-packages/apps/worker/Dockerfile
+          push: false
+          load: true
+          tags: qsystem-worker:ci-${{ github.sha }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
       - name: Build Web image
         uses: docker/build-push-action@v6
         with:
@@ -278,6 +372,8 @@ jobs:
           tags: qsystem-web:ci-${{ github.sha }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
+      - name: Verify Worker image entrypoint
+        run: docker run --rm qsystem-worker:ci-${{ github.sha }} node --check dist/main.js
       - name: Container /health/live and /login smoke check
         run: |
           docker run -d --name qsystem-api-smoke -p 3101:3001 \
@@ -308,15 +404,17 @@ jobs:
   release-gate:
     name: Release gate
     runs-on: ubuntu-latest
-    needs: [contracts, api, web, playwright, containers]
+    needs: [contracts, api, worker, web, playwright, security, containers]
     if: always()
     steps:
       - name: Require every quality gate
         run: |
           test "${{ needs.contracts.result }}" = success
           test "${{ needs.api.result }}" = success
+          test "${{ needs.worker.result }}" = success
           test "${{ needs.web.result }}" = success
           test "${{ needs.playwright.result }}" = success
+          test "${{ needs.security.result }}" = success
           test "${{ needs.containers.result }}" = success
 
   deploy-staging:
@@ -335,12 +433,14 @@ jobs:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
-      - name: Build and push immutable API & Web images
+      - name: Build and push immutable API, Worker & Web images
         run: |
           IMAGE_TAG="sha-${{ github.sha }}"
           docker build -f apps/api/Dockerfile -t "ghcr.io/${{ github.repository_owner }}/qsystem-api:${IMAGE_TAG}" .
+          docker build -f apps/worker/Dockerfile -t "ghcr.io/${{ github.repository_owner }}/qsystem-worker:${IMAGE_TAG}" .
           docker build -f apps/web/Dockerfile -t "ghcr.io/${{ github.repository_owner }}/qsystem-web:${IMAGE_TAG}" .
           docker push "ghcr.io/${{ github.repository_owner }}/qsystem-api:${IMAGE_TAG}"
+          docker push "ghcr.io/${{ github.repository_owner }}/qsystem-worker:${IMAGE_TAG}"
           docker push "ghcr.io/${{ github.repository_owner }}/qsystem-web:${IMAGE_TAG}"
       - name: Trigger staging deploy & verify /health/ready
         env:

@@ -23,9 +23,8 @@ import {
   CircleDollarSign,
   Clock3,
   FileCheck2,
-  FolderKanban,
   ListChecks,
-  MessageCircle,
+  RefreshCw,
   Users,
 } from 'lucide-react';
 import { getHrmAnalyticsDashboard } from '../../lib/adapters/hrm.adapter';
@@ -33,151 +32,19 @@ import { apiFetch } from '../../lib/api/client';
 import { formatDueDate, getPriorityBadgeVariant, type TaskViewItem } from './TaskDetailContent';
 import { roleDashboardStyles } from './role-dashboard.styles';
 
-type DashboardPersona = 'employee' | 'manager' | 'director' | 'hr' | 'sales';
+import {
+  formatVnd,
+  getPersonaConfig,
+  resolvePersona,
+  sortActionableTasks,
+  type CrmSummary,
+  type HrmDashboardSummary,
+  type RoleDashboardProps,
+} from '../../features/task/types/dashboard-persona';
 
-interface CrmSummary {
-  pipelineCents?: number;
-  wonCents?: number;
-  dealCount?: number;
-}
+export type { RoleDashboardProps };
 
-interface HrmDashboardSummary {
-  payroll?: {
-    current?: {
-      totalGrossVnd?: number;
-      totalNetVnd?: number;
-    } | null;
-  };
-  attendanceAndLeave?: {
-    pendingLeaves?: number;
-    approvedLeaves?: number;
-  };
-  recruitment?: {
-    openJobs?: number;
-    totalCandidates?: number;
-    activeOnboardingPlans?: number;
-  };
-}
-
-export interface RoleDashboardProps {
-  tasks: TaskViewItem[];
-  statTotal: number;
-  statInProgress: number;
-  statDone: number;
-  statOverdue: string;
-  completionPct: number;
-  role?: string;
-  departmentName?: string | null;
-  onSelectTask: (task: TaskViewItem) => void;
-  isOverdue: (task: TaskViewItem) => boolean;
-}
-
-interface PersonaConfig {
-  persona: DashboardPersona;
-  label: string;
-  title: string;
-  subtitle: string;
-  badge: string;
-  actions: Array<{ label: string; href: string; icon: React.ReactNode }>;
-}
-
-function resolvePersona(role?: string, departmentName?: string | null): DashboardPersona {
-  const department = (departmentName ?? '').toLocaleLowerCase('vi-VN');
-  if (department.includes('nhân sự') || department.includes('hr')) return 'hr';
-  if (department.includes('kinh doanh') || department.includes('sales')) return 'sales';
-  if (role === 'DIRECTOR') return 'director';
-  if (role === 'MANAGER') return 'manager';
-  return 'employee';
-}
-
-function getPersonaConfig(persona: DashboardPersona): PersonaConfig {
-  const base = {
-    employee: {
-      label: 'Nhịp làm việc cá nhân',
-      title: 'Hôm nay của bạn',
-      subtitle: 'Tập trung vào việc quan trọng nhất, xử lý ngay tại đúng ngữ cảnh.',
-      badge: 'Nhân viên',
-      actions: [
-        { label: 'Công việc của tôi', href: '/tasks', icon: <ListChecks size={16} aria-hidden="true" /> },
-        { label: 'Chấm công', href: '/org?muc=cham-cong', icon: <Clock3 size={16} aria-hidden="true" /> },
-        { label: 'Đăng ký nghỉ phép', href: '/org?muc=nghi-phep', icon: <CalendarCheck size={16} aria-hidden="true" /> },
-        { label: 'Trao đổi với đồng nghiệp', href: '/social', icon: <MessageCircle size={16} aria-hidden="true" /> },
-      ],
-    },
-    manager: {
-      label: 'Nhịp điều hành phòng ban',
-      title: 'Bảng điều hành phòng ban',
-      subtitle: 'Ưu tiên các việc đang chờ quyết định, phân bổ lại nguồn lực và xử lý rủi ro.',
-      badge: 'Trưởng phòng',
-      actions: [
-        { label: 'Việc chờ phê duyệt', href: '/?view=pending', icon: <FileCheck2 size={16} aria-hidden="true" /> },
-        { label: 'Phân bổ nhân sự', href: '/org', icon: <Users size={16} aria-hidden="true" /> },
-        { label: 'Tiến độ dự án', href: '/projects', icon: <FolderKanban size={16} aria-hidden="true" /> },
-        { label: 'Cảnh báo quá hạn', href: '/?view=overdue', icon: <AlertTriangle size={16} aria-hidden="true" /> },
-      ],
-    },
-    director: {
-      label: 'Nhịp điều hành doanh nghiệp',
-      title: 'Bức tranh toàn công ty',
-      subtitle: 'Nắm hiệu suất, doanh thu, chi phí và rủi ro để ra quyết định trong cùng một workspace.',
-      badge: 'Ban giám đốc',
-      actions: [
-        { label: 'Hiệu suất toàn công ty', href: '/analytics', icon: <BarChart3 size={16} aria-hidden="true" /> },
-        { label: 'Doanh thu & pipeline', href: '/crm?muc=bao-cao', icon: <CircleDollarSign size={16} aria-hidden="true" /> },
-        { label: 'Chi phí nhân sự', href: '/org?muc=bao-cao', icon: <Banknote size={16} aria-hidden="true" /> },
-        { label: 'Rủi ro dự án', href: '/projects', icon: <AlertTriangle size={16} aria-hidden="true" /> },
-      ],
-    },
-    hr: {
-      label: 'Nhịp nghiệp vụ nhân sự',
-      title: 'Bảng điều hành nhân sự',
-      subtitle: 'Theo dõi hồ sơ, quy trình đang xử lý và các mốc nhân sự cần hành động tiếp theo.',
-      badge: 'Nhân sự',
-      actions: [
-        { label: 'Hồ sơ nhân viên', href: '/org', icon: <Users size={16} aria-hidden="true" /> },
-        { label: 'Quy trình tuyển dụng', href: '/org?muc=tuyen-dung', icon: <BriefcaseBusiness size={16} aria-hidden="true" /> },
-        { label: 'Nghỉ phép chờ xử lý', href: '/org?muc=nghi-phep', icon: <CalendarCheck size={16} aria-hidden="true" /> },
-        { label: 'Báo cáo nghiệp vụ', href: '/org?muc=bao-cao', icon: <BarChart3 size={16} aria-hidden="true" /> },
-      ],
-    },
-    sales: {
-      label: 'Nhịp nghiệp vụ kinh doanh',
-      title: 'Bảng điều hành kinh doanh',
-      subtitle: 'Ưu tiên cơ hội gần hạn, lịch chăm sóc và pipeline cần được cập nhật tiếp theo.',
-      badge: 'Kinh doanh',
-      actions: [
-        { label: 'Pipeline', href: '/crm?muc=co-hoi', icon: <CircleDollarSign size={16} aria-hidden="true" /> },
-        { label: 'Khách hàng', href: '/crm', icon: <Users size={16} aria-hidden="true" /> },
-        { label: 'Liên hệ cần chăm sóc', href: '/crm?muc=lien-he', icon: <MessageCircle size={16} aria-hidden="true" /> },
-        { label: 'Báo cáo kinh doanh', href: '/crm?muc=bao-cao', icon: <BarChart3 size={16} aria-hidden="true" /> },
-      ],
-    },
-  } satisfies Record<DashboardPersona, Omit<PersonaConfig, 'persona'>>;
-  return { persona, ...base[persona] };
-}
-
-function formatVnd(value?: number): string {
-  if (!Number.isFinite(value)) return 'Chưa có dữ liệu';
-  return new Intl.NumberFormat('vi-VN', {
-    style: 'currency',
-    currency: 'VND',
-    maximumFractionDigits: 0,
-    notation: Math.abs(value as number) >= 1_000_000_000 ? 'compact' : 'standard',
-  }).format(value as number);
-}
-
-function getPriorityWeight(task: TaskViewItem): number {
-  if (task.priority === 'Ưu tiên cao') return 3;
-  if (task.priority === 'Trung bình') return 2;
-  return 1;
-}
-
-function sortActionableTasks(tasks: TaskViewItem[], isOverdue: (task: TaskViewItem) => boolean) {
-  return tasks
-    .filter((task) => task.status !== 'Hoàn thành')
-    .sort((a, b) => Number(isOverdue(b)) - Number(isOverdue(a)) || getPriorityWeight(b) - getPriorityWeight(a))
-    .slice(0, 5);
-}
+type WidgetStatus = 'idle' | 'loading' | 'ready' | 'error';
 
 function TaskList({
   tasks,
@@ -238,89 +105,134 @@ export function RoleDashboard({
 }: RoleDashboardProps) {
   const persona = resolvePersona(role, departmentName);
   const config = getPersonaConfig(persona);
+
+  const needsCrm = persona === 'director' || persona === 'sales';
+  const needsHrm = persona === 'director' || persona === 'hr';
+
+  // Section 7.2: Track per-widget loading/error states independently — NEVER render 0 on API failure.
   const [crmSummary, setCrmSummary] = React.useState<CrmSummary | null>(null);
+  const [crmStatus, setCrmStatus] = React.useState<WidgetStatus>(needsCrm ? 'loading' : 'idle');
   const [hrmSummary, setHrmSummary] = React.useState<HrmDashboardSummary | null>(null);
-  const [summaryPending, setSummaryPending] = React.useState(persona === 'director' || persona === 'hr' || persona === 'sales');
+  const [hrmStatus, setHrmStatus] = React.useState<WidgetStatus>(needsHrm ? 'loading' : 'idle');
+
+  const loadCrm = React.useCallback(async () => {
+    setCrmStatus('loading');
+    try {
+      const data = await apiFetch<CrmSummary>('/api/org/crm/summary');
+      setCrmSummary(data);
+      setCrmStatus('ready');
+    } catch {
+      setCrmSummary(null);
+      setCrmStatus('error');
+    }
+  }, []);
+
+  const loadHrm = React.useCallback(async () => {
+    setHrmStatus('loading');
+    try {
+      const data = await getHrmAnalyticsDashboard();
+      setHrmSummary(data);
+      setHrmStatus('ready');
+    } catch {
+      setHrmSummary(null);
+      setHrmStatus('error');
+    }
+  }, []);
 
   React.useEffect(() => {
-    const needsCrm = persona === 'director' || persona === 'sales';
-    const needsHrm = persona === 'director' || persona === 'hr';
-    if (!needsCrm && !needsHrm) {
-      setSummaryPending(false);
-      return;
+    if (needsCrm) {
+      void loadCrm();
+    } else {
+      setCrmStatus('idle');
     }
+    if (needsHrm) {
+      void loadHrm();
+    } else {
+      setHrmStatus('idle');
+    }
+  }, [needsCrm, needsHrm, loadCrm, loadHrm]);
 
-    let active = true;
-    setSummaryPending(true);
-    const requests: Array<Promise<unknown>> = [];
-    if (needsCrm) requests.push(apiFetch<CrmSummary>('/api/org/crm/summary'));
-    if (needsHrm) requests.push(getHrmAnalyticsDashboard());
-
-    void Promise.allSettled(requests).then((results) => {
-      if (!active) return;
-      let resultIndex = 0;
-      if (needsCrm) {
-        const result = results[resultIndex++];
-        if (result?.status === 'fulfilled') setCrmSummary(result.value as CrmSummary);
-      }
-      if (needsHrm) {
-        const result = results[resultIndex++];
-        if (result?.status === 'fulfilled') setHrmSummary(result.value as HrmDashboardSummary);
-      }
-      setSummaryPending(false);
-    });
-
-    return () => {
-      active = false;
-    };
-  }, [persona]);
-
-  const actionable = sortActionableTasks(tasks, isOverdue);
-  const overdueTasks = tasks.filter(isOverdue).slice(0, 5);
-  const approvalTasks = tasks.filter((task) => task.status === 'Chờ duyệt').slice(0, 5);
-  const teamLoad = Array.from(
+  // Section 7.1: Strictly separate authoritative aggregate counts from UI preview slices.
+  const allActionable = sortActionableTasks(tasks, isOverdue);
+  const allOverdueTasks = tasks.filter(isOverdue);
+  const allApprovalTasks = tasks.filter((task) => task.status === 'Chờ duyệt');
+  const allTeamLoad = Array.from(
     tasks.reduce((map, task) => {
       if (task.status === 'Hoàn thành') return map;
       map.set(task.assigneeName, (map.get(task.assigneeName) ?? 0) + 1);
       return map;
     }, new Map<string, number>()),
-  )
-    .sort((a, b) => b[1] - a[1])
-    .slice(0, 4);
+  ).sort((a, b) => b[1] - a[1]);
+
+  // Authoritative totals for KPIs (prefer server-aggregated statOverdue when provided)
+  const parsedStatOverdue = Number(statOverdue);
+  const totalOverdueCount =
+    Number.isFinite(parsedStatOverdue) && parsedStatOverdue >= allOverdueTasks.length
+      ? parsedStatOverdue
+      : allOverdueTasks.length;
+  const totalApprovalCount = allApprovalTasks.length;
+  const totalActiveAssigneesCount = allTeamLoad.length;
+
+  // Bounded preview lists for UI cards
+  const overduePreview = allOverdueTasks.slice(0, 5);
+  const approvalPreview = allApprovalTasks.slice(0, 5);
+  const teamLoadPreview = allTeamLoad.slice(0, 4);
+
+  const crmMetricValue = (render: (s: CrmSummary) => string | number): string | number => {
+    if (crmStatus === 'loading' || crmStatus === 'error' || !crmSummary) return '—';
+    return render(crmSummary);
+  };
+  const crmMetricNote = (readyNote: string): string =>
+    crmStatus === 'error'
+      ? 'Chưa tải được dữ liệu'
+      : crmStatus === 'loading'
+        ? 'Đang tải dữ liệu...'
+        : readyNote;
+
+  const hrmMetricValue = (render: (s: HrmDashboardSummary) => string | number): string | number => {
+    if (hrmStatus === 'loading' || hrmStatus === 'error' || !hrmSummary) return '—';
+    return render(hrmSummary);
+  };
+  const hrmMetricNote = (readyNote: string): string =>
+    hrmStatus === 'error'
+      ? 'Chưa tải được dữ liệu'
+      : hrmStatus === 'loading'
+        ? 'Đang tải dữ liệu...'
+        : readyNote;
 
   const kpis = persona === 'employee'
     ? [
-        { id: 'today', label: 'Việc cần làm', value: actionable.length, note: 'Ưu tiên trong ngày', icon: <ListChecks size={16} aria-hidden="true" />, tone: 'accent' as const },
+        { id: 'today', label: 'Việc cần làm', value: allActionable.length, note: 'Ưu tiên trong ngày', icon: <ListChecks size={16} aria-hidden="true" />, tone: 'accent' as const },
         { id: 'in-progress', label: 'Đang thực hiện', value: statInProgress, note: 'Đang nằm trong tay bạn', icon: <Clock3 size={16} aria-hidden="true" />, tone: 'info' as const },
         { id: 'done', label: 'Đã hoàn thành', value: statDone, note: `${completionPct}% trong phạm vi hiện tại`, icon: <CheckCircle2 size={16} aria-hidden="true" />, tone: 'success' as const },
-        { id: 'overdue', label: 'Quá hạn', value: Number(statOverdue) || 0, note: Number(statOverdue) > 0 ? 'Cần xử lý trước' : 'Không có cảnh báo', icon: <AlertTriangle size={16} aria-hidden="true" />, tone: Number(statOverdue) > 0 ? 'error' as const : 'neutral' as const },
+        { id: 'overdue', label: 'Quá hạn', value: totalOverdueCount, note: totalOverdueCount > 0 ? 'Cần xử lý trước' : 'Không có cảnh báo', icon: <AlertTriangle size={16} aria-hidden="true" />, tone: totalOverdueCount > 0 ? 'error' as const : 'neutral' as const },
       ]
     : persona === 'manager'
       ? [
-          { id: 'approval', label: 'Chờ phê duyệt', value: approvalTasks.length, note: 'Quyết định đang chờ', icon: <FileCheck2 size={16} aria-hidden="true" />, tone: 'warning' as const },
-          { id: 'team', label: 'Việc của nhóm', value: statTotal, note: `${teamLoad.length} người đang có việc`, icon: <Users size={16} aria-hidden="true" />, tone: 'accent' as const },
+          { id: 'approval', label: 'Chờ phê duyệt', value: totalApprovalCount, note: 'Quyết định đang chờ', icon: <FileCheck2 size={16} aria-hidden="true" />, tone: 'warning' as const },
+          { id: 'team', label: 'Việc của nhóm', value: statTotal, note: `${totalActiveAssigneesCount} người đang có việc`, icon: <Users size={16} aria-hidden="true" />, tone: 'accent' as const },
           { id: 'progress', label: 'Hoàn thành', value: `${completionPct}%`, note: `${statDone} việc đã xong`, icon: <CheckCircle2 size={16} aria-hidden="true" />, tone: 'success' as const },
-          { id: 'risk', label: 'Cảnh báo quá hạn', value: overdueTasks.length, note: overdueTasks.length > 0 ? 'Cần can thiệp' : 'Không có rủi ro', icon: <AlertTriangle size={16} aria-hidden="true" />, tone: overdueTasks.length > 0 ? 'error' as const : 'neutral' as const },
+          { id: 'risk', label: 'Cảnh báo quá hạn', value: totalOverdueCount, note: totalOverdueCount > 0 ? 'Cần can thiệp' : 'Không có rủi ro', icon: <AlertTriangle size={16} aria-hidden="true" />, tone: totalOverdueCount > 0 ? 'error' as const : 'neutral' as const },
         ]
       : persona === 'sales'
         ? [
-            { id: 'pipeline', label: 'Pipeline mở', value: summaryPending ? '—' : formatVnd(crmSummary?.pipelineCents ? crmSummary.pipelineCents / 100 : undefined), note: 'Giá trị theo xác suất', icon: <CircleDollarSign size={16} aria-hidden="true" />, tone: 'accent' as const },
-            { id: 'deals', label: 'Cơ hội', value: summaryPending ? '—' : crmSummary?.dealCount ?? 0, note: 'Theo dữ liệu CRM', icon: <BriefcaseBusiness size={16} aria-hidden="true" />, tone: 'info' as const },
-            { id: 'tasks', label: 'Việc cần làm', value: actionable.length, note: 'Lịch chăm sóc và follow-up', icon: <ListChecks size={16} aria-hidden="true" />, tone: 'warning' as const },
-            { id: 'overdue', label: 'Quá hạn', value: overdueTasks.length, note: overdueTasks.length > 0 ? 'Cần xử lý ngay' : 'Không có cảnh báo', icon: <AlertTriangle size={16} aria-hidden="true" />, tone: overdueTasks.length > 0 ? 'error' as const : 'neutral' as const },
+            { id: 'pipeline', label: 'Pipeline mở', value: crmMetricValue((s) => formatVnd(s.pipelineCents ? s.pipelineCents / 100 : 0)), note: crmMetricNote('Giá trị theo xác suất'), icon: <CircleDollarSign size={16} aria-hidden="true" />, tone: crmStatus === 'error' ? ('warning' as const) : ('accent' as const) },
+            { id: 'deals', label: 'Cơ hội', value: crmMetricValue((s) => s.dealCount ?? 0), note: crmMetricNote('Theo dữ liệu CRM'), icon: <BriefcaseBusiness size={16} aria-hidden="true" />, tone: crmStatus === 'error' ? ('warning' as const) : ('info' as const) },
+            { id: 'tasks', label: 'Việc cần làm', value: allActionable.length, note: 'Lịch chăm sóc và follow-up', icon: <ListChecks size={16} aria-hidden="true" />, tone: 'warning' as const },
+            { id: 'overdue', label: 'Quá hạn', value: totalOverdueCount, note: totalOverdueCount > 0 ? 'Cần xử lý ngay' : 'Không có cảnh báo', icon: <AlertTriangle size={16} aria-hidden="true" />, tone: totalOverdueCount > 0 ? 'error' as const : 'neutral' as const },
           ]
         : persona === 'hr'
           ? [
-              { id: 'profiles', label: 'Ứng viên', value: summaryPending ? '—' : hrmSummary?.recruitment?.totalCandidates ?? 0, note: `${hrmSummary?.recruitment?.openJobs ?? 0} vị trí đang mở`, icon: <Users size={16} aria-hidden="true" />, tone: 'accent' as const },
-              { id: 'leave', label: 'Nghỉ phép chờ xử lý', value: summaryPending ? '—' : hrmSummary?.attendanceAndLeave?.pendingLeaves ?? 0, note: 'Cần kiểm tra tiếp', icon: <CalendarCheck size={16} aria-hidden="true" />, tone: 'warning' as const },
-              { id: 'onboarding', label: 'Onboarding', value: summaryPending ? '—' : hrmSummary?.recruitment?.activeOnboardingPlans ?? 0, note: 'Quy trình đang chạy', icon: <FileCheck2 size={16} aria-hidden="true" />, tone: 'info' as const },
-              { id: 'tasks', label: 'Việc nghiệp vụ', value: actionable.length, note: 'Hồ sơ và quy trình', icon: <ListChecks size={16} aria-hidden="true" />, tone: 'success' as const },
+              { id: 'profiles', label: 'Ứng viên', value: hrmMetricValue((s) => s.recruitment?.totalCandidates ?? 0), note: hrmMetricNote(`${hrmSummary?.recruitment?.openJobs ?? 0} vị trí đang mở`), icon: <Users size={16} aria-hidden="true" />, tone: hrmStatus === 'error' ? ('warning' as const) : ('accent' as const) },
+              { id: 'leave', label: 'Nghỉ phép chờ xử lý', value: hrmMetricValue((s) => s.attendanceAndLeave?.pendingLeaves ?? 0), note: hrmMetricNote('Cần kiểm tra tiếp'), icon: <CalendarCheck size={16} aria-hidden="true" />, tone: 'warning' as const },
+              { id: 'onboarding', label: 'Onboarding', value: hrmMetricValue((s) => s.recruitment?.activeOnboardingPlans ?? 0), note: hrmMetricNote('Quy trình đang chạy'), icon: <FileCheck2 size={16} aria-hidden="true" />, tone: hrmStatus === 'error' ? ('warning' as const) : ('info' as const) },
+              { id: 'tasks', label: 'Việc nghiệp vụ', value: allActionable.length, note: 'Hồ sơ và quy trình', icon: <ListChecks size={16} aria-hidden="true" />, tone: 'success' as const },
             ]
           : [
               { id: 'performance', label: 'Hiệu suất', value: `${completionPct}%`, note: `${statDone}/${Math.max(1, statTotal)} việc hoàn thành`, icon: <BarChart3 size={16} aria-hidden="true" />, tone: 'accent' as const },
-              { id: 'pipeline', label: 'Pipeline', value: summaryPending ? '—' : formatVnd(crmSummary?.pipelineCents ? crmSummary.pipelineCents / 100 : undefined), note: 'Giá trị đang mở', icon: <CircleDollarSign size={16} aria-hidden="true" />, tone: 'info' as const },
-              { id: 'people-cost', label: 'Chi phí nhân sự', value: summaryPending ? '—' : formatVnd(hrmSummary?.payroll?.current?.totalGrossVnd), note: 'Tổng gross kỳ hiện tại', icon: <Banknote size={16} aria-hidden="true" />, tone: 'warning' as const },
-              { id: 'risk', label: 'Rủi ro dự án', value: overdueTasks.length, note: overdueTasks.length > 0 ? 'Việc quá hạn cần xem' : 'Không có cảnh báo', icon: <AlertTriangle size={16} aria-hidden="true" />, tone: overdueTasks.length > 0 ? 'error' as const : 'neutral' as const },
+              { id: 'pipeline', label: 'Pipeline', value: crmMetricValue((s) => formatVnd(s.pipelineCents ? s.pipelineCents / 100 : 0)), note: crmMetricNote('Giá trị đang mở'), icon: <CircleDollarSign size={16} aria-hidden="true" />, tone: crmStatus === 'error' ? ('warning' as const) : ('info' as const) },
+              { id: 'people-cost', label: 'Chi phí nhân sự', value: hrmMetricValue((s) => formatVnd(s.payroll?.current?.totalGrossVnd)), note: hrmMetricNote('Tổng gross kỳ hiện tại'), icon: <Banknote size={16} aria-hidden="true" />, tone: 'warning' as const },
+              { id: 'risk', label: 'Rủi ro dự án', value: totalOverdueCount, note: totalOverdueCount > 0 ? 'Việc quá hạn cần xem' : 'Không có cảnh báo', icon: <AlertTriangle size={16} aria-hidden="true" />, tone: totalOverdueCount > 0 ? 'error' as const : 'neutral' as const },
             ];
 
   const listTitle = persona === 'employee'
@@ -333,7 +245,20 @@ export function RoleDashboard({
           ? 'Quy trình cần tiếp nối'
           : 'Tín hiệu cần xem';
 
-  const listItems = persona === 'manager' ? approvalTasks : persona === 'director' ? overdueTasks : actionable;
+  const listItems =
+    persona === 'manager'
+      ? approvalPreview
+      : persona === 'director'
+        ? overduePreview
+        : allActionable.slice(0, 5);
+
+  const failedWidgets: Array<{ id: string; label: string; onRetry: () => void }> = [];
+  if (needsCrm && crmStatus === 'error') {
+    failedWidgets.push({ id: 'crm', label: 'CRM / Doanh thu', onRetry: () => void loadCrm() });
+  }
+  if (needsHrm && hrmStatus === 'error') {
+    failedWidgets.push({ id: 'hrm', label: 'Nhân sự & Bảng lương', onRetry: () => void loadHrm() });
+  }
 
   return (
     <section aria-label={`Bảng điều hành ${config.badge}`} {...stylex.props(roleDashboardStyles.page)}>
@@ -366,6 +291,43 @@ export function RoleDashboard({
 
       <KpiGrid ariaLabel={`Chỉ số ${config.badge}`} items={kpis} />
 
+      {failedWidgets.length > 0 ? (
+        <div
+          role="status"
+          aria-live="polite"
+          style={{
+            display: 'flex',
+            flexWrap: 'wrap',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: '12px',
+            padding: '12px 16px',
+            borderRadius: '10px',
+            border: '1px solid var(--ax-border-warning, rgba(245, 158, 11, 0.45))',
+            background: 'var(--ax-bg-warning-subtle, rgba(245, 158, 11, 0.08))',
+          }}
+        >
+          <HStack gap={2} vAlign="center">
+            <AlertTriangle size={16} aria-hidden="true" />
+            <Text size="sm">
+              {`Chưa tải được dữ liệu: ${failedWidgets.map((w) => w.label).join(', ')}. Số liệu được ẩn (—) để tránh hiển thị sai 0.`}
+            </Text>
+          </HStack>
+          <HStack gap={2} vAlign="center">
+            {failedWidgets.map((w) => (
+              <Button
+                key={w.id}
+                variant="secondary"
+                size="sm"
+                icon={<RefreshCw size={14} aria-hidden="true" />}
+                label={`Thử lại ${w.label}`}
+                onClick={w.onRetry}
+              />
+            ))}
+          </HStack>
+        </div>
+      ) : null}
+
       <div {...stylex.props(roleDashboardStyles.contentGrid)}>
         <Card padding={5} xstyle={roleDashboardStyles.panel}>
           <div {...stylex.props(roleDashboardStyles.panelHeader)}>
@@ -392,24 +354,26 @@ export function RoleDashboard({
             <VStack gap={0.5} xstyle={roleDashboardStyles.panelHeading}>
               <Heading level={2}>{persona === 'manager' ? 'Khối lượng nhóm' : 'Việc quan trọng nhất'}</Heading>
               <Text type="supporting" color="secondary">
-                {persona === 'manager' ? 'Sắp xếp nguồn lực theo số việc đang mở.' : 'Tập trung vào tín hiệu có tác động lớn nhất.'}
+                {persona === 'manager'
+                  ? `Hiển thị ${teamLoadPreview.length}/${totalActiveAssigneesCount} thành viên theo số việc đang mở.`
+                  : 'Tập trung vào tín hiệu có tác động lớn nhất.'}
               </Text>
             </VStack>
           </div>
           {persona === 'manager' ? (
             <div {...stylex.props(roleDashboardStyles.metricList)}>
-              {teamLoad.length === 0 ? (
+              {teamLoadPreview.length === 0 ? (
                 <Text as="p" type="supporting" color="secondary" xstyle={roleDashboardStyles.empty}>
                   Chưa có dữ liệu khối lượng nhóm.
                 </Text>
               ) : (
-                teamLoad.map(([name, count]) => (
+                teamLoadPreview.map(([name, count]) => (
                   <div key={name} {...stylex.props(roleDashboardStyles.metricRow)}>
                     <Text xstyle={roleDashboardStyles.metricLabel}>{name}</Text>
                     <Text xstyle={roleDashboardStyles.metricValue}>{count}</Text>
                     <ProgressBar
                       value={count}
-                      max={Math.max(1, teamLoad[0][1])}
+                      max={Math.max(1, teamLoadPreview[0][1])}
                       label={`Khối lượng của ${name}`}
                       isLabelHidden
                       variant="accent"
@@ -419,7 +383,11 @@ export function RoleDashboard({
               )}
             </div>
           ) : (
-            <TaskList tasks={overdueTasks.length > 0 ? overdueTasks.slice(0, 3) : actionable.slice(0, 3)} isOverdue={isOverdue} onSelectTask={onSelectTask} />
+            <TaskList
+              tasks={overduePreview.length > 0 ? overduePreview.slice(0, 3) : allActionable.slice(0, 3)}
+              isOverdue={isOverdue}
+              onSelectTask={onSelectTask}
+            />
           )}
         </Card>
       </div>

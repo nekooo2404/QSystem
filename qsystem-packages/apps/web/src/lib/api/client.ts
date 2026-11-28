@@ -1,6 +1,27 @@
-import { cachedApiFetch, invalidateApiCache, clearApiCache, type CacheOptions } from './cache';
+import {
+  cachedApiFetch,
+  invalidateApiCache,
+  clearApiCache,
+  setCacheSessionScope,
+  cancelApiQueries,
+  optimisticUpdateCache,
+  optimisticUpdateRecord,
+  queryKeys,
+  type CacheOptions,
+  type QueryKey,
+} from './cache';
 
-export { cachedApiFetch, invalidateApiCache, clearApiCache };
+export {
+  cachedApiFetch,
+  invalidateApiCache,
+  clearApiCache,
+  setCacheSessionScope,
+  cancelApiQueries,
+  optimisticUpdateCache,
+  optimisticUpdateRecord,
+  queryKeys,
+  type QueryKey,
+};
 
 export interface ValueSchema<T> {
   parse(data: unknown): T;

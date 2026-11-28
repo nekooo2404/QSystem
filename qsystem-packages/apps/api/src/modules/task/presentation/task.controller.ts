@@ -2,6 +2,7 @@ import { Body, Controller, Delete, Get, Inject, Param, Patch, Post, Put, Query }
 import { CurrentUser } from '../../../iam/current-user.decorator';
 import type { RequestViewer } from '../../../iam/iam.service';
 import { AbilitiesFactory } from '../../../org/abilities.factory';
+import { Idempotent } from '../../../infrastructure/http/idempotent.decorator';
 import { TaskService } from '../application/task.service';
 
 @Controller(['api/v1/tasks', 'org/tasks'])
@@ -27,6 +28,7 @@ export class TaskController {
   }
 
   @Post()
+  @Idempotent()
   async createTask(
     @CurrentUser() user: RequestViewer | undefined,
     @Body() body: Record<string, unknown>,

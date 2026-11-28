@@ -2,6 +2,7 @@ import { Body, Controller, Get, HttpCode, HttpStatus, Inject, Param, Patch, Post
 import { CurrentUser } from '../iam/current-user.decorator';
 import type { RequestViewer } from '../iam/iam.service';
 import { BackgroundJobsService } from '../infrastructure/queue/background-jobs.service';
+import { Idempotent } from '../infrastructure/http/idempotent.decorator';
 import { AbilitiesFactory } from './abilities.factory';
 import { HrmPayrollService } from './hrm-payroll.service';
 
@@ -30,6 +31,7 @@ export class HrmPayrollController {
   }
 
   @Post('generate')
+  @Idempotent()
   async generate(@CurrentUser() user: RequestViewer | undefined, @Body() body: unknown) {
     return this.payroll.generatePayroll(await this.viewer(user), body);
   }
@@ -40,6 +42,7 @@ export class HrmPayrollController {
    * processed by `apps/worker` and trackable via `GET /api/v1/jobs/:id`.
    */
   @Post('generate-async')
+  @Idempotent()
   @HttpCode(HttpStatus.ACCEPTED)
   async generateAsync(@CurrentUser() user: RequestViewer | undefined, @Body() body: unknown) {
     const resolved = await this.viewer(user);

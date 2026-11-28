@@ -29,11 +29,14 @@ import {
   createCrmOpportunity,
   deleteCrmContact,
   deleteCrmOpportunity,
-  listCrmContacts,
-  listCrmOpportunities,
+  listCrmContactsPage,
+  listCrmCustomersPage,
+  listCrmOpportunitiesPage,
   updateCrmContact,
   updateCrmOpportunity,
-} from '../../lib/adapters/crm.adapter';
+  type CrmPageInfo,
+} from '../../features/crm/api/crm.api';
+import { CrmPaginationFooter } from '../../features/crm/components/CrmPaginationFooter';
 import { toast } from '../ui';
 
 const CrmOverviewView = dynamic(
@@ -102,12 +105,33 @@ export function CrmWorkspace() {
   const [contacts, setContacts] = React.useState<ContactRow[]>(() =>
     canUseCrmLocalStore() ? loadStoredContacts() : [],
   );
+  const [customersPageInfo, setCustomersPageInfo] = React.useState<CrmPageInfo>({
+    hasNextPage: false,
+    nextCursor: null,
+    limit: 50,
+  });
+  const [opportunitiesPageInfo, setOpportunitiesPageInfo] = React.useState<CrmPageInfo>({
+    hasNextPage: false,
+    nextCursor: null,
+    limit: 50,
+  });
+  const [contactsPageInfo, setContactsPageInfo] = React.useState<CrmPageInfo>({
+    hasNextPage: false,
+    nextCursor: null,
+    limit: 50,
+  });
+  const [loadingMore, setLoadingMore] = React.useState<{
+    customers: boolean;
+    opportunities: boolean;
+    contacts: boolean;
+  }>({ customers: false, opportunities: false, contacts: false });
   const [apiUsers, setApiUsers] = React.useState<string[]>([]);
 
   const hydrateDevCrm = React.useCallback(() => {
     const stored = readStoredCustomers();
     const initial = stored ?? buildSampleCustomers();
     setCustomers(initial);
+    setCustomersPageInfo({ hasNextPage: false, nextCursor: null, limit: 50, total: initial.length });
     setIsDemoFallback(true);
     setLoadError(null);
     persistStoredCustomers(initial);
@@ -118,15 +142,16 @@ export function CrmWorkspace() {
     const allowLocal = canUseCrmApiFallback();
     setLoadError(null);
 
-    cachedApiFetch<{ items?: CustomerRow[] } | CustomerRow[]>('/api/org/crm/customers').then(
-      (res) => {
+    listCrmCustomersPage(undefined, { useCache: true }).then(
+      (page) => {
         if (!active) return;
-        const list = Array.isArray(res) ? res : (res.items ?? []);
+        const list = page.items;
         if (allowLocal && list.length === 0) {
           hydrateDevCrm();
           return;
         }
         setCustomers(list);
+        setCustomersPageInfo(page.pageInfo);
         setIsDemoFallback(false);
         setLoadError(null);
       },
@@ -137,6 +162,7 @@ export function CrmWorkspace() {
           return;
         }
         setCustomers([]);
+        setCustomersPageInfo({ hasNextPage: false, nextCursor: null, limit: 50, total: 0 });
         setIsDemoFallback(false);
         setLoadError('Không thể tải danh sách khách hàng. Vui lòng thử lại.');
       },
@@ -167,11 +193,16 @@ export function CrmWorkspace() {
   React.useEffect(() => {
     if (canUseCrmLocalStore()) return undefined;
     let active = true;
-    void Promise.all([listCrmOpportunities(), listCrmContacts()]).then(
-      ([nextOpportunities, nextContacts]) => {
+    void Promise.all([
+      listCrmOpportunitiesPage(),
+      listCrmContactsPage(),
+    ]).then(
+      ([oppPage, contactPage]) => {
         if (!active) return;
-        setOpportunities(nextOpportunities);
-        setContacts(nextContacts);
+        setOpportunities(oppPage.items);
+        setOpportunitiesPageInfo(oppPage.pageInfo);
+        setContacts(contactPage.items);
+        setContactsPageInfo(contactPage.pageInfo);
       },
       () => {
         if (!active) return;
@@ -183,6 +214,83 @@ export function CrmWorkspace() {
       active = false;
     };
   }, []);
+
+  const handleLoadMoreCustomers = React.useCallback(() => {
+    if (loadingMore.customers || !customersPageInfo.hasNextPage || !customersPageInfo.nextCursor) {
+      return;
+    }
+    setLoadingMore((s) => ({ ...s, customers: true }));
+    void listCrmCustomersPage({
+      cursor: customersPageInfo.nextCursor,
+      limit: customersPageInfo.limit || 50,
+    })
+      .then((page) => {
+        setCustomers((prev) => {
+          const base = prev ?? [];
+          const seen = new Set(base.map((item) => item.id));
+          return [...base, ...page.items.filter((item) => !seen.has(item.id))];
+        });
+        setCustomersPageInfo(page.pageInfo);
+      })
+      .catch(() => {
+        toast.error('Không thể tải thêm khách hàng.');
+      })
+      .finally(() => {
+        setLoadingMore((s) => ({ ...s, customers: false }));
+      });
+  }, [customersPageInfo, loadingMore.customers]);
+
+  const handleLoadMoreOpportunities = React.useCallback(() => {
+    if (
+      loadingMore.opportunities ||
+      !opportunitiesPageInfo.hasNextPage ||
+      !opportunitiesPageInfo.nextCursor
+    ) {
+      return;
+    }
+    setLoadingMore((s) => ({ ...s, opportunities: true }));
+    void listCrmOpportunitiesPage({
+      cursor: opportunitiesPageInfo.nextCursor,
+      limit: opportunitiesPageInfo.limit || 50,
+    })
+      .then((page) => {
+        setOpportunities((prev) => {
+          const seen = new Set(prev.map((item) => item.id));
+          return [...prev, ...page.items.filter((item) => !seen.has(item.id))];
+        });
+        setOpportunitiesPageInfo(page.pageInfo);
+      })
+      .catch(() => {
+        toast.error('Không thể tải thêm cơ hội bán hàng.');
+      })
+      .finally(() => {
+        setLoadingMore((s) => ({ ...s, opportunities: false }));
+      });
+  }, [loadingMore.opportunities, opportunitiesPageInfo]);
+
+  const handleLoadMoreContacts = React.useCallback(() => {
+    if (loadingMore.contacts || !contactsPageInfo.hasNextPage || !contactsPageInfo.nextCursor) {
+      return;
+    }
+    setLoadingMore((s) => ({ ...s, contacts: true }));
+    void listCrmContactsPage({
+      cursor: contactsPageInfo.nextCursor,
+      limit: contactsPageInfo.limit || 50,
+    })
+      .then((page) => {
+        setContacts((prev) => {
+          const seen = new Set(prev.map((item) => item.id));
+          return [...prev, ...page.items.filter((item) => !seen.has(item.id))];
+        });
+        setContactsPageInfo(page.pageInfo);
+      })
+      .catch(() => {
+        toast.error('Không thể tải thêm liên hệ.');
+      })
+      .finally(() => {
+        setLoadingMore((s) => ({ ...s, contacts: false }));
+      });
+  }, [contactsPageInfo, loadingMore.contacts]);
 
   // API-first: an empty or failed backend response renders as empty/loading,
   // never as fabricated sample customers (demo mode hydrates elsewhere).
@@ -288,23 +396,41 @@ export function CrmWorkspace() {
 
   if (activeMuc === 'co-hoi') {
     return (
-      <CrmOpportunitiesView
-        opportunities={opportunities}
-        customers={effectiveCustomers}
-        ownerNames={ownerNames}
-        onUpdateOpportunities={handleUpdateOpportunities}
-      />
+      <>
+        <CrmOpportunitiesView
+          opportunities={opportunities}
+          customers={effectiveCustomers}
+          ownerNames={ownerNames}
+          onUpdateOpportunities={handleUpdateOpportunities}
+        />
+        <CrmPaginationFooter
+          loadedCount={opportunities.length}
+          pageInfo={opportunitiesPageInfo}
+          isLoadingMore={loadingMore.opportunities}
+          entityLabel="cơ hội"
+          onLoadMore={handleLoadMoreOpportunities}
+        />
+      </>
     );
   }
 
   if (activeMuc === 'lien-he') {
     return (
-      <CrmContactsView
-        contacts={contacts}
-        customers={effectiveCustomers}
-        ownerNames={ownerNames}
-        onUpdateContacts={handleUpdateContacts}
-      />
+      <>
+        <CrmContactsView
+          contacts={contacts}
+          customers={effectiveCustomers}
+          ownerNames={ownerNames}
+          onUpdateContacts={handleUpdateContacts}
+        />
+        <CrmPaginationFooter
+          loadedCount={contacts.length}
+          pageInfo={contactsPageInfo}
+          isLoadingMore={loadingMore.contacts}
+          entityLabel="liên hệ"
+          onLoadMore={handleLoadMoreContacts}
+        />
+      </>
     );
   }
 
@@ -320,17 +446,26 @@ export function CrmWorkspace() {
   }
 
   return (
-    <CrmCustomersView
-      customers={customers}
-      opportunities={opportunities}
-      contacts={contacts}
-      ownerNames={ownerNames}
-      isDemoFallback={isDemoFallback}
-      loadError={loadError}
-      initialSearch={initialQuery}
-      onRetry={loadCustomers}
-      onUpdateCustomers={handleUpdateCustomers}
-    />
+    <>
+      <CrmCustomersView
+        customers={customers}
+        opportunities={opportunities}
+        contacts={contacts}
+        ownerNames={ownerNames}
+        isDemoFallback={isDemoFallback}
+        loadError={loadError}
+        initialSearch={initialQuery}
+        onRetry={loadCustomers}
+        onUpdateCustomers={handleUpdateCustomers}
+      />
+      <CrmPaginationFooter
+        loadedCount={effectiveCustomers.length}
+        pageInfo={customersPageInfo}
+        isLoadingMore={loadingMore.customers}
+        entityLabel="khách hàng"
+        onLoadMore={handleLoadMoreCustomers}
+      />
+    </>
   );
 }
 

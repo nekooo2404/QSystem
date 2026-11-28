@@ -168,11 +168,58 @@ export class HrmPayrollService {
     return team.map((u) => u.id);
   }
 
+  /**
+   * P0 (Section 3.1): Recomputes authoritative company-wide payroll period totals.
+   *
+   * Uses the SECURITY DEFINER SQL function `app_recompute_payroll_period_totals`
+   * so that a department MANAGER editing or generating payslips within their RLS
+   * scope NEVER overwrites company-wide period totals with a partial department sum.
+   */
   private async recomputePeriodTotalsTx(
     tx: Prisma.TransactionClient,
     periodId: string,
+    viewer: ScopeViewer,
     extraData?: Partial<Prisma.HrmPayrollPeriodUpdateInput>,
   ) {
+    if (extraData && Object.keys(extraData).length > 0) {
+      await tx.hrmPayrollPeriod.update({
+        where: { id: periodId },
+        data: extraData,
+      });
+    }
+
+    if (typeof tx.$queryRaw === 'function') {
+      try {
+        const rows = await tx.$queryRaw<
+          Array<{
+            total_gross_vnd: number;
+            total_net_vnd: number;
+            total_employer_ins: number;
+            total_pit_tax_vnd: number;
+            version: number;
+          }>
+        >`SELECT * FROM app_recompute_payroll_period_totals(${periodId})`;
+        if (rows && rows.length > 0) {
+          return rows[0];
+        }
+      } catch (err) {
+        // Only fall back to ORM aggregate for DIRECTOR (full company scope);
+        // NEVER allow a scoped MANAGER to overwrite company totals with a partial aggregate.
+        if (viewer.role !== 'DIRECTOR') {
+          throw err;
+        }
+      }
+    }
+
+    if (viewer.role !== 'DIRECTOR') {
+      // Scoped MANAGER cannot run an RLS-filtered aggregate over company totals;
+      // bump version only when SQL function is unavailable in unit-test mocks.
+      return tx.hrmPayrollPeriod.update({
+        where: { id: periodId },
+        data: { version: { increment: 1 } },
+      });
+    }
+
     const agg = await tx.hrmPayslip.aggregate({
       where: { periodId },
       _sum: {
@@ -190,11 +237,17 @@ export class HrmPayrollService {
         totalEmployerIns: roundVnd(agg._sum.erInsuranceTotalVnd ?? 0),
         totalPitTaxVnd: roundVnd(agg._sum.pitTaxVnd ?? 0),
         version: { increment: 1 },
-        ...(extraData ?? {}),
       },
     });
   }
 
+  /**
+   * P0 (Section 3.2): Field-level authorization on payroll period totals.
+   * - DIRECTOR sees company-wide totals (`totalsScope: 'COMPANY'`).
+   * - MANAGER sees strictly department-scoped totals computed from visible payslips (`totalsScope: 'DEPARTMENT'`).
+   * - EMPLOYEE sees strictly self-scoped totals computed from their own payslip (`totalsScope: 'SELF'`),
+   *   preventing leakage of company-wide payroll figures.
+   */
   async getPayrollByMonth(viewer: ScopeViewer, monthParam?: string) {
     const defaultMonth = getVnCurrentMonth();
     const month = monthParam && /^\d{4}-\d{2}$/.test(monthParam) ? monthParam : defaultMonth;
@@ -215,6 +268,26 @@ export class HrmPayrollService {
         return { month, period: null, payslips: [] };
       }
 
+      const isDirector = viewer.role === 'DIRECTOR';
+      const totalsScope: 'COMPANY' | 'DEPARTMENT' | 'SELF' = isDirector
+        ? 'COMPANY'
+        : viewer.role === 'MANAGER'
+          ? 'DEPARTMENT'
+          : 'SELF';
+
+      const scopedGross = roundVnd(
+        period.payslips.reduce((sum, s) => sum + (s.grossSalaryVnd ?? 0), 0),
+      );
+      const scopedNet = roundVnd(
+        period.payslips.reduce((sum, s) => sum + (s.netSalaryVnd ?? 0), 0),
+      );
+      const scopedEmployerIns = roundVnd(
+        period.payslips.reduce((sum, s) => sum + (s.erInsuranceTotalVnd ?? 0), 0),
+      );
+      const scopedPitTax = roundVnd(
+        period.payslips.reduce((sum, s) => sum + (s.pitTaxVnd ?? 0), 0),
+      );
+
       return {
         month,
         period: {
@@ -222,10 +295,11 @@ export class HrmPayrollService {
           month: period.month,
           status: period.status,
           standardWorkDays: period.standardWorkDays,
-          totalGrossVnd: period.totalGrossVnd,
-          totalNetVnd: period.totalNetVnd,
-          totalEmployerIns: period.totalEmployerIns,
-          totalPitTaxVnd: period.totalPitTaxVnd,
+          totalsScope,
+          totalGrossVnd: isDirector ? period.totalGrossVnd : scopedGross,
+          totalNetVnd: isDirector ? period.totalNetVnd : scopedNet,
+          totalEmployerIns: isDirector ? period.totalEmployerIns : scopedEmployerIns,
+          totalPitTaxVnd: isDirector ? period.totalPitTaxVnd : scopedPitTax,
           version: period.version,
           finalizedAt: period.finalizedAt ? period.finalizedAt.toISOString() : null,
         },
@@ -385,18 +459,46 @@ export class HrmPayrollService {
         });
       }
 
-      const inputSnapshot = {
-        month: input.month,
-        standardWorkDays: timesheet.standardWorkDays,
-        generatedById: viewer.id,
-        generatedAt: new Date().toISOString(),
-        employeeCount: users.length,
-        entries: snapshotRows,
-      };
+      // P0 (Section 3.1): MANAGER must NEVER overwrite the company-wide inputSnapshot.
+      // DIRECTOR writes the authoritative company snapshot; MANAGER merges their scoped
+      // department snapshot under `departmentSnapshots[viewer.id]` while preserving existing data.
+      const existingSnap =
+        period.inputSnapshot && typeof period.inputSnapshot === 'object' && !Array.isArray(period.inputSnapshot)
+          ? (period.inputSnapshot as Record<string, unknown>)
+          : {};
+      const nextSnapshot =
+        viewer.role === 'DIRECTOR'
+          ? {
+              ...existingSnap,
+              scope: 'COMPANY',
+              month: input.month,
+              standardWorkDays: timesheet.standardWorkDays,
+              generatedById: viewer.id,
+              generatedAt: new Date().toISOString(),
+              employeeCount: users.length,
+              entries: snapshotRows,
+            }
+          : {
+              ...existingSnap,
+              departmentSnapshots: {
+                ...(existingSnap.departmentSnapshots &&
+                typeof existingSnap.departmentSnapshots === 'object' &&
+                !Array.isArray(existingSnap.departmentSnapshots)
+                  ? (existingSnap.departmentSnapshots as Record<string, unknown>)
+                  : {}),
+                [viewer.id]: {
+                  managerId: viewer.id,
+                  managedDepartmentIds: viewer.managedDepartmentIds,
+                  generatedAt: new Date().toISOString(),
+                  employeeCount: users.length,
+                  entries: snapshotRows,
+                },
+              },
+            };
 
-      await this.recomputePeriodTotalsTx(tx, period.id, {
-        standardWorkDays: timesheet.standardWorkDays,
-        inputSnapshot: inputSnapshot as Prisma.InputJsonValue,
+      await this.recomputePeriodTotalsTx(tx, period.id, viewer, {
+        ...(viewer.role === 'DIRECTOR' ? { standardWorkDays: timesheet.standardWorkDays } : {}),
+        inputSnapshot: nextSnapshot as Prisma.InputJsonValue,
       });
 
       await this.audit.writeAuditInTx(tx, {
@@ -484,7 +586,7 @@ export class HrmPayrollService {
       }
 
       const updated = await tx.hrmPayslip.findUniqueOrThrow({ where: { id: payslipId } });
-      await this.recomputePeriodTotalsTx(tx, slip.periodId);
+      await this.recomputePeriodTotalsTx(tx, slip.periodId, viewer);
       await this.audit.writeAuditInTx(tx, {
         actorId: viewer.id,
         action: 'HRM_PAYSLIP_UPDATE',
@@ -525,15 +627,32 @@ export class HrmPayrollService {
         );
       }
 
+      // P0 (Section 3.1): Strict one-way state machine: DRAFT -> FINALIZED -> PAID.
+      // Disallows skipping FINALIZED (DRAFT -> PAID) and disallows reverting FINALIZED/PAID.
       const nextStatus: HrmPayrollStatus = input.status;
-      if (period.status === 'PAID' && nextStatus !== 'PAID') {
+      const allowedTransitions: Record<HrmPayrollStatus, HrmPayrollStatus[]> = {
+        DRAFT: ['FINALIZED'],
+        FINALIZED: ['PAID'],
+        PAID: [],
+      };
+      if (period.status !== nextStatus && !allowedTransitions[period.status].includes(nextStatus)) {
         throw new HttpException(
-          { code: 'CONFLICT', message: 'Cannot revert a paid payroll period' },
+          {
+            code: 'INVALID_STATE_TRANSITION',
+            message: `Invalid payroll transition from ${period.status} to ${nextStatus} (allowed: DRAFT -> FINALIZED -> PAID)`,
+          },
           HttpStatus.CONFLICT,
         );
       }
 
-      const expectedVersion = input.version ?? period.version;
+      if (nextStatus === 'FINALIZED' && period.status === 'DRAFT') {
+        await this.recomputePeriodTotalsTx(tx, period.id, viewer);
+      }
+
+      const freshPeriod = await tx.hrmPayrollPeriod.findUniqueOrThrow({ where: { id: period.id } });
+      const expectedVersion = input.version !== undefined && nextStatus !== 'FINALIZED'
+        ? input.version
+        : freshPeriod.version;
       const claimed = await tx.hrmPayrollPeriod.updateMany({
         where: { id: period.id, version: expectedVersion },
         data: {

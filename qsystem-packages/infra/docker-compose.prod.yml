@@ -64,8 +64,8 @@ services:
       NODE_ENV: production
       PORT: 3001
       DATABASE_URL_FILE: /run/secrets/database_url
-      RLS_OWNER_URL_FILE: /run/secrets/rls_owner_url
       JWT_SECRET_FILE: /run/secrets/jwt_secret
+      METRICS_AUTH_TOKEN_FILE: /run/secrets/metrics_auth_token
       S3_ENDPOINT: ${S3_ENDPOINT}
       S3_BUCKET: ${S3_BUCKET}
       S3_REGION: ${S3_REGION:-us-east-1}
@@ -84,10 +84,12 @@ services:
       BODY_LIMIT: ${BODY_LIMIT:-1mb}
       API_EMBEDDED_WORKERS: 'false'
       ENABLED_MODULES: ${ENABLED_MODULES:-qtask,qhrm,qcrm,qsocial,files,notifications}
+      OTEL_SERVICE_NAME: qsystem-api
+      OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT:-}
     secrets:
       - database_url
-      - rls_owner_url
       - jwt_secret
+      - metrics_auth_token
       - s3_access_key
       - s3_secret_key
       - meili_master_key
@@ -117,8 +119,7 @@ services:
       APP_ENV: ${APP_ENV:-production}
       NODE_ENV: production
       API_EMBEDDED_WORKERS: 'false'
-      DATABASE_URL_FILE: /run/secrets/database_url
-      RLS_OWNER_URL_FILE: /run/secrets/rls_owner_url
+      DATABASE_URL_FILE: /run/secrets/worker_database_url
       JWT_SECRET_FILE: /run/secrets/jwt_secret
       S3_ENDPOINT: ${S3_ENDPOINT}
       S3_BUCKET: ${S3_BUCKET}
@@ -132,9 +133,10 @@ services:
       WORKER_BATCH_SIZE: ${WORKER_BATCH_SIZE:-20}
       WORKER_CONCURRENCY: ${WORKER_CONCURRENCY:-5}
       WORKER_LEASE_MS: ${WORKER_LEASE_MS:-30000}
+      OTEL_SERVICE_NAME: qsystem-worker
+      OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT:-}
     secrets:
-      - database_url
-      - rls_owner_url
+      - worker_database_url
       - jwt_secret
       - s3_access_key
       - s3_secret_key
@@ -174,10 +176,14 @@ secrets:
     file: ${SECRET_DIR:-./secrets}/postgres_password
   database_url:
     file: ${SECRET_DIR:-./secrets}/database_url
+  worker_database_url:
+    file: ${SECRET_DIR:-./secrets}/worker_database_url
   rls_owner_url:
     file: ${SECRET_DIR:-./secrets}/rls_owner_url
   jwt_secret:
     file: ${SECRET_DIR:-./secrets}/jwt_secret
+  metrics_auth_token:
+    file: ${SECRET_DIR:-./secrets}/metrics_auth_token
   s3_access_key:
     file: ${SECRET_DIR:-./secrets}/s3_access_key
   s3_secret_key:

@@ -161,6 +161,8 @@ describe('Modular Monolith & Event-Driven Architecture', () => {
       };
       const ctx = {
         getType: () => 'http',
+        getHandler: () => function mockHandler() {},
+        getClass: () => class MockController {},
         switchToHttp: () => ({
           getRequest: () => req,
           getResponse: () => res,
@@ -171,7 +173,8 @@ describe('Modular Monolith & Event-Driven Architecture', () => {
 
     it('replays cached response on retry, rejects payload mismatch with 409, and releases lock on error', async () => {
       const prisma = makeInMemoryPrisma();
-      const interceptor = new IdempotencyInterceptor(prisma);
+      const reflector = { getAllAndOverride: () => true } as unknown as import('@nestjs/core').Reflector;
+      const interceptor = new IdempotencyInterceptor(prisma, reflector);
       const handler = vi.fn(() => of({ ok: true, id: 'task-1' }));
       const next: CallHandler = { handle: handler };
 
@@ -283,8 +286,13 @@ describe('Modular Monolith & Event-Driven Architecture', () => {
         domainEvent: {
           updateMany: vi.fn(async ({ where, data }: { where: Record<string, unknown>; data: Record<string, unknown> }) => {
             if (where.id === 'evt-1' && eventRow.status === 'PENDING' && where.attempts === eventRow.attempts) {
-              eventRow.status = data.status;
-              eventRow.attempts = Number(eventRow.attempts) + 1;
+              const prevAttempts = Number(eventRow.attempts);
+              Object.assign(eventRow, data);
+              eventRow.attempts = prevAttempts + 1;
+              return { count: 1 };
+            }
+            if (where.id === 'evt-1' && where.lockedBy && where.lockedBy === eventRow.lockedBy) {
+              Object.assign(eventRow, data);
               return { count: 1 };
             }
             return { count: 0 };

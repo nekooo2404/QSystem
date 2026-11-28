@@ -12,3 +12,7 @@ qsystem-packages/apps/web/test-results/
 # Local dev media fallback (QSocial Phase 2)
 .local-media/
 qsystem-packages/screenshots/
+
+# Performance benchmark credentials manifest
+**/.perf-users.json
+

@@ -11,6 +11,7 @@ const SECRET_KEYS = [
   'S3_SECRET_KEY',
   'MEILI_MASTER_KEY',
   'REDIS_URL',
+  'METRICS_AUTH_TOKEN',
 ] as const;
 
 const PLACEHOLDER_SECRETS = new Set([

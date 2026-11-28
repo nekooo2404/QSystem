@@ -36,10 +36,16 @@ const nextConfig = {
     ];
   },
   // Same-origin proxy is enabled only when the deployment provides an API URL.
-  // Local UI-only runs stay on the web origin and use the existing fallback data.
+  // Keep `/api/v1/:path*` mapped 1:1 to `${api}/api/v1/:path*` BEFORE the legacy
+  // `/api/:path*` -> `${api}/:path*` fallback so v1 routes never lose their `/api` prefix.
   async rewrites() {
-    const api = process.env.QSYSTEM_API_URL?.trim();
-    return api ? [{ source: '/api/:path*', destination: `${api}/:path*` }] : [];
+    const api = process.env.QSYSTEM_API_URL?.trim().replace(/\/+$/, '');
+    return api
+      ? [
+          { source: '/api/v1/:path*', destination: `${api}/api/v1/:path*` },
+          { source: '/api/:path*', destination: `${api}/:path*` },
+        ]
+      : [];
   },
 };
 

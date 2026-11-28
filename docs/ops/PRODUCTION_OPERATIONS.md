@@ -16,7 +16,11 @@ Rules enforced by `apps/api/src/config/env.config.ts`:
   organization/membership/RLS rollout before it can be enabled.
 - Production/staging startup fails closed (`validateRuntimeEnv()`) if any required secret (`JWT_SECRET`, `DATABASE_URL`, `S3_ACCESS_KEY`, `S3_SECRET_KEY`, `MEILI_MASTER_KEY`, or `REDIS_URL` when Redis rate limiting is enabled) is missing, too short, or matches a development placeholder.
 - Every secret key supports `<KEY>_FILE` (e.g. `JWT_SECRET_FILE=/run/secrets/jwt_secret`) so plain secret values never sit in container environment inspection or CI logs.
-- Never commit real credentials or run `prisma migrate dev` outside local development. Release pipelines run `prisma migrate deploy` only under the `RLS_OWNER_URL` maintenance credential, while runtime pods connect via the RLS-restricted `qsystem_app` PostgreSQL role (`DATABASE_URL`).
+- Never commit real credentials or run `prisma migrate dev` outside local development. Database access strictly follows least-privilege separation:
+  - **`migrate` one-shot job**: connects via `RLS_OWNER_URL_FILE=/run/secrets/rls_owner_url` solely to execute `prisma migrate deploy`.
+  - **`api` service**: connects via `DATABASE_URL_FILE=/run/secrets/database_url` using the RLS-restricted `qsystem_app` role (append-only on `audit_logs`, no `BYPASSRLS`, never mounts `rls_owner_url`).
+  - **`worker` service**: connects via `DATABASE_URL_FILE=/run/secrets/worker_database_url` using the dedicated `qsystem_worker` role scoped to outbox/job/notification queues (never mounts `rls_owner_url`).
+  - CI enforces this boundary automatically in the `Security & Ops Policy Gate` job.
 
 ## 2. PostgreSQL Backup, Restore Verification & Migration Rollback
 
@@ -27,14 +31,18 @@ Rules enforced by `apps/api/src/config/env.config.ts`:
   - Weekly snapshots retained **90 days**.
   - Monthly archive retained **365 days** (encrypted with KMS).
 
-### Quarterly Restore Drill
-1. Provision an isolated scratch Postgres 16 instance.
-2. Restore latest base backup + replay WAL to target timestamp (or `pg_restore` latest daily dump).
-3. Run integrity & RLS checks:
-   - Verify all tables, row counts, and RLS enabled (`SELECT relname, relrowsecurity FROM pg_class WHERE relrowsecurity = true;`).
-   - Run `corepack pnpm --filter api db:migrate:deploy` cleanly (`No pending migrations`).
-   - Execute `node scripts/ops/smoke-check.mjs` against a staging API pointed at the restored database.
-4. Record restore duration (RTO verification) and checksums in the operations log.
+### Automated Backup & Quarterly Restore Drill Scripts
+- **Automated logical backup** (`qsystem-packages/scripts/ops/pg-backup.sh`): runs `pg_dump --format=custom --compress=6 --no-owner --no-acl`, generates `.sha256` + `.meta.json`, optionally uploads to `S3_BACKUP_URI`, and prunes local archives older than `RETENTION_DAYS` (default `30`).
+  ```bash
+  PG_DUMP_URL="$RLS_OWNER_URL" BACKUP_DIR=/var/backups/qsystem/postgres S3_BACKUP_URI=s3://qsystem-backups/postgres \
+    bash qsystem-packages/scripts/ops/pg-backup.sh
+  ```
+- **Automated restore drill** (`qsystem-packages/scripts/ops/pg-restore-drill.sh`): verifies SHA-256, creates an ephemeral scratch database, runs `pg_restore --exit-on-error`, asserts applied `_prisma_migrations` + RLS-enabled table counts, enforces `RTO_TARGET_SECONDS=1800` (30m), and drops the scratch database cleanly.
+  ```bash
+  ADMIN_PG_URL="$SCRATCH_PG_OWNER_URL" \
+    bash qsystem-packages/scripts/ops/pg-restore-drill.sh /var/backups/qsystem/postgres/qsystem_YYYYMMDDTHHMMSSZ.dump
+  ```
+- Follow up with `node scripts/ops/smoke-check.mjs` against a staging API pointed at the restored database and record restore duration + checksums in the operations log.
 
 ### Migration Rollback Plan
 - QSystem uses **forward-only additive migrations**. Never run `prisma migrate reset` in staging or production.
@@ -77,6 +85,15 @@ PostgreSQL (`tasks`, `files`, and indexed documents) is always the authoritative
 ### Health & Readiness Signals
 - **Liveness probe**: `GET /health/live` (process alive, no downstream checks; restart pod if failing continuously).
 - **Readiness probe**: `GET /health/ready` (2s bounded probes to PostgreSQL, S3 endpoint, and Meilisearch `/health`; removes pod from load balancer pool on HTTP 503).
+
+### Observability Stack (Prometheus, Alert Rules, OpenTelemetry, Grafana)
+- Launch the optional observability overlay alongside production Compose:
+  ```bash
+  docker compose -f qsystem-packages/infra/docker-compose.prod.yml -f qsystem-packages/infra/docker-compose.observability.yml up -d
+  ```
+- `GET /metrics` is **fail-closed** in `staging`/`production` and requires `METRICS_AUTH_TOKEN_FILE=/run/secrets/metrics_auth_token` (Bearer token configured in `infra/observability/prometheus.yml`).
+- Alert rules in `infra/observability/alerts.yml` enforce Section 8.3 SLOs (`5xx > 0.1%`, Read p95 `> 300ms`, Write p95 `> 500ms`, Dashboard p95 `> 1000ms`, Event loop lag `> 100ms`, and any `DEAD` outbox/job/notification queue items).
+- OpenTelemetry Collector (`infra/observability/otel-collector.yml`) receives OTLP traces/metrics/logs on `4317` (gRPC) and `4318` (HTTP) when `OTEL_EXPORTER_OTLP_ENDPOINT` is configured on `api` and `worker`.
 
 ### Recommended Alert Thresholds
 
@@ -124,7 +141,7 @@ Note: Ensure `RATE_LIMIT_STORE=redis` and `REDIS_URL_FILE` are configured whenev
 
 ## 8. Staging Promotion & Rollback Gate Checklist
 
-1. CI passes `contracts-and-ui`, `api` (migrated sequential tests), `web` (unit, `tsc`, `next build`), `playwright` (`1440x900`, `1024x768`, `390x844` Dark/Light), and `containers` (immutable image digest built & health-smoked).
+1. CI passes `contracts` (`@qsystem/contracts` + `@qsystem/domain-events`), `api` (migrated sequential RLS tests), `worker`, `web` (unit, `tsc`, `next build`), `playwright`, `security` (dependency audit + least-privilege Compose policy gate + backup/restore script lint), and `containers` (immutable `qsystem-api`, `qsystem-worker`, `qsystem-web` images built & smoked).
 2. Staging deploy runs pre-deploy DB backup -> `prisma migrate deploy` -> rolling update to digest `sha256:...` -> `node scripts/ops/smoke-check.mjs --api https://staging.example/api --web https://staging.example`.
 3. Production promotion deploys the exact immutable digest verified in staging (never re-building from source between staging and production).
 4. If `smoke-check.mjs` or post-deploy error/latency SLO breaches within 10 minutes: execute rollback command to the previous known-good digest and verify `/health/ready` returns `200`.

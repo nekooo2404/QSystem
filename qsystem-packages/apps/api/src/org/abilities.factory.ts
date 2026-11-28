@@ -1,4 +1,5 @@
-import { HttpException, HttpStatus, Inject, Injectable } from '@nestjs/common';
+import { HttpException, HttpStatus, Inject, Injectable, Optional } from '@nestjs/common';
+import { CacheService } from '../infrastructure/cache/cache.service';
 import { PrismaService, type ScopeViewer } from '../prisma/prisma.service';
 
 /**
@@ -66,12 +67,18 @@ export class Ability {
 @Injectable()
 export class AbilitiesFactory {
   private static readonly VIEWER_CACHE_MAX = 5_000;
-  private readonly viewerCache = new Map<string, { value: ScopeViewer; expiresAt: number }>();
+  private readonly viewerCache = new Map<
+    string,
+    { value: ScopeViewer; cachedAt: number; expiresAt: number }
+  >();
   private readonly inFlight = new Map<string, Promise<ScopeViewer>>();
 
   // NOTE: explicit @Inject — vitest runs through esbuild, which does not emit
   // decorator metadata, so constructor-param DI needs explicit tokens.
-  constructor(@Inject(PrismaService) private readonly prisma: PrismaService) {}
+  constructor(
+    @Inject(PrismaService) private readonly prisma: PrismaService,
+    @Optional() @Inject(CacheService) private readonly sharedCache?: CacheService,
+  ) {}
 
   private cacheTtlMs(): number {
     if (process.env.NODE_ENV === 'test') return 0;
@@ -79,12 +86,22 @@ export class AbilitiesFactory {
     return Number.isFinite(raw) && raw >= 0 ? raw : 15_000;
   }
 
-  /** Clear cached viewer scope (call after role/department/status changes). */
+  /**
+   * Clear cached viewer scope locally AND broadcast invalidation across all API
+   * instances via Redis-backed `CacheService` (Section 5.2 P1).
+   */
   invalidateViewer(userId?: string): void {
+    const ttlMs = Math.max(60_000, this.cacheTtlMs() * 4);
     if (userId) {
       this.viewerCache.delete(userId);
+      if (this.sharedCache) {
+        void this.sharedCache.set(`viewer:revoked:${userId}`, Date.now(), ttlMs).catch(() => undefined);
+      }
     } else {
       this.viewerCache.clear();
+      if (this.sharedCache) {
+        void this.sharedCache.set('viewer:revoked:*', Date.now(), ttlMs).catch(() => undefined);
+      }
     }
   }
 
@@ -132,7 +149,24 @@ export class AbilitiesFactory {
     if (ttlMs > 0) {
       const hit = this.viewerCache.get(viewer.id);
       if (hit && hit.expiresAt > now) {
-        return hit.value;
+        // Cross-instance revocation check (Redis-backed when CacheService is configured)
+        let invalidatedCrossInstance = false;
+        if (this.sharedCache) {
+          const [userRevokedAt, globalRevokedAt] = await Promise.all([
+            this.sharedCache.get<number>(`viewer:revoked:${viewer.id}`).catch(() => undefined),
+            this.sharedCache.get<number>('viewer:revoked:*').catch(() => undefined),
+          ]);
+          if (
+            (typeof userRevokedAt === 'number' && userRevokedAt >= hit.cachedAt) ||
+            (typeof globalRevokedAt === 'number' && globalRevokedAt >= hit.cachedAt)
+          ) {
+            invalidatedCrossInstance = true;
+            this.viewerCache.delete(viewer.id);
+          }
+        }
+        if (!invalidatedCrossInstance) {
+          return hit.value;
+        }
       }
       const existing = this.inFlight.get(viewer.id);
       if (existing) {
@@ -170,7 +204,8 @@ export class AbilitiesFactory {
           const oldestKey = this.viewerCache.keys().next().value;
           if (oldestKey) this.viewerCache.delete(oldestKey);
         }
-        this.viewerCache.set(viewer.id, { value: resolved, expiresAt: Date.now() + ttlMs });
+        const cachedAt = Date.now();
+        this.viewerCache.set(viewer.id, { value: resolved, cachedAt, expiresAt: cachedAt + ttlMs });
       }
       return resolved;
     })();

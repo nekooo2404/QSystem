@@ -8,14 +8,27 @@ import {
   Injectable,
   NestInterceptor,
 } from '@nestjs/common';
+import { Reflector } from '@nestjs/core';
 import { Prisma } from '@prisma/client';
 import type { Request, Response } from 'express';
 import { catchError, from, mergeMap, of, throwError, type Observable } from 'rxjs';
 import { PrismaService } from '../../prisma/prisma.service';
+import { IDEMPOTENT_METADATA_KEY } from './idempotent.decorator';
 
 const MUTATING_METHODS = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
 const IDEMPOTENCY_KEY_RE = /^[A-Za-z0-9._:-]{1,128}$/;
 const DEFAULT_TTL_MS = 24 * 60 * 60 * 1000;
+
+const EXCLUDED_AUTH_PREFIXES = ['/auth', '/api/auth', '/api/v1/auth'];
+const SENSITIVE_RESPONSE_KEYS = new Set([
+  'accesstoken',
+  'refreshtoken',
+  'password',
+  'passwordhash',
+  'secret',
+  'clientsecret',
+  'idtoken',
+]);
 
 function canonicalJson(value: unknown): string {
   if (value === null || typeof value !== 'object') return JSON.stringify(value);
@@ -32,31 +45,75 @@ export function hashIdempotentPayload(body: unknown): string {
     .digest('hex');
 }
 
+export function isExcludedAuthPath(path: string): boolean {
+  const normalized = path.toLowerCase();
+  return EXCLUDED_AUTH_PREFIXES.some(
+    (prefix) => normalized === prefix || normalized.startsWith(`${prefix}/`),
+  );
+}
+
+export function containsSensitiveResponseData(value: unknown, depth = 0): boolean {
+  if (depth > 8 || value === null || typeof value !== 'object') return false;
+  if (Array.isArray(value)) {
+    return value.some((item) => containsSensitiveResponseData(item, depth + 1));
+  }
+  for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
+    if (SENSITIVE_RESPONSE_KEYS.has(k.toLowerCase())) return true;
+    if (containsSensitiveResponseData(v, depth + 1)) return true;
+  }
+  return false;
+}
+
 /**
- * HTTP Idempotency interceptor backed by PostgreSQL `idempotency_keys`.
+ * Opt-in, auth-safe HTTP Idempotency interceptor backed by PostgreSQL `idempotency_keys`.
  *
- * When a client sends `Idempotency-Key` on a mutating request (POST/PUT/PATCH/DELETE):
- * - First request acquires the `(actorId, method, path, key)` lock and stores the
- *   resulting statusCode + JSON response body.
- * - Retried request with the same key and payload replays the stored response with
- *   `X-Idempotency-Replayed: true` without re-executing the business logic.
- * - Retried request with the same key but different payload fails with 409
- *   `IDEMPOTENCY_CONFLICT`.
- * - Concurrent in-flight duplicate fails fast with 409 `IDEMPOTENCY_IN_PROGRESS`.
+ * Security & consistency guarantees (Section 4.2):
+ * - Opt-in ONLY via `@Idempotent()` decorator on eligible business mutation handlers.
+ * - All auth/public paths (`/auth/*`, `/api/v1/auth/*`) are unconditionally excluded.
+ * - Requires an authenticated `req.user.id` — never falls back to `'anonymous'`.
+ * - Refuses to persist any response payload containing sensitive token/secret fields.
+ * - First request acquires `(actorId, method, path, key)` lock; retries with identical
+ *   payload replay with `X-Idempotency-Replayed: true`; mismatched payload -> 409 CONFLICT.
  */
 @Injectable()
 export class IdempotencyInterceptor implements NestInterceptor {
-  constructor(@Inject(PrismaService) private readonly prisma: PrismaService) {}
+  constructor(
+    @Inject(PrismaService) private readonly prisma: PrismaService,
+    @Inject(Reflector) private readonly reflector?: Reflector,
+  ) {}
 
   async intercept(context: ExecutionContext, next: CallHandler): Promise<Observable<unknown>> {
     if (context.getType() !== 'http') return next.handle();
+
+    // 1. Opt-in gate: only execute on endpoints explicitly marked with @Idempotent()
+    const isOptIn = this.reflector
+      ? Boolean(
+          this.reflector.getAllAndOverride<boolean>(IDEMPOTENT_METADATA_KEY, [
+            context.getHandler(),
+            context.getClass(),
+          ]),
+        )
+      : false;
+    if (!isOptIn) {
+      return next.handle();
+    }
+
     const http = context.switchToHttp();
-    const req = http.getRequest<
-      Request & { user?: { id?: string } }
-    >();
+    const req = http.getRequest<Request & { user?: { id?: string } }>();
     const res = http.getResponse<Response>();
 
     if (!MUTATING_METHODS.has(req.method.toUpperCase())) {
+      return next.handle();
+    }
+
+    const path = (req.originalUrl || req.url || '/').split('?')[0].replace(/\/+$/, '') || '/';
+
+    // 2. Defense-in-depth: never apply to auth endpoints or unauthenticated requests
+    if (isExcludedAuthPath(path)) {
+      return next.handle();
+    }
+    const actorId = req.user?.id?.trim();
+    if (!actorId) {
       return next.handle();
     }
 
@@ -73,9 +130,7 @@ export class IdempotencyInterceptor implements NestInterceptor {
       );
     }
 
-    const actorId = req.user?.id ?? 'anonymous';
     const method = req.method.toUpperCase();
-    const path = (req.originalUrl || req.url || '/').split('?')[0].replace(/\/+$/, '') || '/';
     const requestHash = hashIdempotentPayload(req.body);
     const now = new Date();
     const ttlMs = Math.max(60_000, Number(process.env.IDEMPOTENCY_TTL_MS ?? DEFAULT_TTL_MS));
@@ -151,8 +206,17 @@ export class IdempotencyInterceptor implements NestInterceptor {
 
     const recordId = acquiredId;
     return next.handle().pipe(
-      mergeMap((data) =>
-        from(
+      mergeMap((data) => {
+        // Never persist responses containing access/refresh tokens or secrets
+        if (containsSensitiveResponseData(data)) {
+          return from(
+            this.prisma.idempotencyKey
+              .delete({ where: { id: recordId } })
+              .catch(() => undefined)
+              .then(() => data),
+          );
+        }
+        return from(
           this.prisma.idempotencyKey
             .update({
               where: { id: recordId },
@@ -163,8 +227,8 @@ export class IdempotencyInterceptor implements NestInterceptor {
               },
             })
             .then(() => data),
-        ),
-      ),
+        );
+      }),
       catchError((err) =>
         from(
           this.prisma.idempotencyKey

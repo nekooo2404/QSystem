@@ -2,6 +2,7 @@ import { Body, Controller, Get, HttpCode, HttpStatus, Inject, Param, Post, Query
 import { CurrentUser } from '../../iam/current-user.decorator';
 import type { RequestViewer } from '../../iam/iam.service';
 import { AbilitiesFactory } from '../../org/abilities.factory';
+import { Idempotent } from '../http/idempotent.decorator';
 import { BackgroundJobsService } from './background-jobs.service';
 
 @Controller('api/v1/jobs')
@@ -23,6 +24,30 @@ export class BackgroundJobsController {
     return this.jobs.getQueueMetrics(await this.viewer(user));
   }
 
+  @Get('dead-letter')
+  async listDeadLetters(
+    @CurrentUser() user: RequestViewer | undefined,
+    @Query('limit') limit?: string,
+  ) {
+    return this.jobs.listDeadLetters(await this.viewer(user), limit);
+  }
+
+  @Post('dead-letter/:id/retry')
+  async retryDeadJob(
+    @CurrentUser() user: RequestViewer | undefined,
+    @Param('id') id: string,
+  ) {
+    return this.jobs.retryDeadJob(await this.viewer(user), id);
+  }
+
+  @Post('outbox/dead-letter/:id/retry')
+  async retryDeadDomainEvent(
+    @CurrentUser() user: RequestViewer | undefined,
+    @Param('id') id: string,
+  ) {
+    return this.jobs.retryDeadDomainEvent(await this.viewer(user), id);
+  }
+
   @Get()
   async list(
     @CurrentUser() user: RequestViewer | undefined,
@@ -32,6 +57,7 @@ export class BackgroundJobsController {
   }
 
   @Post()
+  @Idempotent()
   @HttpCode(HttpStatus.ACCEPTED)
   async enqueue(
     @CurrentUser() user: RequestViewer | undefined,

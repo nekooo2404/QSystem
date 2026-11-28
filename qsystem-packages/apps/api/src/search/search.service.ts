@@ -1,6 +1,6 @@
-import { Inject, Injectable } from '@nestjs/common';
+import { Inject, Injectable, Optional } from '@nestjs/common';
 import { SearchQuerySchema, type SearchQuery, type SearchResult } from '@qsystem/contracts';
-import type { ScopeViewer } from '../prisma/prisma.service';
+import { PrismaService, type ScopeViewer } from '../prisma/prisma.service';
 
 /**
  * Dev-only fallbacks. The primary path is always the environment
@@ -108,9 +108,17 @@ interface MeiliTask {
 @Injectable()
 export class SearchService {
   // Explicit token — esbuild (vitest) does not emit decorator metadata.
-  constructor(@Inject(MEILI_CONFIG) private readonly config: MeiliConfig) {}
+  constructor(
+    @Inject(MEILI_CONFIG) private readonly config: MeiliConfig,
+    @Optional() @Inject(PrismaService) private readonly prisma?: PrismaService,
+  ) {}
 
-  /** Scoped search over the `documents` index (contract-validated input). */
+  /**
+   * Scoped search over the `documents` index (contract-validated input).
+   * P1 Security (Section 5.2): Post-filters Meilisearch hits against live PostgreSQL
+   * RLS (`withIdentity`) so stale index entries (e.g. after department/permission
+   * changes) can NEVER leak unauthorized documents.
+   */
   async search(viewer: ScopeViewer, rawQuery: Record<string, unknown>): Promise<SearchResult> {
     const parsed = SearchQuerySchema.parse({
       q: rawQuery.q,
@@ -124,9 +132,32 @@ export class SearchService {
       offset: parsed.offset,
       ...(filter ? { filter } : {}),
     } satisfies MeiliSearchRequest);
+
+    let hits = res.hits;
+    let total = res.estimatedTotalHits;
+    if (this.prisma && hits.length > 0) {
+      const candidateIds = hits
+        .map((h) => (typeof h.id === 'string' ? h.id : null))
+        .filter((id): id is string => Boolean(id));
+      if (candidateIds.length > 0) {
+        const liveRows = await this.prisma.withIdentity(viewer.id, (tx) =>
+          tx.file.findMany({
+            where: { id: { in: candidateIds } },
+            select: { id: true },
+          }),
+        );
+        const allowedIds = new Set(liveRows.map((r) => r.id));
+        const staleCount = hits.length - allowedIds.size;
+        if (staleCount > 0) {
+          hits = hits.filter((h) => typeof h.id === 'string' && allowedIds.has(h.id));
+          total = Math.max(hits.length, total - staleCount);
+        }
+      }
+    }
+
     return {
-      hits: res.hits,
-      total: res.estimatedTotalHits,
+      hits,
+      total,
       limit: parsed.limit,
       offset: parsed.offset,
     };

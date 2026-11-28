@@ -86,10 +86,12 @@ export class SocialChatGateway implements OnApplicationBootstrap, OnModuleDestro
       socket.on('chat:join', async (payload: { conversationId?: string }) => {
         const conversationId = typeof payload?.conversationId === 'string' ? payload.conversationId.trim() : '';
         if (!conversationId) return;
-        const member = await this.prisma.socialConversationMember.findUnique({
-          where: { conversationId_userId: { conversationId, userId: viewer.id } },
-          select: { id: true, user: { select: { name: true } } },
-        });
+        const member = await this.prisma
+          .forIdentity(viewer.id)
+          .socialConversationMember.findUnique({
+            where: { conversationId_userId: { conversationId, userId: viewer.id } },
+            select: { id: true, user: { select: { name: true } } },
+          });
         if (!member) return;
         socket.data.userName = member.user.name;
         await socket.join(`conv:${conversationId}`);
@@ -107,10 +109,12 @@ export class SocialChatGateway implements OnApplicationBootstrap, OnModuleDestro
         const roomName = `conv:${conversationId}`;
         let userName = socket.data.userName;
         if (!socket.rooms.has(roomName) || !userName) {
-          const member = await this.prisma.socialConversationMember.findUnique({
-            where: { conversationId_userId: { conversationId, userId: viewer.id } },
-            select: { user: { select: { name: true } } },
-          });
+          const member = await this.prisma
+            .forIdentity(viewer.id)
+            .socialConversationMember.findUnique({
+              where: { conversationId_userId: { conversationId, userId: viewer.id } },
+              select: { user: { select: { name: true } } },
+            });
           if (!member) return;
           userName = member.user.name;
           socket.data.userName = userName;

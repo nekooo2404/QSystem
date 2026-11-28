@@ -188,6 +188,121 @@ export class BackgroundJobsService {
     return this.outbox.getQueueMetrics();
   }
 
+  /**
+   * Controlled Dead-Letter Queue (DLQ) inspection for operators (DIRECTOR-only).
+   */
+  async listDeadLetters(viewer: ScopeViewer, limitParam?: string | number) {
+    if (viewer.role !== 'DIRECTOR') {
+      throw new HttpException(
+        { code: 'FORBIDDEN', message: 'Only DIRECTOR may inspect dead-letter queues' },
+        HttpStatus.FORBIDDEN,
+      );
+    }
+    const limit = Math.max(1, Math.min(100, Number(limitParam ?? 50) || 50));
+    const [deadJobs, deadEvents] = await this.prisma.withIdentity(viewer.id, (tx) =>
+      Promise.all([
+        tx.backgroundJob.findMany({
+          where: { status: 'DEAD' },
+          orderBy: { updatedAt: 'desc' },
+          take: limit,
+        }),
+        tx.domainEvent.findMany({
+          where: { status: 'DEAD' },
+          orderBy: { updatedAt: 'desc' },
+          take: limit,
+        }),
+      ]),
+    );
+    return {
+      jobs: deadJobs.map(serializeJob),
+      domainEvents: deadEvents.map((e) => ({
+        id: e.id,
+        eventType: e.eventType,
+        aggregateType: e.aggregateType,
+        aggregateId: e.aggregateId,
+        attempts: e.attempts,
+        maxAttempts: e.maxAttempts,
+        lastError: e.lastError,
+        createdAt: e.createdAt.toISOString(),
+        updatedAt: e.updatedAt.toISOString(),
+      })),
+    };
+  }
+
+  /**
+   * Controlled retry of a single DEAD background job (DIRECTOR-only).
+   */
+  async retryDeadJob(viewer: ScopeViewer, jobId: string): Promise<{ ok: true; job: BackgroundJobDto }> {
+    if (viewer.role !== 'DIRECTOR') {
+      throw new HttpException(
+        { code: 'FORBIDDEN', message: 'Only DIRECTOR may retry dead-letter jobs' },
+        HttpStatus.FORBIDDEN,
+      );
+    }
+    const updated = await this.prisma.withIdentity(viewer.id, async (tx) => {
+      const existing = await tx.backgroundJob.findUnique({ where: { id: jobId } });
+      if (!existing) {
+        throw new HttpException({ code: 'NOT_FOUND', message: 'Background job not found' }, HttpStatus.NOT_FOUND);
+      }
+      if (existing.status !== 'DEAD') {
+        throw new HttpException(
+          { code: 'INVALID_STATE', message: `Only DEAD jobs can be retried (current: ${existing.status})` },
+          HttpStatus.CONFLICT,
+        );
+      }
+      return tx.backgroundJob.update({
+        where: { id: jobId },
+        data: {
+          status: 'QUEUED',
+          attempts: 0,
+          error: null,
+          nextAttemptAt: new Date(),
+          finishedAt: null,
+          lockedBy: null,
+          lockedUntil: null,
+        },
+      });
+    });
+    return { ok: true, job: serializeJob(updated) };
+  }
+
+  /**
+   * Controlled retry of a single DEAD outbox domain event (DIRECTOR-only).
+   */
+  async retryDeadDomainEvent(viewer: ScopeViewer, eventId: string): Promise<{ ok: true; id: string; status: string }> {
+    if (viewer.role !== 'DIRECTOR') {
+      throw new HttpException(
+        { code: 'FORBIDDEN', message: 'Only DIRECTOR may retry dead-letter domain events' },
+        HttpStatus.FORBIDDEN,
+      );
+    }
+    const updated = await this.prisma.withIdentity(viewer.id, async (tx) => {
+      const existing = await tx.domainEvent.findUnique({ where: { id: eventId } });
+      if (!existing) {
+        throw new HttpException({ code: 'NOT_FOUND', message: 'Domain event not found' }, HttpStatus.NOT_FOUND);
+      }
+      if (existing.status !== 'DEAD') {
+        throw new HttpException(
+          { code: 'INVALID_STATE', message: `Only DEAD domain events can be retried (current: ${existing.status})` },
+          HttpStatus.CONFLICT,
+        );
+      }
+      return tx.domainEvent.update({
+        where: { id: eventId },
+        data: {
+          status: 'PENDING',
+          attempts: 0,
+          lastError: null,
+          nextAttemptAt: new Date(),
+          lockedBy: null,
+          lockedUntil: null,
+        },
+        select: { id: true, status: true },
+      });
+    });
+    return { ok: true, id: updated.id, status: updated.status };
+  }
+
   async tick(overrides?: Partial<QueueLimits>): Promise<JobTickSummary> {
     if (this.running) {
       return { reaped: 0, picked: 0, completed: 0, retried: 0, deadLettered: 0 };
@@ -249,6 +364,8 @@ export class BackgroundJobsService {
     cfg: QueueLimits,
   ): Promise<'skipped' | 'completed' | 'retried' | 'dead'> {
     const now = new Date();
+    // Per-claim fencing token guarantees only the current lease owner can finalize this job
+    const leaseToken = `${this.workerId}:${randomUUID().slice(0, 8)}`;
     const claimed = await this.prisma.backgroundJob.updateMany({
       where: {
         id: row.id,
@@ -260,7 +377,7 @@ export class BackgroundJobsService {
         status: 'RUNNING',
         attempts: { increment: 1 },
         startedAt: row.startedAt ?? now,
-        lockedBy: this.workerId,
+        lockedBy: leaseToken,
         lockedUntil: new Date(now.getTime() + cfg.leaseMs),
       },
     });
@@ -268,14 +385,50 @@ export class BackgroundJobsService {
 
     const nextAttemptNumber = row.attempts + 1;
     const handler = this.handlers.get(row.type);
-    try {
-      const result = handler
-        ? await handler(row)
-        : { acknowledged: true, jobType: row.type, processedAt: new Date().toISOString() };
 
-      await this.prisma.$transaction(async (tx) => {
-        await tx.backgroundJob.update({
-          where: { id: row.id },
+    // Fail-closed: NEVER mark a job COMPLETED when no handler is registered for its type
+    if (!handler) {
+      await this.prisma.backgroundJob.updateMany({
+        where: { id: row.id, status: 'RUNNING', lockedBy: leaseToken },
+        data: {
+          status: 'DEAD',
+          error: `NO_HANDLER_REGISTERED:${row.type}`,
+          finishedAt: new Date(),
+          nextAttemptAt: null,
+          lockedBy: null,
+          lockedUntil: null,
+        },
+      });
+      return 'dead';
+    }
+
+    let leaseLost = false;
+    const heartbeatIntervalMs = Math.max(1_000, Math.floor(cfg.leaseMs / 3));
+    const heartbeatTimer = setInterval(() => {
+      void this.prisma.backgroundJob
+        .updateMany({
+          where: { id: row.id, status: 'RUNNING', lockedBy: leaseToken },
+          data: { lockedUntil: new Date(Date.now() + cfg.leaseMs) },
+        })
+        .then((res) => {
+          if (res.count === 0) leaseLost = true;
+        })
+        .catch(() => undefined);
+    }, heartbeatIntervalMs);
+    heartbeatTimer.unref?.();
+
+    try {
+      const result = await handler(row);
+      clearInterval(heartbeatTimer);
+
+      if (leaseLost) {
+        return 'skipped';
+      }
+
+      const finalized = await this.prisma.$transaction(async (tx) => {
+        // Fencing check: only complete if we still hold the active lease
+        const updated = await tx.backgroundJob.updateMany({
+          where: { id: row.id, status: 'RUNNING', lockedBy: leaseToken },
           data: {
             status: 'COMPLETED',
             result: result as Prisma.InputJsonValue,
@@ -285,6 +438,8 @@ export class BackgroundJobsService {
             lockedUntil: null,
           },
         });
+        if (updated.count === 0) return false;
+
         await this.outbox.publishInTx(tx, 'BackgroundJobCompleted.v1', {
           aggregateType: 'BackgroundJob',
           aggregateId: row.id,
@@ -296,14 +451,18 @@ export class BackgroundJobsService {
             actorId: row.actorId,
           },
         });
+        return true;
       });
-      return 'completed';
+      return finalized ? 'completed' : 'skipped';
     } catch (err) {
+      clearInterval(heartbeatTimer);
+      if (leaseLost) return 'skipped';
+
       const errorMessage = err instanceof Error ? err.message : String(err);
       const exhausted = nextAttemptNumber >= row.maxAttempts;
       const backoffMs = computeBackoffMs(nextAttemptNumber, cfg.baseBackoffMs, cfg.maxBackoffMs);
-      await this.prisma.backgroundJob.update({
-        where: { id: row.id },
+      await this.prisma.backgroundJob.updateMany({
+        where: { id: row.id, status: 'RUNNING', lockedBy: leaseToken },
         data: {
           status: exhausted ? 'DEAD' : 'QUEUED',
           error: errorMessage.slice(0, 2000),

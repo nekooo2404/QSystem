@@ -2,6 +2,7 @@ import { Body, Controller, Delete, Get, Inject, Param, Patch, Post, Query } from
 import { CurrentUser } from '../../iam/current-user.decorator';
 import type { RequestViewer } from '../../iam/iam.service';
 import { AbilitiesFactory } from '../../org/abilities.factory';
+import { Idempotent } from '../../infrastructure/http/idempotent.decorator';
 import { CrmService } from './crm.service';
 
 @Controller(['api/v1/crm', 'org/crm'])
@@ -27,6 +28,7 @@ export class CrmController {
   }
 
   @Post('customers')
+  @Idempotent()
   async createCustomer(
     @CurrentUser() user: RequestViewer | undefined,
     @Body() body: unknown,
@@ -61,6 +63,7 @@ export class CrmController {
   }
 
   @Post(['deals', 'opportunities'])
+  @Idempotent()
   async createDeal(
     @CurrentUser() user: RequestViewer | undefined,
     @Body() body: unknown,

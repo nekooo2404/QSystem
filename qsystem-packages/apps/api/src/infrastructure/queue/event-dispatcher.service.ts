@@ -152,6 +152,8 @@ export class OutboxEventDispatcher {
     }
 
     const now = new Date();
+    // Per-claim fencing token prevents a stalled worker whose lease expired from overwriting a newer owner
+    const leaseToken = `${this.workerId}:${randomUUID().slice(0, 8)}`;
     const claimed = await this.prisma.domainEvent.updateMany({
       where: {
         id: row.id,
@@ -162,11 +164,26 @@ export class OutboxEventDispatcher {
       data: {
         status: 'PROCESSING',
         attempts: { increment: 1 },
-        lockedBy: this.workerId,
+        lockedBy: leaseToken,
         lockedUntil: new Date(now.getTime() + cfg.leaseMs),
       },
     });
     if (claimed.count === 0) return 'skipped';
+
+    let leaseLost = false;
+    const heartbeatIntervalMs = Math.max(1_000, Math.floor(cfg.leaseMs / 3));
+    const heartbeatTimer = setInterval(() => {
+      void this.prisma.domainEvent
+        .updateMany({
+          where: { id: row.id, status: 'PROCESSING', lockedBy: leaseToken },
+          data: { lockedUntil: new Date(Date.now() + cfg.leaseMs) },
+        })
+        .then((res) => {
+          if (res.count === 0) leaseLost = true;
+        })
+        .catch(() => undefined);
+    }, heartbeatIntervalMs);
+    heartbeatTimer.unref?.();
 
     const nextAttemptNumber = row.attempts + 1;
     const rawMeta = (row.metadata && typeof row.metadata === 'object'
@@ -197,6 +214,10 @@ export class OutboxEventDispatcher {
 
     const executeAll = async () => {
       for (const consumer of matchingConsumers) {
+        if (leaseLost) {
+          failures.push(`${consumer.consumerName}: LEASE_LOST`);
+          break;
+        }
         const existingDelivery = await this.prisma.domainEventDelivery.findUnique({
           where: {
             eventId_consumerName: {
@@ -209,8 +230,17 @@ export class OutboxEventDispatcher {
         if (existingDelivery?.status === 'PROCESSED') {
           continue; // Idempotent skip on redelivery
         }
+        // Stable business deduplication key per (eventId, consumerName)
+        const consumerEnvelope: DomainEventEnvelope = {
+          ...envelope,
+          metadata: {
+            ...envelope.metadata,
+            idempotencyKey:
+              envelope.metadata.idempotencyKey ?? `${row.id}:${consumer.consumerName}`,
+          },
+        };
         try {
-          await consumer.handle(envelope);
+          await consumer.handle(consumerEnvelope);
           await this.prisma.domainEventDelivery.upsert({
             where: {
               eventId_consumerName: {
@@ -237,24 +267,32 @@ export class OutboxEventDispatcher {
       }
     };
 
-    if (envelope.metadata.traceId) {
-      await runWithTraceContext(
-        {
-          requestId: envelope.metadata.requestId ?? row.id,
-          traceId: envelope.metadata.traceId,
-          spanId: randomUUID().replace(/-/g, '').slice(0, 16),
-          parentSpanId: envelope.metadata.spanId ?? null,
-          sampled: true,
-        },
-        executeAll,
-      );
-    } else {
-      await executeAll();
+    try {
+      if (envelope.metadata.traceId) {
+        await runWithTraceContext(
+          {
+            requestId: envelope.metadata.requestId ?? row.id,
+            traceId: envelope.metadata.traceId,
+            spanId: randomUUID().replace(/-/g, '').slice(0, 16),
+            parentSpanId: envelope.metadata.spanId ?? null,
+            sampled: true,
+          },
+          executeAll,
+        );
+      } else {
+        await executeAll();
+      }
+    } finally {
+      clearInterval(heartbeatTimer);
+    }
+
+    if (leaseLost) {
+      return 'skipped';
     }
 
     if (failures.length === 0) {
-      await this.prisma.domainEvent.update({
-        where: { id: row.id },
+      const finalized = await this.prisma.domainEvent.updateMany({
+        where: { id: row.id, status: 'PROCESSING', lockedBy: leaseToken },
         data: {
           status: 'PROCESSED',
           processedAt: new Date(),
@@ -263,14 +301,14 @@ export class OutboxEventDispatcher {
           lastError: null,
         },
       });
-      return 'processed';
+      return finalized.count > 0 ? 'processed' : 'skipped';
     }
 
     const errorText = failures.join(' | ').slice(0, 2000);
     const exhausted = nextAttemptNumber >= row.maxAttempts;
     const backoffMs = computeBackoffMs(nextAttemptNumber, cfg.baseBackoffMs, cfg.maxBackoffMs);
-    await this.prisma.domainEvent.update({
-      where: { id: row.id },
+    await this.prisma.domainEvent.updateMany({
+      where: { id: row.id, status: 'PROCESSING', lockedBy: leaseToken },
       data: {
         status: exhausted ? 'DEAD' : 'PENDING',
         nextAttemptAt: exhausted ? null : new Date(Date.now() + backoffMs),
