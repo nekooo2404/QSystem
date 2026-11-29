@@ -18,6 +18,11 @@
     "playwright": "^1.65.0",
     "turbo": "^2.5.0"
   },
+  "pnpm": {
+    "overrides": {
+      "postcss": ">=8.5.18"
+    }
+  },
   "allowScripts": {
     "argon2@0.45.2": true,
     "esbuild@0.28.2": true,
