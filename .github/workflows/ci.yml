@@ -192,7 +192,7 @@ jobs:
         run: |
           DATABASE_URL="$RLS_OWNER_URL" corepack pnpm --filter api db:migrate:deploy
           DATABASE_URL="$RLS_OWNER_URL" corepack pnpm --filter api exec prisma migrate status
-          psql "$RLS_OWNER_URL" -c "ALTER ROLE qsystem_app WITH LOGIN PASSWORD 'ci-app-password'"
+          psql "${RLS_OWNER_URL%%\?*}" -c "ALTER ROLE qsystem_app WITH LOGIN PASSWORD 'ci-app-password'"
       - name: Generate Prisma client
         run: corepack pnpm --filter api db:generate
       - name: Build & Typecheck API
@@ -308,7 +308,7 @@ jobs:
       - name: Migrate & build runtime apps
         run: |
           DATABASE_URL="$RLS_OWNER_URL" corepack pnpm --filter api db:migrate:deploy
-          psql "$RLS_OWNER_URL" -c "ALTER ROLE qsystem_app WITH LOGIN PASSWORD 'ci-app-password'"
+          psql "${RLS_OWNER_URL%%\?*}" -c "ALTER ROLE qsystem_app WITH LOGIN PASSWORD 'ci-app-password'"
           corepack pnpm --filter @qsystem/contracts build
           corepack pnpm --filter api db:generate
           corepack pnpm --filter api build

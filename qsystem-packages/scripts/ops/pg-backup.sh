@@ -17,6 +17,8 @@ if [[ -z "${PG_DUMP_URL}" ]]; then
   exit 1
 fi
 
+PG_DUMP_URL="${PG_DUMP_URL%%\?*}"
+
 mkdir -p "${BACKUP_DIR}"
 DUMP_FILE="${BACKUP_DIR}/qsystem_${TIMESTAMP}.dump"
 SHA_FILE="${DUMP_FILE}.sha256"

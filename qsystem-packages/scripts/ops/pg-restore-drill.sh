@@ -34,7 +34,8 @@ else
 fi
 
 DRILL_DB="qsystem_restore_drill_$(date -u +%Y%m%d%H%M%S)"
-BASE_URL="${ADMIN_PG_URL%/*}"
+CLEAN_ADMIN_URL="${ADMIN_PG_URL%%\?*}"
+BASE_URL="${CLEAN_ADMIN_URL%/*}"
 MAINT_URL="${BASE_URL}/postgres"
 DRILL_URL="${BASE_URL}/${DRILL_DB}"
 

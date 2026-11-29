@@ -20,9 +20,11 @@ fi
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT_DIR="$(cd "${SCRIPT_DIR}/../.." && pwd)"
 TEST_DB="qsystem_mig_test_$(date -u +%Y%m%d%H%M%S)"
-BASE_URL="${ADMIN_PG_URL%/*}"
+CLEAN_ADMIN_URL="${ADMIN_PG_URL%%\?*}"
+BASE_URL="${CLEAN_ADMIN_URL%/*}"
 MAINT_URL="${BASE_URL}/postgres"
-TEST_URL="${BASE_URL}/${TEST_DB}?schema=public"
+TEST_PSQL_URL="${BASE_URL}/${TEST_DB}"
+TEST_PRISMA_URL="${TEST_PSQL_URL}?schema=public"
 
 cleanup() {
   echo "[migration-test] Dropping ephemeral database ${TEST_DB}..."
@@ -34,15 +36,15 @@ echo "[migration-test] Phase A — Creating fresh database ${TEST_DB}..."
 psql "${MAINT_URL}" -v ON_ERROR_STOP=1 -c "CREATE DATABASE \"${TEST_DB}\";"
 
 echo "[migration-test] Running prisma migrate deploy (fresh install)..."
-(cd "${ROOT_DIR}" && DATABASE_URL="${TEST_URL}" corepack pnpm --filter api db:migrate:deploy)
+(cd "${ROOT_DIR}" && DATABASE_URL="${TEST_PRISMA_URL}" corepack pnpm --filter api db:migrate:deploy)
 
 echo "[migration-test] Asserting schema, roles, RLS, and SECURITY DEFINER invariants..."
-MIG_COUNT="$(psql "${TEST_URL}" -tAc "SELECT count(*) FROM _prisma_migrations WHERE finished_at IS NOT NULL;")"
-RLS_COUNT="$(psql "${TEST_URL}" -tAc "SELECT count(*) FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = 'public' AND c.relrowsecurity = true;")"
-APP_BYPASS="$(psql "${TEST_URL}" -tAc "SELECT rolbypassrls FROM pg_roles WHERE rolname = 'qsystem_app';")"
-WORKER_EXISTS="$(psql "${TEST_URL}" -tAc "SELECT count(*) FROM pg_roles WHERE rolname = 'qsystem_worker';")"
-FN_EXISTS="$(psql "${TEST_URL}" -tAc "SELECT count(*) FROM pg_proc WHERE proname = 'app_recompute_payroll_period_totals' AND prosecdef = true;")"
-AUDIT_CAN_DELETE="$(psql "${TEST_URL}" -tAc "SELECT has_table_privilege('qsystem_app', 'public.audit_logs', 'DELETE');")"
+MIG_COUNT="$(psql "${TEST_PSQL_URL}" -tAc "SELECT count(*) FROM _prisma_migrations WHERE finished_at IS NOT NULL;")"
+RLS_COUNT="$(psql "${TEST_PSQL_URL}" -tAc "SELECT count(*) FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = 'public' AND c.relrowsecurity = true;")"
+APP_BYPASS="$(psql "${TEST_PSQL_URL}" -tAc "SELECT rolbypassrls FROM pg_roles WHERE rolname = 'qsystem_app';")"
+WORKER_EXISTS="$(psql "${TEST_PSQL_URL}" -tAc "SELECT count(*) FROM pg_roles WHERE rolname = 'qsystem_worker';")"
+FN_EXISTS="$(psql "${TEST_PSQL_URL}" -tAc "SELECT count(*) FROM pg_proc WHERE proname = 'app_recompute_payroll_period_totals' AND prosecdef = true;")"
+AUDIT_CAN_DELETE="$(psql "${TEST_PSQL_URL}" -tAc "SELECT has_table_privilege('qsystem_app', 'public.audit_logs', 'DELETE');")"
 
 if [[ "${MIG_COUNT}" -lt 1 ]]; then
   echo "FAIL: Expected >= 1 applied migration, got ${MIG_COUNT}" >&2
@@ -70,6 +72,6 @@ if [[ "${AUDIT_CAN_DELETE}" != "f" ]]; then
 fi
 
 echo "[migration-test] Phase B — Re-running prisma migrate deploy (idempotent upgrade check)..."
-(cd "${ROOT_DIR}" && DATABASE_URL="${TEST_URL}" corepack pnpm --filter api db:migrate:deploy)
+(cd "${ROOT_DIR}" && DATABASE_URL="${TEST_PRISMA_URL}" corepack pnpm --filter api db:migrate:deploy)
 
 echo "[migration-test] PASS — migrations=${MIG_COUNT}, rls_tables=${RLS_COUNT}, qsystem_app_bypassrls=${APP_BYPASS}, qsystem_worker=${WORKER_EXISTS}, audit_delete=${AUDIT_CAN_DELETE}"
