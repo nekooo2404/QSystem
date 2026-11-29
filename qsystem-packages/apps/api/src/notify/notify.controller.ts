@@ -1,8 +1,8 @@
 import { Controller, Get, Inject, OnModuleDestroy, Param, Patch, Post, Req, Res } from '@nestjs/common';
 import type { Request, Response } from 'express';
-import { CurrentUser } from '../iam/current-user.decorator';
-import type { RequestViewer } from '../iam/iam.service';
-import { AbilitiesFactory } from '../org/abilities.factory';
+import { CurrentUser } from '../iam';
+import type { RequestViewer } from '../iam';
+import { AbilitiesFactory } from '../common/abilities.factory';
 import { NotifyService } from './notify.service';
 import { RedisSocketGateway } from './providers/redis-socket.gateway';
 

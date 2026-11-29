@@ -1,7 +1,7 @@
 import { Body, Controller, Get, HttpCode, HttpStatus, Inject, Param, Post, Query } from '@nestjs/common';
-import { CurrentUser } from '../../iam/current-user.decorator';
-import type { RequestViewer } from '../../iam/iam.service';
-import { AbilitiesFactory } from '../../org/abilities.factory';
+import { CurrentUser } from '../../iam';
+import type { RequestViewer } from '../../iam';
+import { AbilitiesFactory } from '../../common/abilities.factory';
 import { Idempotent } from '../http/idempotent.decorator';
 import { BackgroundJobsService } from './background-jobs.service';
 

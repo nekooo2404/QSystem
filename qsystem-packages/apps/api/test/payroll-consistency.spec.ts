@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { HrmPayrollService } from '../src/org/hrm-payroll.service';
+import { HrmPayrollService } from '../src/modules/hrm/hrm-payroll.service';
 import type { ScopeViewer } from '../src/prisma/prisma.service';
 
 const directorViewer: ScopeViewer = {

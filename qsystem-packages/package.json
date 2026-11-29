@@ -12,7 +12,8 @@
     "build": "turbo build",
     "lint": "turbo lint",
     "test": "turbo test",
-    "typecheck": "turbo typecheck"
+    "typecheck": "turbo typecheck",
+    "check:arch": "node scripts/architecture/check-architecture.mjs"
   },
   "devDependencies": {
     "playwright": "^1.65.0",

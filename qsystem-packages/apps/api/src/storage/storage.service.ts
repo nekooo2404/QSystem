@@ -2,7 +2,7 @@ import { HttpException, HttpStatus, Inject, Injectable } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { PrismaService, type ScopeViewer } from '../prisma/prisma.service';
 import { presignUrl, PRESIGN_EXPIRES_SECONDS, s3ConfigFromEnv } from './sigv4';
-import { SearchSyncWorker } from '../search/sync.worker';
+import { SearchSyncWorker } from '../search';
 
 /** Buckets permitted by the MVP spec (design doc lines 79-80). */
 export const ALLOWED_BUCKETS = ['qsystem-docs', 'qsystem-avatars'] as const;

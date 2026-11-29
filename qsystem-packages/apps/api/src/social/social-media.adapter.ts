@@ -2,7 +2,7 @@ import { promises as fs } from 'node:fs';
 import path from 'node:path';
 import { HttpException, HttpStatus, Injectable } from '@nestjs/common';
 import type { SocialMediaKind, SocialMediaProvider } from '@prisma/client';
-import { presignUrl, PRESIGN_EXPIRES_SECONDS } from '../storage/sigv4';
+import { presignUrl, PRESIGN_EXPIRES_SECONDS } from '../storage';
 
 const IMAGE_MIMES = new Set(['image/jpeg', 'image/png', 'image/webp', 'image/gif']);
 const VIDEO_MIMES = new Set(['video/mp4', 'video/webm', 'video/quicktime']);

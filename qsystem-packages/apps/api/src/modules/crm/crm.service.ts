@@ -7,7 +7,7 @@ import { AuditService } from '../../common/audit.service';
 import { buildCursorPage, parseCursorOrThrow } from '../../infrastructure/http/pagination.util';
 import { OutboxService } from '../../infrastructure/queue/outbox.service';
 import { PrismaService, type ScopeViewer } from '../../prisma/prisma.service';
-import { assertIsoDate, todayIsoDate } from '../task/domain/task.rules';
+import { assertIsoDate, todayIsoDate } from '../task';
 
 function error(code: string, message: string, status: HttpStatus): HttpException {
   return new HttpException({ code, message }, status);

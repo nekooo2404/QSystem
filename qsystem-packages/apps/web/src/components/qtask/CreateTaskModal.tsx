@@ -37,7 +37,10 @@ import {
   SAMPLE_PEOPLE,
   SAMPLE_PROJECTS,
   TASK_STATUS_OPTIONS,
-} from './TaskDetailContent';
+  type AssigneeOption,
+} from './qtask.constants';
+
+export type { AssigneeOption };
 
 type TaskPriorityOption = 'Ưu tiên cao' | 'Trung bình' | 'Thấp';
 
@@ -58,11 +61,6 @@ const PRIORITY_OPTIONS: Array<{ value: TaskPriorityOption; label: TaskPriorityOp
   { value: 'Trung bình', label: 'Trung bình' },
   { value: 'Thấp', label: 'Thấp' },
 ];
-
-export interface AssigneeOption {
-  id: string;
-  name: string;
-}
 
 interface CreateTaskModalProps {
   open: boolean;

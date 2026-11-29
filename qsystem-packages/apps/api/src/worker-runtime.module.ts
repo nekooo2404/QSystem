@@ -1,23 +1,23 @@
 import { Inject, Module, OnModuleInit } from '@nestjs/common';
 import type { BackgroundJob } from '@prisma/client';
-import { HealthModule } from './health/health.module';
-import { IamModule } from './iam/iam.module';
+import { HealthModule } from './health';
+import { IamModule } from './iam';
 import { InfrastructureModule } from './infrastructure/infrastructure.module';
 import { BackgroundJobsService } from './infrastructure/queue/background-jobs.service';
-import { CrmModule } from './modules/crm/crm.module';
-import { HrmModule } from './modules/hrm/hrm.module';
-import { OrganizationModule } from './modules/organization/organization.module';
-import { ReportingModule } from './modules/reporting/reporting.module';
-import { ReportingService } from './modules/reporting/reporting.service';
-import { TaskService } from './modules/task/application/task.service';
-import { TaskModule } from './modules/task/task.module';
-import { WorkflowModule } from './modules/workflow/workflow.module';
-import { NotifyModule } from './notify/notify.module';
-import { AbilitiesFactory } from './org/abilities.factory';
-import { HrmPayrollService } from './org/hrm-payroll.service';
-import { OrgModule } from './org/org.module';
-import { SearchModule } from './search/search.module';
-import { SearchSyncWorker } from './search/sync.worker';
+import { CrmModule } from './modules/crm';
+import { HrmModule } from './modules/hrm';
+import { OrganizationModule } from './modules/organization';
+import { ReportingModule } from './modules/reporting';
+import { ReportingService } from './modules/reporting';
+import { TaskService } from './modules/task';
+import { TaskModule } from './modules/task';
+import { WorkflowModule } from './modules/workflow';
+import { NotifyModule } from './notify';
+import { AbilitiesFactory } from './common/abilities.factory';
+import { HrmPayrollService } from './modules/hrm';
+import { OrgModule } from './org';
+import { SearchModule } from './search';
+import { SearchSyncWorker } from './search';
 
 /**
  * Headless NestJS module booted by the standalone `apps/worker` process.

@@ -76,6 +76,8 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
+      - name: Architecture boundary & cycle gate
+        run: node scripts/architecture/check-architecture.mjs
       - name: Dependency vulnerability audit (high/critical)
         run: corepack pnpm audit --audit-level=high --prod
       - name: Verify least-privilege DB secrets in docker-compose.prod.yml

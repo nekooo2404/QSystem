@@ -34,7 +34,14 @@ import { apiFetch, ApiError } from '../../lib/api/client';
 import { addLocalDaysIso, formatDdMmYyyy, formatLocalTimeHm, parseCalendarDateDdMmYyyy } from '../../lib/date';
 import { humanizeApiError } from '../../lib/errors/humanize';
 import { DetailDrawer, toast } from '../ui';
-import type { AssigneeOption } from './CreateTaskModal';
+import {
+  SAMPLE_PEOPLE,
+  SAMPLE_PROJECTS,
+  TASK_STATUS_OPTIONS,
+  type AssigneeOption,
+} from './qtask.constants';
+
+export { SAMPLE_PEOPLE, SAMPLE_PROJECTS, TASK_STATUS_OPTIONS };
 import {
   loadTaskExtras,
   saveTaskExtras,
@@ -63,20 +70,6 @@ export interface TaskStatsPatch {
   recurrenceEndDate?: string | null;
   version?: number;
 }
-
-export const TASK_STATUS_OPTIONS = TASK_STATUSES.map((status) => ({
-  value: status,
-  label: status,
-}));
-
-export const SAMPLE_PEOPLE = [
-  { id: 'la', name: 'Lan Anh' },
-  { id: 'mk', name: 'Minh Khôi' },
-  { id: 'da', name: 'Đức Anh' },
-  { id: 'hm', name: 'Hà My' },
-];
-
-export const SAMPLE_PROJECTS = ['QSystem Core', 'QHRM Upgrade', 'QCRM V2', 'QSocial Workspace'];
 
 const DEFAULT_COMMENTS: TaskComment[] = [
   {

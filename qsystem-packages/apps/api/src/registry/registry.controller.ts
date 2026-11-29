@@ -1,5 +1,5 @@
 import { Controller, Get } from '@nestjs/common';
-import { Public } from '../iam/jwt-auth.guard';
+import { Public } from '../iam';
 
 export interface RegistryModuleItem {
   id: 'qtask' | 'qhrm' | 'qcrm' | 'qsocial';

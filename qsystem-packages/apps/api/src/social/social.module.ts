@@ -1,7 +1,7 @@
 import { Module } from '@nestjs/common';
 import { AuditService } from '../common/audit.service';
-import { IamModule } from '../iam/iam.module';
-import { OrgModule } from '../org/org.module';
+import { IamModule } from '../iam';
+import { OrgModule } from '../org';
 import { SocialChatController } from './social-chat.controller';
 import { SocialChatGateway } from './social-chat.gateway';
 import { SocialChatService } from './social-chat.service';

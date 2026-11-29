@@ -14,41 +14,15 @@ import {
   type ChatConversationItem,
   type ChatMessageItem,
 } from '../../../lib/adapters/social-chat.adapter';
-import { MessengerDock } from '../../../components/qsocial/MessengerDock';
+import { MessengerDockView } from './MessengerDockView';
+import {
+  MessengerContext,
+  useMessenger,
+  type MessengerContextValue,
+} from './messenger-context.store';
 import { errMsg, MAX_OPEN_WINDOWS } from './messenger.utils';
 
-export interface MessengerContextValue {
-  conversations: ChatConversationItem[];
-  archivedConversations: ChatConversationItem[];
-  loading: boolean;
-  totalUnread: number;
-  socketConnected: boolean;
-  openIds: string[];
-  minimizedIds: string[];
-  composeOpen: boolean;
-  openConversation: (conversationId: string) => void;
-  openDirectWithUser: (userId: string) => Promise<void>;
-  minimizeConversation: (conversationId: string) => void;
-  closeConversation: (conversationId: string) => void;
-  openCompose: () => void;
-  closeCompose: () => void;
-  refreshConversations: (archived?: boolean) => Promise<void>;
-  setArchivedState: (convId: string, archived: boolean) => Promise<void>;
-  clearHistoryState: (convId: string) => Promise<void>;
-  createNewConversation: (input: {
-    type: 'DIRECT' | 'GROUP';
-    title?: string;
-    memberIds: string[];
-  }) => Promise<ChatConversationItem>;
-  upsertMessageInCache: (msg: ChatMessageItem) => void;
-  me: MeResponse | null;
-}
-
-const MessengerContext = React.createContext<MessengerContextValue | null>(null);
-
-export function useMessenger(): MessengerContextValue | null {
-  return React.useContext(MessengerContext);
-}
+export { useMessenger, type MessengerContextValue };
 
 const STORAGE_KEY_PREFIX = 'qsystem:messenger-dock:v1:';
 
@@ -335,7 +309,7 @@ export function MessengerProvider({
   return (
     <MessengerContext.Provider value={value}>
       {children}
-      {me ? <MessengerDock /> : null}
+      {me ? <MessengerDockView /> : null}
     </MessengerContext.Provider>
   );
 }

@@ -1,9 +1,9 @@
 import { Controller, Get, HttpException, HttpStatus, Inject, Query } from '@nestjs/common';
 import type { SearchResult } from '@qsystem/contracts';
 import { SearchService } from './search.service';
-import { CurrentUser } from '../iam/current-user.decorator';
-import type { RequestViewer } from '../iam/iam.service';
-import { AbilitiesFactory } from '../org/abilities.factory';
+import { CurrentUser } from '../iam';
+import type { RequestViewer } from '../iam';
+import { AbilitiesFactory } from '../common/abilities.factory';
 import type { ScopeViewer } from '../prisma/prisma.service';
 
 function codedBadRequest(code: string, message: string): HttpException {

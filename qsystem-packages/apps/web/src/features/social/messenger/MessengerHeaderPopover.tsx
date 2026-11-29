@@ -10,7 +10,7 @@ import { Popover } from '@astryxdesign/core/Popover';
 import { Text } from '@astryxdesign/core/Text';
 import { TextInput } from '@astryxdesign/core/TextInput';
 import { EmptyState, LoadingSkeleton } from '../../../components/ui';
-import { useMessenger } from './MessengerContext';
+import { useMessenger } from './messenger-context.store';
 import { formatShortTime } from './messenger.utils';
 
 export function MessengerHeaderPopover() {

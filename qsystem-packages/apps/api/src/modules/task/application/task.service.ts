@@ -1,13 +1,8 @@
 import { HttpException, HttpStatus, Inject, Injectable } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import {
-  AddTaskDependencySchema,
-  ConvertChecklistItemSchema,
-  CreateChecklistItemSchema,
   CreateTaskSchema,
-  SetTaskTagsSchema,
   TaskQuerySchema,
-  UpdateChecklistItemSchema,
   UpdateTaskSchema,
 } from '@qsystem/contracts';
 import { AuditService } from '../../../common/audit.service';
@@ -15,7 +10,6 @@ import { buildCursorPage, parseCursorOrThrow } from '../../../infrastructure/htt
 import { OutboxService } from '../../../infrastructure/queue/outbox.service';
 import { isAllowed } from '../../../prisma/prisma-scope.extension';
 import type { ScopeViewer } from '../../../prisma/prisma.service';
-import { presignUrl, PRESIGN_EXPIRES_SECONDS, s3ConfigFromEnv } from '../../../storage/sigv4';
 import {
   TASK_ENRICH_INCLUDE,
   assertIsoDate,
@@ -27,6 +21,10 @@ import {
   type EnrichedPrismaTask,
 } from '../domain/task.rules';
 import { TaskRepository } from '../infrastructure/task.repository';
+import { TaskAccessHelper } from './task-access.helper';
+import { TaskChecklistService } from './task-checklist.service';
+import { TaskCollaborationService } from './task-collaboration.service';
+import { TaskDependencyService } from './task-dependency.service';
 
 @Injectable()
 export class TaskService {
@@ -34,41 +32,14 @@ export class TaskService {
     @Inject(TaskRepository) private readonly repo: TaskRepository,
     @Inject(AuditService) private readonly audit: AuditService,
     @Inject(OutboxService) private readonly outbox: OutboxService,
+    @Inject(TaskAccessHelper) private readonly access: TaskAccessHelper,
+    @Inject(TaskCollaborationService) private readonly collaboration: TaskCollaborationService,
+    @Inject(TaskChecklistService) private readonly checklist: TaskChecklistService,
+    @Inject(TaskDependencyService) private readonly dependencies: TaskDependencyService,
   ) {}
 
   private client(viewer: ScopeViewer) {
     return this.repo.scoped(viewer);
-  }
-
-  private async assertTaskVisible(viewer: ScopeViewer, taskId: string) {
-    const task = await this.repo.findById(viewer, taskId);
-    if (!task) throw taskError('NOT_FOUND', 'Task not found', HttpStatus.NOT_FOUND);
-    return task;
-  }
-
-  private async assertTaskWritable(viewer: ScopeViewer, taskId: string) {
-    const task = await this.assertTaskVisible(viewer, taskId);
-    if (task.flow === 'DIRECT' && viewer.role === 'MANAGER') {
-      await this.audit.writeAudit({
-        actorId: viewer.id,
-        action: 'FLOW2_BLOCKED',
-        entity: 'TASK',
-        entityId: taskId,
-      });
-      throw taskError(
-        'FLOW2_MONITOR_ONLY',
-        'Direct-flow tasks are monitor-only for managers',
-        HttpStatus.FORBIDDEN,
-      );
-    }
-    if (viewer.role === 'EMPLOYEE' && task.assigneeId && task.assigneeId !== viewer.id) {
-      throw taskError(
-        'FORBIDDEN',
-        'Employees may only modify tasks assigned to them',
-        HttpStatus.FORBIDDEN,
-      );
-    }
-    return task;
   }
 
   private async assertValidParentTask(
@@ -99,21 +70,6 @@ export class TaskService {
     if (hasCycle) {
       throw taskError('HIERARCHY_CYCLE', 'Task hierarchy cycle detected', HttpStatus.CONFLICT);
     }
-  }
-
-  private async recalculateChecklistProgressTx(tx: Prisma.TransactionClient, taskId: string) {
-    const items = await tx.taskChecklistItem.findMany({
-      where: { taskId },
-      select: { isDone: true },
-    });
-    const checklistTotal = items.length;
-    const checklistDone = items.filter((i) => i.isDone).length;
-    const progress = checklistTotal > 0 ? Math.round((checklistDone / checklistTotal) * 100) : 0;
-    await tx.task.update({
-      where: { id: taskId },
-      data: { progress, version: { increment: 1 } },
-    });
-    return { checklistDone, checklistTotal, progress };
   }
 
   async listTasks(viewer: ScopeViewer, rawQuery: Record<string, unknown>) {
@@ -649,411 +605,78 @@ export class TaskService {
     }
   }
 
-  async listTaskComments(viewer: ScopeViewer, taskId: string) {
-    await this.assertTaskVisible(viewer, taskId);
-    return this.client(viewer).taskComment.findMany({
-      where: { taskId },
-      orderBy: { createdAt: 'asc' },
-      include: { author: { select: { id: true, name: true } } },
-    });
+  listTaskComments(viewer: ScopeViewer, taskId: string) {
+    return this.collaboration.listTaskComments(viewer, taskId);
   }
 
-  async addTaskComment(viewer: ScopeViewer, taskId: string, raw: unknown) {
-    await this.assertTaskVisible(viewer, taskId);
-    const text = typeof (raw as { text?: unknown })?.text === 'string'
-      ? (raw as { text: string }).text.trim()
-      : '';
-    if (!text) throw taskError('INVALID_INPUT', 'Comment text is required', HttpStatus.BAD_REQUEST);
-    const comment = await this.client(viewer).taskComment.create({
-      data: { taskId, authorId: viewer.id, text },
-      include: { author: { select: { id: true, name: true } } },
-    });
-    await this.client(viewer).taskHistory.create({
-      data: { taskId, actorId: viewer.id, text: `${viewer.id} đã thêm bình luận mới` },
-    });
-    return comment;
+  addTaskComment(viewer: ScopeViewer, taskId: string, raw: unknown) {
+    return this.collaboration.addTaskComment(viewer, taskId, raw);
   }
 
-  async listTaskHistory(viewer: ScopeViewer, taskId: string) {
-    await this.assertTaskVisible(viewer, taskId);
-    return this.client(viewer).taskHistory.findMany({
-      where: { taskId },
-      orderBy: { createdAt: 'asc' },
-      include: { actor: { select: { id: true, name: true } } },
-    });
+  listTaskHistory(viewer: ScopeViewer, taskId: string) {
+    return this.collaboration.listTaskHistory(viewer, taskId);
   }
 
-  async addTaskHistory(viewer: ScopeViewer, taskId: string, raw: unknown) {
-    await this.assertTaskVisible(viewer, taskId);
-    const text = typeof (raw as { text?: unknown })?.text === 'string'
-      ? (raw as { text: string }).text.trim()
-      : '';
-    if (!text) throw taskError('INVALID_INPUT', 'History text is required', HttpStatus.BAD_REQUEST);
-    return this.client(viewer).taskHistory.create({ data: { taskId, actorId: viewer.id, text } });
+  addTaskHistory(viewer: ScopeViewer, taskId: string, raw: unknown) {
+    return this.collaboration.addTaskHistory(viewer, taskId, raw);
   }
 
-  async addTaskAttachment(viewer: ScopeViewer, taskId: string, raw: unknown) {
-    await this.assertTaskVisible(viewer, taskId);
-    const body = raw as { name?: unknown; storageKey?: unknown; size?: unknown; mimeType?: unknown };
-    if (typeof body.name !== 'string' || typeof body.storageKey !== 'string') {
-      throw taskError('INVALID_INPUT', 'Attachment name and storageKey are required', HttpStatus.BAD_REQUEST);
-    }
-    const attachment = await this.client(viewer).taskAttachment.create({
-      data: {
-        taskId,
-        uploaderId: viewer.id,
-        name: body.name.trim(),
-        storageKey: body.storageKey,
-        size: typeof body.size === 'number' ? body.size : null,
-        mimeType: typeof body.mimeType === 'string' ? body.mimeType : null,
-      },
-    });
-    await this.client(viewer).taskHistory.create({
-      data: { taskId, actorId: viewer.id, text: `${viewer.id} đã đính kèm ${body.name.trim()}` },
-    });
-    return attachment;
+  addTaskAttachment(viewer: ScopeViewer, taskId: string, raw: unknown) {
+    return this.collaboration.addTaskAttachment(viewer, taskId, raw);
   }
 
-  async listTaskAttachments(viewer: ScopeViewer, taskId: string) {
-    await this.assertTaskVisible(viewer, taskId);
-    return this.client(viewer).taskAttachment.findMany({ where: { taskId }, orderBy: { createdAt: 'asc' } });
+  listTaskAttachments(viewer: ScopeViewer, taskId: string) {
+    return this.collaboration.listTaskAttachments(viewer, taskId);
   }
 
-  async getTaskAttachmentDownload(viewer: ScopeViewer, taskId: string, attachmentId: string) {
-    await this.assertTaskVisible(viewer, taskId);
-    const attachment = await this.client(viewer).taskAttachment.findUnique({ where: { id: attachmentId } });
-    if (!attachment || attachment.taskId !== taskId) {
-      throw taskError('NOT_FOUND', 'Attachment not found', HttpStatus.NOT_FOUND);
-    }
-    return {
-      id: attachment.id,
-      name: attachment.name,
-      storageKey: attachment.storageKey,
-      url: presignUrl(s3ConfigFromEnv(), 'GET', 'qsystem-docs', attachment.storageKey, PRESIGN_EXPIRES_SECONDS, {
-        'response-content-disposition': `attachment; filename="${attachment.name.replace(/"/g, '')}"`,
-      }),
-      expiresInSeconds: PRESIGN_EXPIRES_SECONDS,
-    };
+  getTaskAttachmentDownload(viewer: ScopeViewer, taskId: string, attachmentId: string) {
+    return this.collaboration.getTaskAttachmentDownload(viewer, taskId, attachmentId);
   }
 
-  async deleteTaskAttachment(viewer: ScopeViewer, taskId: string, attachmentId: string) {
-    await this.assertTaskVisible(viewer, taskId);
-    const attachment = await this.client(viewer).taskAttachment.findUnique({ where: { id: attachmentId } });
-    if (!attachment || attachment.taskId !== taskId) {
-      throw taskError('NOT_FOUND', 'Attachment not found', HttpStatus.NOT_FOUND);
-    }
-    await this.client(viewer).taskAttachment.delete({ where: { id: attachmentId } });
-    await this.client(viewer).taskHistory.create({
-      data: { taskId, actorId: viewer.id, text: `${viewer.id} đã xóa đính kèm ${attachment.name}` },
-    });
-    return { ok: true as const, id: attachmentId };
+  deleteTaskAttachment(viewer: ScopeViewer, taskId: string, attachmentId: string) {
+    return this.collaboration.deleteTaskAttachment(viewer, taskId, attachmentId);
   }
 
-  async listTaskChecklist(viewer: ScopeViewer, taskId: string) {
-    await this.assertTaskVisible(viewer, taskId);
-    return this.client(viewer).taskChecklistItem.findMany({
-      where: { taskId },
-      orderBy: [{ position: 'asc' }, { createdAt: 'asc' }],
-    });
+  listTaskChecklist(viewer: ScopeViewer, taskId: string) {
+    return this.checklist.listTaskChecklist(viewer, taskId);
   }
 
-  async addTaskChecklistItem(viewer: ScopeViewer, taskId: string, raw: unknown) {
-    await this.assertTaskWritable(viewer, taskId);
-    const parsed = CreateChecklistItemSchema.safeParse(raw ?? {});
-    if (!parsed.success) {
-      throw new HttpException(
-        { code: 'INVALID_INPUT', message: 'Invalid checklist item', details: parsed.error.issues },
-        HttpStatus.BAD_REQUEST,
-      );
-    }
-    return this.repo.runAsUser(viewer, async (tx) => {
-      const agg = await tx.taskChecklistItem.aggregate({
-        where: { taskId },
-        _max: { position: true },
-      });
-      const nextPos = (agg._max.position ?? -1) + 1;
-      const item = await tx.taskChecklistItem.create({
-        data: {
-          taskId,
-          title: parsed.data.title,
-          position: parsed.data.position ?? nextPos,
-          isDone: false,
-        },
-      });
-      const stats = await this.recalculateChecklistProgressTx(tx, taskId);
-      return { ok: true as const, item, ...stats };
-    });
+  addTaskChecklistItem(viewer: ScopeViewer, taskId: string, raw: unknown) {
+    return this.checklist.addTaskChecklistItem(viewer, taskId, raw);
   }
 
-  async updateTaskChecklistItem(
-    viewer: ScopeViewer,
-    taskId: string,
-    itemId: string,
-    raw: unknown,
-  ) {
-    await this.assertTaskWritable(viewer, taskId);
-    const parsed = UpdateChecklistItemSchema.safeParse(raw ?? {});
-    if (!parsed.success) {
-      throw new HttpException(
-        { code: 'INVALID_INPUT', message: 'Invalid checklist update', details: parsed.error.issues },
-        HttpStatus.BAD_REQUEST,
-      );
-    }
-    return this.repo.runAsUser(viewer, async (tx) => {
-      const existing = await tx.taskChecklistItem.findUnique({
-        where: { id: itemId },
-        include: { task: true },
-      });
-      if (!existing || existing.taskId !== taskId) {
-        throw taskError('NOT_FOUND', 'Checklist item not found', HttpStatus.NOT_FOUND);
-      }
-      const item = await tx.taskChecklistItem.update({
-        where: { id: itemId },
-        data: {
-          ...(parsed.data.title !== undefined ? { title: parsed.data.title } : {}),
-          ...(parsed.data.isDone !== undefined ? { isDone: parsed.data.isDone } : {}),
-          ...(parsed.data.position !== undefined ? { position: parsed.data.position } : {}),
-        },
-      });
-      const stats = await this.recalculateChecklistProgressTx(tx, taskId);
-      return { ok: true as const, item, ...stats };
-    });
+  updateTaskChecklistItem(viewer: ScopeViewer, taskId: string, itemId: string, raw: unknown) {
+    return this.checklist.updateTaskChecklistItem(viewer, taskId, itemId, raw);
   }
 
-  async deleteTaskChecklistItem(viewer: ScopeViewer, taskId: string, itemId: string) {
-    await this.assertTaskWritable(viewer, taskId);
-    return this.repo.runAsUser(viewer, async (tx) => {
-      const existing = await tx.taskChecklistItem.findUnique({
-        where: { id: itemId },
-        include: { task: true },
-      });
-      if (!existing || existing.taskId !== taskId) {
-        throw taskError('NOT_FOUND', 'Checklist item not found', HttpStatus.NOT_FOUND);
-      }
-      await tx.taskChecklistItem.delete({ where: { id: itemId } });
-      const stats = await this.recalculateChecklistProgressTx(tx, taskId);
-      return { ok: true as const, id: itemId, ...stats };
-    });
+  deleteTaskChecklistItem(viewer: ScopeViewer, taskId: string, itemId: string) {
+    return this.checklist.deleteTaskChecklistItem(viewer, taskId, itemId);
   }
 
-  async convertChecklistItemToSubtask(
-    viewer: ScopeViewer,
-    taskId: string,
-    itemId: string,
-    raw: unknown,
-  ) {
-    const parentTask = await this.assertTaskWritable(viewer, taskId);
-    const parsed = ConvertChecklistItemSchema.safeParse(raw ?? {});
-    if (!parsed.success) {
-      throw new HttpException(
-        { code: 'INVALID_INPUT', message: 'Invalid subtask conversion payload', details: parsed.error.issues },
-        HttpStatus.BAD_REQUEST,
-      );
-    }
-    const existingItem = await this.client(viewer).taskChecklistItem.findUnique({
-      where: { id: itemId },
-      include: { task: true },
-    });
-    if (!existingItem || existingItem.taskId !== taskId) {
-      throw taskError('NOT_FOUND', 'Checklist item not found', HttpStatus.NOT_FOUND);
-    }
-    if (existingItem.convertedTaskId) {
-      throw taskError('CONFLICT', 'Checklist item was already converted to a subtask', HttpStatus.CONFLICT);
-    }
-    let inheritedWorkPackageId: string | undefined;
-    if (parentTask.workPackageId && viewer.role !== 'EMPLOYEE') {
-      if (viewer.role === 'DIRECTOR') {
-        inheritedWorkPackageId = parentTask.workPackageId;
-      } else {
-        const pkg = await this.client(viewer).workPackage.findUnique({
-          where: { id: parentTask.workPackageId },
-          select: { id: true, managerId: true, assignedById: true },
-        });
-        if (pkg && pkg.managerId === viewer.id) {
-          inheritedWorkPackageId = parentTask.workPackageId;
-        }
-      }
-    }
-    const dueDate = parsed.data.dueDate?.trim() || parentTask.dueDate;
-    const assigneeId = parsed.data.assigneeId ?? parentTask.assigneeId ?? undefined;
-    const createdSubtask = await this.createTask(viewer, {
-      title: existingItem.title,
-      what: existingItem.title,
-      who: assigneeId ?? parentTask.who,
-      when: dueDate,
-      where: parentTask.where,
-      dueDate,
-      status: 'Cần làm',
-      priority: parsed.data.priority ?? (parentTask.priority as 'LOW' | 'NORMAL' | 'HIGH' | 'URGENT'),
-      ...(assigneeId ? { assigneeId } : {}),
-      ...(parsed.data.assigneeName ? { assigneeName: parsed.data.assigneeName } : {}),
-      departmentId: parentTask.departmentId,
-      ...(parentTask.projectId ? { projectId: parentTask.projectId } : {}),
-      ...(inheritedWorkPackageId ? { workPackageId: inheritedWorkPackageId } : {}),
-      parentTaskId: taskId,
-    });
-    const { item, ...stats } = await this.repo.runAsUser(viewer, async (tx) => {
-      const updatedItem = await tx.taskChecklistItem.update({
-        where: { id: itemId },
-        data: { isDone: true, convertedTaskId: createdSubtask.task.id },
-      });
-      const nextStats = await this.recalculateChecklistProgressTx(tx, taskId);
-      return { item: updatedItem, ...nextStats };
-    });
-    return { ok: true as const, item, subtask: createdSubtask.task, ...stats };
+  convertChecklistItemToSubtask(viewer: ScopeViewer, taskId: string, itemId: string, raw: unknown) {
+    return this.checklist.convertChecklistItemToSubtask(viewer, taskId, itemId, raw, (v, payload) =>
+      this.createTask(v, payload),
+    );
   }
 
-  async listTaskSubtasks(viewer: ScopeViewer, taskId: string) {
-    await this.assertTaskVisible(viewer, taskId);
-    const rows = await this.client(viewer).task.findMany({
-      where: { parentTaskId: taskId },
-      include: TASK_ENRICH_INCLUDE,
-      orderBy: [{ createdAt: 'asc' }],
-    });
-    return rows.map((r) => serializeEnrichedTask(r));
+  listTaskSubtasks(viewer: ScopeViewer, taskId: string) {
+    return this.checklist.listTaskSubtasks(viewer, taskId);
   }
 
-  async listTaskDependencies(viewer: ScopeViewer, taskId: string) {
-    await this.assertTaskVisible(viewer, taskId);
-    const [blockedBy, blocking] = await Promise.all([
-      this.client(viewer).taskDependency.findMany({
-        where: { taskId },
-        orderBy: { createdAt: 'asc' },
-        include: {
-          dependsOnTask: {
-            select: {
-              id: true,
-              code: true,
-              title: true,
-              status: true,
-              dueDate: true,
-              assigneeName: true,
-            },
-          },
-        },
-      }),
-      this.client(viewer).taskDependency.findMany({
-        where: { dependsOnTaskId: taskId },
-        orderBy: { createdAt: 'asc' },
-        include: {
-          task: {
-            select: {
-              id: true,
-              code: true,
-              title: true,
-              status: true,
-              dueDate: true,
-              assigneeName: true,
-            },
-          },
-        },
-      }),
-    ]);
-    const activeBlockerCount = blockedBy.filter(
-      (dep) => dep.dependsOnTask && dep.dependsOnTask.status !== 'Hoàn thành',
-    ).length;
-    return { blockedBy, blocking, activeBlockerCount };
+  listTaskDependencies(viewer: ScopeViewer, taskId: string) {
+    return this.dependencies.listTaskDependencies(viewer, taskId);
   }
 
-  async addTaskDependency(viewer: ScopeViewer, taskId: string, raw: unknown) {
-    const parsed = AddTaskDependencySchema.safeParse(raw ?? {});
-    if (!parsed.success) {
-      throw new HttpException(
-        { code: 'INVALID_INPUT', message: 'Invalid dependency payload', details: parsed.error.issues },
-        HttpStatus.BAD_REQUEST,
-      );
-    }
-    const { dependsOnTaskId } = parsed.data;
-    if (taskId === dependsOnTaskId) {
-      throw taskError('DEPENDENCY_CYCLE', 'Task cannot depend on itself', HttpStatus.CONFLICT);
-    }
-    await this.assertTaskWritable(viewer, taskId);
-    const blockerTask = await this.assertTaskVisible(viewer, dependsOnTaskId);
-
-    const hasCycle = await this.repo.checkDependencyCycle(taskId, dependsOnTaskId);
-    if (hasCycle) {
-      throw taskError('DEPENDENCY_CYCLE', 'Circular task dependency detected', HttpStatus.CONFLICT);
-    }
-
-    try {
-      const dependency = await this.client(viewer).taskDependency.create({
-        data: { taskId, dependsOnTaskId },
-        include: {
-          dependsOnTask: {
-            select: {
-              id: true,
-              code: true,
-              title: true,
-              status: true,
-              dueDate: true,
-              assigneeName: true,
-            },
-          },
-        },
-      });
-      await this.client(viewer).taskHistory.create({
-        data: {
-          taskId,
-          actorId: viewer.id,
-          text: `${viewer.id} đã thêm phụ thuộc vào ${blockerTask.code}`,
-        },
-      });
-      return { ok: true as const, dependency };
-    } catch (err) {
-      if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2002') {
-        throw taskError('CONFLICT', 'Dependency already exists', HttpStatus.CONFLICT);
-      }
-      throw err;
-    }
+  addTaskDependency(viewer: ScopeViewer, taskId: string, raw: unknown) {
+    return this.dependencies.addTaskDependency(viewer, taskId, raw);
   }
 
-  async removeTaskDependency(viewer: ScopeViewer, taskId: string, dependsOnTaskId: string) {
-    await this.assertTaskWritable(viewer, taskId);
-    const deleted = await this.client(viewer).taskDependency.deleteMany({
-      where: { taskId, dependsOnTaskId },
-    });
-    if (deleted.count === 0) {
-      throw taskError('NOT_FOUND', 'Dependency not found', HttpStatus.NOT_FOUND);
-    }
-    return { ok: true as const, taskId, dependsOnTaskId };
+  removeTaskDependency(viewer: ScopeViewer, taskId: string, dependsOnTaskId: string) {
+    return this.dependencies.removeTaskDependency(viewer, taskId, dependsOnTaskId);
   }
 
-  async setTaskTags(viewer: ScopeViewer, taskId: string, raw: unknown) {
-    await this.assertTaskWritable(viewer, taskId);
-    const parsed = SetTaskTagsSchema.safeParse(raw ?? {});
-    if (!parsed.success) {
-      throw new HttpException(
-        { code: 'INVALID_INPUT', message: 'Invalid tagIds payload', details: parsed.error.issues },
-        HttpStatus.BAD_REQUEST,
-      );
-    }
-    const uniqueTagIds = Array.from(new Set(parsed.data.tagIds));
-    const updatedRow = await this.repo.runAsUser(viewer, async (tx) => {
-      if (uniqueTagIds.length > 0) {
-        const foundCount = await tx.tag.count({
-          where: { id: { in: uniqueTagIds } },
-        });
-        if (foundCount !== uniqueTagIds.length) {
-          throw taskError('BAD_REQUEST', 'One or more tagIds do not exist', HttpStatus.BAD_REQUEST);
-        }
-      }
-      await tx.taskTag.deleteMany({ where: { taskId } });
-      if (uniqueTagIds.length > 0) {
-        await tx.taskTag.createMany({
-          data: uniqueTagIds.map((tagId) => ({ taskId, tagId })),
-          skipDuplicates: true,
-        });
-      }
-      await tx.task.update({
-        where: { id: taskId },
-        data: { version: { increment: 1 } },
-      });
-      return tx.task.findUniqueOrThrow({
-        where: { id: taskId },
-        include: TASK_ENRICH_INCLUDE,
-      });
-    });
-    return { ok: true as const, task: serializeEnrichedTask(updatedRow) };
+  setTaskTags(viewer: ScopeViewer, taskId: string, raw: unknown) {
+    return this.dependencies.setTaskTags(viewer, taskId, raw);
   }
 
   private async maybeSpawnNextRecurringTask(

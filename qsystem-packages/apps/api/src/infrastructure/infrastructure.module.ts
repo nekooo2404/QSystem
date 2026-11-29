@@ -1,9 +1,9 @@
 import { Global, Module, Provider } from '@nestjs/common';
 import { APP_INTERCEPTOR } from '@nestjs/core';
 import { AuditService } from '../common/audit.service';
-import { IamModule } from '../iam/iam.module';
-import { AbilitiesFactory } from '../org/abilities.factory';
-import { SearchModule } from '../search/search.module';
+import { IamModule } from '../iam';
+import { AbilitiesFactory } from '../common/abilities.factory';
+import { SearchModule } from '../search';
 import { CacheService } from './cache/cache.service';
 import { IdempotencyInterceptor } from './http/idempotency.interceptor';
 import { OpenApiController } from './http/openapi.controller';

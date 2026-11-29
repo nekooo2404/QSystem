@@ -4,4 +4,4 @@ export { OutboxEventDispatcher, type OutboxTickSummary } from './infrastructure/
 export { BackgroundJobsService, type JobTickSummary } from './infrastructure/queue/background-jobs.service';
 export { OutboxService } from './infrastructure/queue/outbox.service';
 export { DEFAULT_QUEUE_LIMITS, type QueueLimits } from './infrastructure/queue/queue.types';
-export { NotifyWorker } from './notify/notify.worker';
+export { NotifyWorker } from './notify';

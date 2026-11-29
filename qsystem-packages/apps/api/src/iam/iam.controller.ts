@@ -27,7 +27,7 @@ import { CurrentUser } from './current-user.decorator';
 import { Public } from './jwt-auth.guard';
 import { LoginRateLimiter, loginLimitKey } from './login-rate-limit';
 import { isProductionLike } from '../config/env.config';
-import { getConfiguredSsoProviders } from '../modules/iam/sso-oidc';
+import { getConfiguredSsoProviders } from './sso-oidc';
 
 @Controller()
 export class IamController {

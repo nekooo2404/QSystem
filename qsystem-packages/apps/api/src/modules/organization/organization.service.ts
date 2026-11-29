@@ -3,7 +3,7 @@ import { Prisma } from '@prisma/client';
 import * as argon2 from 'argon2';
 import { CreateUserSchema } from '@qsystem/contracts';
 import { AuditService } from '../../common/audit.service';
-import { AbilitiesFactory } from '../../org/abilities.factory';
+import { AbilitiesFactory } from '../../common/abilities.factory';
 import { PrismaService, type ScopeViewer } from '../../prisma/prisma.service';
 
 function error(code: string, message: string, status: HttpStatus): HttpException {

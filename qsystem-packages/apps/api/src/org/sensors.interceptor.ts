@@ -9,7 +9,7 @@ import {
 } from '@nestjs/common';
 import { from, mergeMap, type Observable } from 'rxjs';
 import { TaskPayload4WSchema } from '@qsystem/contracts';
-import { AbilitiesFactory } from './abilities.factory';
+import { AbilitiesFactory } from '../common/abilities.factory';
 import { filterSalaryList } from './field-filter.util';
 import { PrismaService } from '../prisma/prisma.service';
 

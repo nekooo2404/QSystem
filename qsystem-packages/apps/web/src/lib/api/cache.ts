@@ -1,4 +1,4 @@
-import { apiFetch, type ApiFetchInit } from './client';
+import { rawApiFetch as apiFetch, type RawApiFetchInit as ApiFetchInit } from './transport';
 import {
   matchesQueryKeyPrefix,
   queryKeys,
@@ -345,7 +345,7 @@ export async function cachedApiFetch<T>(
 
   // Non-GET requests mutate data; execute directly and invalidate matching caches
   if (method !== 'GET') {
-    const res = await apiFetch<T>(path, { ...init, useCache: false });
+    const res = await apiFetch<T>(path, init);
     autoInvalidateForMutation(path);
     return res;
   }
@@ -404,7 +404,6 @@ export async function cachedApiFetch<T>(
       ...init,
       signal,
       priority: 'low',
-      useCache: false,
     })
       .then((data) => {
         commitIfCurrentSession(data);
@@ -428,7 +427,7 @@ export async function cachedApiFetch<T>(
   }
 
   // 4. Cold miss: perform network fetch and deduplicate concurrent callers
-  const fetchPromise = apiFetch<T>(path, { ...init, signal, useCache: false })
+  const fetchPromise = apiFetch<T>(path, { ...init, signal })
     .then((data) => {
       commitIfCurrentSession(data);
       return data;

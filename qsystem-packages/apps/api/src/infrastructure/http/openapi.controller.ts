@@ -1,6 +1,6 @@
 import { Controller, Get } from '@nestjs/common';
 import { buildOpenApiSpec } from '@qsystem/contracts';
-import { Public } from '../../iam/jwt-auth.guard';
+import { Public } from '../../iam';
 
 @Controller('api/v1')
 export class OpenApiController {

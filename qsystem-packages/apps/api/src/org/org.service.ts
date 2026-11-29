@@ -11,13 +11,13 @@ import {
   type CrmOpportunityStage,
   type CrmSegment,
   type CrmStage,
-} from '../modules/crm/crm.service';
-import { HrmCoreService } from '../modules/hrm/hrm-core.service';
-import { OrganizationService } from '../modules/organization/organization.service';
-import { ReportingService } from '../modules/reporting/reporting.service';
-import { ProjectService } from '../modules/task/application/project.service';
-import { TagService } from '../modules/task/application/tag.service';
-import { TaskService } from '../modules/task/application/task.service';
+} from '../modules/crm';
+import { HrmCoreService } from '../modules/hrm';
+import { OrganizationService } from '../modules/organization';
+import { ReportingService } from '../modules/reporting';
+import { ProjectService } from '../modules/task';
+import { TagService } from '../modules/task';
+import { TaskService } from '../modules/task';
 
 export type {
   CrmSegment,

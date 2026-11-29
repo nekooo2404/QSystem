@@ -1,5 +1,5 @@
 import { Module } from '@nestjs/common';
-import { IamModule } from '../../iam/iam.module';
+import { IamModule } from '../../iam';
 import { CrmController } from './crm.controller';
 import { CrmService } from './crm.service';
 

@@ -1,12 +1,12 @@
 import { Module } from '@nestjs/common';
 import { APP_INTERCEPTOR } from '@nestjs/core';
-import { IamModule } from '../iam/iam.module';
-import { CrmModule } from '../modules/crm/crm.module';
-import { HrmModule } from '../modules/hrm/hrm.module';
-import { OrganizationModule } from '../modules/organization/organization.module';
-import { ReportingModule } from '../modules/reporting/reporting.module';
-import { TaskModule } from '../modules/task/task.module';
-import { WorkflowModule } from '../modules/workflow/workflow.module';
+import { IamModule } from '../iam';
+import { CrmModule } from '../modules/crm';
+import { HrmModule } from '../modules/hrm';
+import { OrganizationModule } from '../modules/organization';
+import { ReportingModule } from '../modules/reporting';
+import { TaskModule } from '../modules/task';
+import { WorkflowModule } from '../modules/workflow';
 import { OrgService } from './org.service';
 import { SensorsInterceptor } from './sensors.interceptor';
 

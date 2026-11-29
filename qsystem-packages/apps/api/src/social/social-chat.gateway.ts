@@ -2,7 +2,7 @@ import { Inject, Injectable, type OnApplicationBootstrap, type OnModuleDestroy }
 import { HttpAdapterHost } from '@nestjs/core';
 import { Server as SocketIOServer, type Namespace, type Socket } from 'socket.io';
 import { parseCorsOrigins } from '../common/http-hardening';
-import { IamService, type RequestViewer } from '../iam/iam.service';
+import { IamService, type RequestViewer } from '../iam';
 import { PrismaService } from '../prisma/prisma.service';
 
 interface AuthedSocket extends Socket {

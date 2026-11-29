@@ -1,7 +1,7 @@
 import { Body, Controller, Delete, Get, Inject, Param, Patch, Post } from '@nestjs/common';
-import { CurrentUser } from '../../../iam/current-user.decorator';
-import type { RequestViewer } from '../../../iam/iam.service';
-import { AbilitiesFactory } from '../../../org/abilities.factory';
+import { CurrentUser } from '../../../iam';
+import type { RequestViewer } from '../../../iam';
+import { AbilitiesFactory } from '../../../common/abilities.factory';
 import { TagService } from '../application/tag.service';
 
 @Controller(['api/v1/tags', 'org/tags'])

@@ -1,8 +1,8 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { CacheService } from '../../infrastructure/cache/cache.service';
-import { HrmAnalyticsService } from '../../org/hrm-analytics.service';
+import { HrmAnalyticsService } from '../hrm';
 import { PrismaService, type ScopeViewer } from '../../prisma/prisma.service';
-import { todayIsoDate } from '../task/domain/task.rules';
+import { todayIsoDate } from '../task';
 
 const CLOSED_DEAL_STAGES = new Set([
   'WON',

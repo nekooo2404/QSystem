@@ -6,7 +6,7 @@ import {
   type TaskCreatedPayload,
   type TaskStatusChangedPayload,
 } from '@qsystem/domain-events';
-import { SearchService } from '../../../search/search.service';
+import { SearchService } from '../../../search';
 import type { DomainEventConsumer } from '../queue.types';
 
 /**

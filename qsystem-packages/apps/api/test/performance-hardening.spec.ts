@@ -6,14 +6,14 @@ import type { AuditService } from '../src/common/audit.service';
 import { CacheService } from '../src/infrastructure/cache/cache.service';
 import { MetricsService, percentile } from '../src/infrastructure/observability/metrics.service';
 import { ReportingService } from '../src/modules/reporting/reporting.service';
-import { HrmAnalyticsService } from '../src/org/hrm-analytics.service';
+import { HrmAnalyticsService } from '../src/modules/hrm/hrm-analytics.service';
 import {
   HrmPayrollService,
   computeVnPayrollNumbers,
   computeVnPitTax,
   roundVnd,
-} from '../src/org/hrm-payroll.service';
-import type { HrmAttendanceService } from '../src/org/hrm-attendance.service';
+} from '../src/modules/hrm/hrm-payroll.service';
+import type { HrmAttendanceService } from '../src/modules/hrm/hrm-attendance.service';
 import type { PrismaService, ScopeViewer } from '../src/prisma/prisma.service';
 import { SocialChatService } from '../src/social/social-chat.service';
 import type { SocialChatGateway } from '../src/social/social-chat.gateway';

@@ -1,7 +1,7 @@
 import { Body, Controller, Delete, Get, Inject, Param, Patch, Post, Query } from '@nestjs/common';
-import { CurrentUser } from '../iam/current-user.decorator';
-import type { RequestViewer } from '../iam/iam.service';
-import { AbilitiesFactory } from '../org/abilities.factory';
+import { CurrentUser } from '../iam';
+import type { RequestViewer } from '../iam';
+import { AbilitiesFactory } from '../common/abilities.factory';
 import { SocialChatService } from './social-chat.service';
 
 @Controller(['api/v1/social/chat', 'social/chat'])

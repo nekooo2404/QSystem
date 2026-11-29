@@ -1,0 +1,9 @@
+export { HrmAnalyticsService } from './hrm-analytics.service';
+export { HrmAttendanceService } from './hrm-attendance.service';
+export { HrmCoreService } from './hrm-core.service';
+export { HrmLeaveService } from './hrm-leave.service';
+export { HrmModule } from './hrm.module';
+export { HrmPayrollService } from './hrm-payroll.service';
+export { HrmPerformanceService } from './hrm-performance.service';
+export { HrmProfilesService } from './hrm-profiles.service';
+export { HrmRecruitmentService } from './hrm-recruitment.service';

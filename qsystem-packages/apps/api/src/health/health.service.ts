@@ -1,9 +1,9 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { getRuntimeEnv, readSecretOrEnv } from '../config/env.config';
 import { PrismaService } from '../prisma/prisma.service';
-import { meiliConfigFromEnv } from '../search/search.service';
-import { signedHeaderRequest, s3ConfigFromEnv } from '../storage/sigv4';
-import { execRedisCommands } from '../iam/redis-resp.client';
+import { meiliConfigFromEnv } from '../search';
+import { signedHeaderRequest, s3ConfigFromEnv } from '../storage';
+import { execRedisCommands } from '../iam';
 
 export interface DependencyCheck {
   ok: boolean;

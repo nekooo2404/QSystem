@@ -1,10 +1,10 @@
 import type { IncomingMessage } from 'node:http';
 import type { Response } from 'express';
 import { Body, Controller, Delete, Get, Inject, Param, Patch, Post, Put, Query, Req, Res } from '@nestjs/common';
-import { CurrentUser } from '../iam/current-user.decorator';
-import type { RequestViewer } from '../iam/iam.service';
-import { Public } from '../iam/jwt-auth.guard';
-import { AbilitiesFactory } from '../org/abilities.factory';
+import { CurrentUser } from '../iam';
+import type { RequestViewer } from '../iam';
+import { Public } from '../iam';
+import { AbilitiesFactory } from '../common/abilities.factory';
 import { SocialService } from './social.service';
 
 @Controller('social')

@@ -1,6 +1,6 @@
 import { Controller, Get, Inject, Res } from '@nestjs/common';
 import type { Response } from 'express';
-import { Public } from '../iam/jwt-auth.guard';
+import { Public } from '../iam';
 import { HealthService, type ReadinessReport } from './health.service';
 
 @Public()

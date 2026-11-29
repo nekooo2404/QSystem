@@ -11,10 +11,10 @@ import {
 } from '@nestjs/common';
 import type { Request } from 'express';
 import { isProductionLike, readSecretOrEnv } from '../../config/env.config';
-import { CurrentUser } from '../../iam/current-user.decorator';
-import type { RequestViewer } from '../../iam/iam.service';
-import { Public } from '../../iam/jwt-auth.guard';
-import { AbilitiesFactory } from '../../org/abilities.factory';
+import { CurrentUser } from '../../iam';
+import type { RequestViewer } from '../../iam';
+import { Public } from '../../iam';
+import { AbilitiesFactory } from '../../common/abilities.factory';
 import { OutboxService } from '../queue/outbox.service';
 import { MetricsService } from './metrics.service';
 

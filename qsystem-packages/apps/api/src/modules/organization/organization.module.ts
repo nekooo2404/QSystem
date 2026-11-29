@@ -1,5 +1,5 @@
 import { Module } from '@nestjs/common';
-import { IamModule } from '../../iam/iam.module';
+import { IamModule } from '../../iam';
 import { OrganizationController } from './organization.controller';
 import { OrganizationService } from './organization.service';
 

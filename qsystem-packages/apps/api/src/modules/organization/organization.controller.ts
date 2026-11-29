@@ -4,9 +4,9 @@ import {
   UpdateDepartmentSchema,
   UpdateUserSchema,
 } from '@qsystem/contracts';
-import { CurrentUser } from '../../iam/current-user.decorator';
-import type { RequestViewer } from '../../iam/iam.service';
-import { AbilitiesFactory } from '../../org/abilities.factory';
+import { CurrentUser } from '../../iam';
+import type { RequestViewer } from '../../iam';
+import { AbilitiesFactory } from '../../common/abilities.factory';
 import { OrganizationService } from './organization.service';
 
 function parseBody<T>(

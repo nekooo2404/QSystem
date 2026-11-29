@@ -19,7 +19,7 @@ import { ApiError } from '../../lib/api/client';
 import { formatDdMmYyyy } from '../../lib/date';
 import { humanizeApiError } from '../../lib/errors/humanize';
 import { toast } from '../ui';
-import type { AssigneeOption } from './CreateTaskModal';
+import type { AssigneeOption } from './qtask.constants';
 import {
   canUseDevPersistence,
   parseCalendarDateDdMmYyyy,

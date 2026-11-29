@@ -1,7 +1,7 @@
 import { Body, Controller, Delete, Get, Inject, Param, Patch, Post, Put, Query } from '@nestjs/common';
-import { CurrentUser } from '../../../iam/current-user.decorator';
-import type { RequestViewer } from '../../../iam/iam.service';
-import { AbilitiesFactory } from '../../../org/abilities.factory';
+import { CurrentUser } from '../../../iam';
+import type { RequestViewer } from '../../../iam';
+import { AbilitiesFactory } from '../../../common/abilities.factory';
 import { Idempotent } from '../../../infrastructure/http/idempotent.decorator';
 import { TaskService } from '../application/task.service';
 

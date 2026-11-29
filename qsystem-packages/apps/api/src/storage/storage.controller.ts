@@ -13,9 +13,9 @@ import {
 } from '@nestjs/common';
 import type { PresignInput } from './storage.service';
 import { StorageService } from './storage.service';
-import { CurrentUser } from '../iam/current-user.decorator';
-import type { RequestViewer } from '../iam/iam.service';
-import { AbilitiesFactory } from '../org/abilities.factory';
+import { CurrentUser } from '../iam';
+import type { RequestViewer } from '../iam';
+import { AbilitiesFactory } from '../common/abilities.factory';
 import type { ScopeViewer } from '../prisma/prisma.service';
 
 function codedNotFound(): HttpException {

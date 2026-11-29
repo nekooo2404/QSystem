@@ -14,7 +14,7 @@ import {
   searchSocialMentions,
   type SocialMentionCandidate,
 } from '../../../lib/adapters/social.adapter';
-import { useMessenger } from './MessengerContext';
+import { useMessenger } from './messenger-context.store';
 import { errMsg } from './messenger.utils';
 
 export function FloatingComposeWindow() {

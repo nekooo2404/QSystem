@@ -1,7 +1,7 @@
 import { Module, Provider } from '@nestjs/common';
-import { AbilitiesFactory } from '../org/abilities.factory';
-import { IamModule } from '../iam/iam.module';
-import { OrgModule } from '../org/org.module';
+import { AbilitiesFactory } from '../common/abilities.factory';
+import { IamModule } from '../iam';
+import { OrgModule } from '../org';
 import { NotifyController } from './notify.controller';
 import { NotifyService } from './notify.service';
 import { NotifyWorker } from './notify.worker';
