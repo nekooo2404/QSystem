@@ -96,13 +96,34 @@ export class BackgroundJobsService {
     }
 
     const trace = getTraceContext();
+    const dedupKey = input.dedupKey?.trim();
     const job = await this.prisma.withIdentity(viewer.id, async (tx) => {
+      if (dedupKey) {
+        const existing = await tx.backgroundJob.findFirst({
+          where: {
+            type: input.type,
+            actorId: viewer.id,
+            status: { in: ['QUEUED', 'RUNNING'] },
+            payload: { path: ['_dedupKey'], equals: dedupKey },
+          },
+          orderBy: { createdAt: 'desc' },
+        });
+        if (existing) {
+          return existing;
+        }
+      }
+
+      const payloadWithDedup: Record<string, unknown> = {
+        ...(input.payload ?? {}),
+        ...(dedupKey ? { _dedupKey: dedupKey } : {}),
+      };
+
       const created = await tx.backgroundJob.create({
         data: {
           type: input.type,
           status: 'QUEUED',
           actorId: viewer.id,
-          payload: (input.payload ?? {}) as Prisma.InputJsonValue,
+          payload: payloadWithDedup as Prisma.InputJsonValue,
           traceId: trace?.traceId ?? null,
         },
       });

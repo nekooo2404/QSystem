@@ -199,7 +199,8 @@ describe('Enterprise Go-Live: Real-DB Outbox Resilience & API Contracts', () => 
 
       const taskPayload = {
         what: `Idempotent Task ${runId}`,
-        who: 'GL Outbox Director',
+        who: directorId,
+        assigneeId: directorId,
         when: '2026-12-31',
         where: 'HQ',
       };
