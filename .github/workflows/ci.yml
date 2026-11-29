@@ -414,6 +414,8 @@ jobs:
             -e S3_SECRET_KEY=smokesecretkey \
             -e MEILI_URL=http://127.0.0.1:7700 \
             -e MEILI_MASTER_KEY=smoke-meili-key-12345 \
+            -e REDIS_URL=redis://127.0.0.1:6379 \
+            -e METRICS_AUTH_TOKEN=ci-smoke-metrics-token-32-chars-min \
             qsystem-api:ci-${{ github.sha }}
           docker run -d --name qsystem-web-smoke -p 3100:3000 \
             -e NODE_ENV=production \

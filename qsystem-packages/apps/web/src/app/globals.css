@@ -9,6 +9,14 @@
     caret-color: var(--color-accent);
   }
 
+  :root[data-theme='dark'] {
+    color-scheme: dark;
+  }
+
+  :root[data-theme='light'] {
+    color-scheme: light;
+  }
+
   ::selection {
     background: var(--color-accent-muted);
     color: var(--color-text-primary);
