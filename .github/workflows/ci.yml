@@ -76,8 +76,6 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-          cache: pnpm
-          cache-dependency-path: qsystem-packages/pnpm-lock.yaml
       - name: Dependency vulnerability audit (high/critical)
         run: corepack pnpm audit --audit-level=high --prod
       - name: Verify least-privilege DB secrets in docker-compose.prod.yml
