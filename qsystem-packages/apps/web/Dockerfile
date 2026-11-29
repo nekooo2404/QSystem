@@ -29,6 +29,7 @@ COPY --from=builder /app/apps/web/.next ./apps/web/.next
 COPY --from=builder /app/apps/web/public ./apps/web/public
 COPY --from=builder /app/apps/web/node_modules ./apps/web/node_modules
 
+WORKDIR /app/apps/web
 ENV PORT=3000
 ENV HOSTNAME=0.0.0.0
 USER node

@@ -138,6 +138,17 @@ export function ThemeProvider({
   const [preference, setPreferenceState] = React.useState<ThemePreference>(initialPreference);
   const [theme, setThemeState] = React.useState<ThemeMode>(initialTheme);
   const [preset, setPresetState] = React.useState<ThemePresetSlug>(initialPreset);
+  const themeRef = React.useRef<ThemeMode>(theme);
+  const presetRef = React.useRef<ThemePresetSlug>(preset);
+
+  const syncThemeDom = React.useCallback(
+    (nextTheme: ThemeMode, nextPref: ThemePreference, nextPreset: ThemePresetSlug) => {
+      themeRef.current = nextTheme;
+      presetRef.current = nextPreset;
+      applyTheme(nextTheme, nextPref, nextPreset);
+    },
+    [],
+  );
 
   useIsomorphicLayoutEffect(() => {
     const pref = readStoredPreference();
@@ -146,9 +157,9 @@ export function ThemeProvider({
     setPreferenceState(pref);
     setThemeState(resolved);
     setPresetState(storedPreset);
-    applyTheme(resolved, pref, storedPreset);
+    syncThemeDom(resolved, pref, storedPreset);
     writeThemeCookies(pref, resolved, storedPreset);
-  }, []);
+  }, [syncThemeDom]);
 
   // Sync across open browser tabs via the `storage` event and OS scheme changes when set to `system`.
   React.useEffect(() => {
@@ -166,7 +177,7 @@ export function ThemeProvider({
       setPreferenceState(pref);
       setThemeState(resolved);
       setPresetState(nextPreset);
-      applyTheme(resolved, pref, nextPreset);
+      syncThemeDom(resolved, pref, nextPreset);
       writeThemeCookies(pref, resolved, nextPreset);
     };
     window.addEventListener('storage', onStorage);
@@ -178,7 +189,7 @@ export function ThemeProvider({
     const onSystemChange = () => {
       const resolved = resolveSystemTheme();
       setThemeState(resolved);
-      applyTheme(resolved, 'system', preset);
+      syncThemeDom(resolved, 'system', preset);
       writeThemeCookies('system', resolved, preset);
     };
     mql?.addEventListener?.('change', onSystemChange);
@@ -187,7 +198,7 @@ export function ThemeProvider({
       window.removeEventListener('storage', onStorage);
       mql?.removeEventListener?.('change', onSystemChange);
     };
-  }, [preference, preset]);
+  }, [preference, preset, syncThemeDom]);
 
   // <html> belongs to React, and a hydration mismatch makes it re-apply the
   // attributes it rendered on the server — silently undoing the saved theme.
@@ -196,7 +207,7 @@ export function ThemeProvider({
       document.documentElement.dataset.theme !== theme ||
       document.documentElement.dataset.astryxTheme !== preset
     ) {
-      applyTheme(theme, preference, preset);
+      syncThemeDom(theme, preference, preset);
     }
   });
 
@@ -204,19 +215,19 @@ export function ThemeProvider({
     if (process.env.NODE_ENV === 'test') return;
     const root = document.documentElement;
     const observer = new MutationObserver(() => {
-      if (root.dataset.theme !== theme) root.dataset.theme = theme;
-      if (root.dataset.astryxTheme !== preset) root.dataset.astryxTheme = preset;
+      if (root.dataset.theme !== themeRef.current) root.dataset.theme = themeRef.current;
+      if (root.dataset.astryxTheme !== presetRef.current) root.dataset.astryxTheme = presetRef.current;
     });
     observer.observe(root, { attributes: true, attributeFilter: ['data-theme', 'data-astryx-theme'] });
     return () => observer.disconnect();
-  }, [theme, preset]);
+  }, []);
 
   const setPreference = React.useCallback(
     (next: ThemePreference) => {
       const resolved = next === 'system' ? resolveSystemTheme() : next;
       setPreferenceState(next);
       setThemeState(resolved);
-      applyTheme(resolved, next, preset);
+      syncThemeDom(resolved, next, preset);
       writeThemeCookies(next, resolved, preset);
       try {
         localStorage.setItem(THEME_STORAGE_KEY, next);
@@ -224,7 +235,7 @@ export function ThemeProvider({
         /* private mode: theme just will not persist */
       }
     },
-    [preset],
+    [preset, syncThemeDom],
   );
 
   const setTheme = React.useCallback(
@@ -237,7 +248,7 @@ export function ThemeProvider({
   const setPreset = React.useCallback(
     (next: ThemePresetSlug) => {
       setPresetState(next);
-      applyTheme(theme, preference, next);
+      syncThemeDom(theme, preference, next);
       writeThemeCookies(preference, theme, next);
       try {
         localStorage.setItem(THEME_PRESET_STORAGE_KEY, next);
@@ -245,7 +256,7 @@ export function ThemeProvider({
         /* private mode: preset just will not persist */
       }
     },
-    [theme, preference],
+    [theme, preference, syncThemeDom],
   );
 
   const resetToSystem = React.useCallback(() => {

@@ -422,7 +422,7 @@ jobs:
             -e PORT=3000 \
             -e QSYSTEM_API_URL=http://127.0.0.1:3101 \
             qsystem-web:ci-${{ github.sha }}
-          trap "docker rm -f qsystem-api-smoke qsystem-web-smoke || true" EXIT
+          trap 'echo "--- API logs ---"; docker logs qsystem-api-smoke || true; echo "--- Web logs ---"; docker logs qsystem-web-smoke || true; docker rm -f qsystem-api-smoke qsystem-web-smoke || true' EXIT
           for i in $(seq 1 20); do
             if curl -sf http://127.0.0.1:3101/health/live >/dev/null && curl -sf http://127.0.0.1:3100/login >/dev/null; then break; fi
             sleep 1
