@@ -1635,6 +1635,33 @@ export async function installApiMocks(page: Page, options: MockApiOptions = {}):
       return;
     }
 
+    if (
+      (pathname === '/api/social/chat/conversations' || pathname === '/api/v1/social/chat/conversations') &&
+      method === 'GET'
+    ) {
+      await route.fulfill({ status: 200, json: { conversations: [] } });
+      return;
+    }
+
+    if (
+      (pathname === '/api/social/chat/friends-presence' || pathname === '/api/v1/social/chat/friends-presence') &&
+      method === 'GET'
+    ) {
+      await route.fulfill({ status: 200, json: { friends: [] } });
+      return;
+    }
+
+    if (
+      (pathname === '/api/v1/auth/sso/providers' || pathname === '/api/auth/sso/providers') &&
+      method === 'GET'
+    ) {
+      await route.fulfill({
+        status: 200,
+        json: { providers: [], mfa: { totpSupported: true, recoveryCodesSupported: true } },
+      });
+      return;
+    }
+
     await route.fulfill({
       status: 404,
       json: { code: 'NOT_FOUND', message: `Unhandled mock API route: ${method} ${pathname}` },

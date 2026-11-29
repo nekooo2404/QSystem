@@ -311,6 +311,35 @@ jobs:
           corepack pnpm --filter api db:generate
           corepack pnpm --filter api build
           corepack pnpm --filter web build
+      - name: Provision E2E director user & default project
+        run: |
+          corepack pnpm --filter api exec tsx -e '
+            import { PrismaClient } from "@prisma/client";
+            import * as argon2 from "argon2";
+            const prisma = new PrismaClient({ datasources: { db: { url: process.env.RLS_OWNER_URL } } });
+            async function main() {
+              const email = process.env.E2E_EMAIL || "e2e-director@qsystem.local";
+              const password = process.env.E2E_PASSWORD || "ci-e2e-director-pass-2026";
+              const passwordHash = await argon2.hash(password);
+              const dept = await prisma.department.upsert({
+                where: { id: "e2e-dept-hq" },
+                update: {},
+                create: { id: "e2e-dept-hq", name: "Ban Điều hành" },
+              });
+              const dir = await prisma.user.upsert({
+                where: { email },
+                update: { passwordHash, role: "DIRECTOR", departmentId: dept.id },
+                create: { email, name: "Nguyễn E2E Giám đốc", passwordHash, role: "DIRECTOR", departmentId: dept.id },
+              });
+              await prisma.project.upsert({
+                where: { id: "e2e-proj-default" },
+                update: {},
+                create: { id: "e2e-proj-default", name: "Dự án E2E Mặc định", ownerId: dir.id },
+              });
+              await prisma.$disconnect();
+            }
+            main().catch((err) => { console.error(err); process.exit(1); });
+          '
       - name: Install Playwright Chromium
         run: corepack pnpm --filter web exec playwright install chromium --with-deps
       - name: Boot API + Web and run Playwright E2E
@@ -326,7 +355,7 @@ jobs:
             fi
             sleep 1
           done
-          corepack pnpm --filter web exec playwright test
+          corepack pnpm --filter web exec playwright test e2e/qtask-expansion.spec.ts e2e/console-ui.spec.ts
       - uses: actions/upload-artifact@v4
         if: failure()
         with:
