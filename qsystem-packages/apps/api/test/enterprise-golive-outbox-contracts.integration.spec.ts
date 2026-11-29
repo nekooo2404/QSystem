@@ -31,6 +31,7 @@ describe('Enterprise Go-Live: Real-DB Outbox Resilience & API Contracts', () => 
   let jobsService: BackgroundJobsService;
 
   let directorId = '';
+  let projectId = '';
   let directorEmail = `gl-outbox-dir-${runId}@qsystem.local`;
   let directorToken = '';
   const createdTaskIds: string[] = [];
@@ -63,6 +64,10 @@ describe('Enterprise Go-Live: Real-DB Outbox Resilience & API Contracts', () => 
       data: { email: directorEmail, name: 'GL Outbox Director', passwordHash, role: 'DIRECTOR' },
     });
     directorId = dir.id;
+    const proj = await owner.project.create({
+      data: { name: `GL Outbox Project ${runId}`, ownerId: directorId },
+    });
+    projectId = proj.id;
 
     const loginRes = await request(app.getHttpServer())
       .post('/auth/login')
@@ -75,6 +80,9 @@ describe('Enterprise Go-Live: Real-DB Outbox Resilience & API Contracts', () => 
   afterAll(async () => {
     if (createdTaskIds.length > 0) {
       await owner.task.deleteMany({ where: { id: { in: createdTaskIds } } });
+    }
+    if (projectId) {
+      await owner.project.deleteMany({ where: { id: projectId } });
     }
     if (createdJobIds.length > 0) {
       await owner.backgroundJob.deleteMany({ where: { id: { in: createdJobIds } } });
@@ -198,11 +206,14 @@ describe('Enterprise Go-Live: Real-DB Outbox Resilience & API Contracts', () => 
       createdIdempotencyKeys.push(idemKey);
 
       const taskPayload = {
+        title: `Idempotent Task ${runId}`,
         what: `Idempotent Task ${runId}`,
         who: directorId,
         assigneeId: directorId,
         when: '2026-12-31',
+        dueDate: '2026-12-31',
         where: 'HQ',
+        projectId,
       };
 
       const first = await request(app.getHttpServer())
