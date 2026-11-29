@@ -185,14 +185,14 @@ test.describe('QSystem Console Responsive Dark/Light & Live Persistence E2E', ()
     // 6. Notifications page persists readAt state on backend via header "Đánh dấu đã đọc"
     await page.goto('/notifications');
     await waitForShellReady(page);
-    await expect(page.getByText('Yêu cầu duyệt ngân sách quý 4').first()).toBeVisible();
-    await page.getByRole('button', { name: 'Đánh dấu đã đọc' }).first().click();
     const notifList = page.getByRole('list', { name: 'Danh sách thông báo' });
+    await expect(notifList.getByText('Yêu cầu duyệt ngân sách quý 4').first()).toBeVisible();
+    await page.getByRole('main').getByRole('button', { name: 'Đánh dấu đã đọc' }).first().click();
     await expect(notifList.locator('li[data-unread="false"]').first()).toBeVisible();
     await expect(notifList.locator('li[data-unread="true"]')).toHaveCount(0);
     await page.reload({ waitUntil: 'domcontentloaded' });
     await waitForShellReady(page);
-    await expect(page.getByText('Yêu cầu duyệt ngân sách quý 4').first()).toBeVisible();
+    await expect(notifList.getByText('Yêu cầu duyệt ngân sách quý 4').first()).toBeVisible();
     await expect(notifList.locator('li[data-unread="false"]').first()).toBeVisible();
     await expect(notifList.locator('li[data-unread="true"]')).toHaveCount(0);
 
