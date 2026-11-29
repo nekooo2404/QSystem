@@ -197,11 +197,18 @@ describe('Enterprise Go-Live: Real-DB Outbox Resilience & API Contracts', () => 
       const idemKey = `golive-task-idem-${runId}`;
       createdIdempotencyKeys.push(idemKey);
 
+      const taskPayload = {
+        what: `Idempotent Task ${runId}`,
+        who: 'GL Outbox Director',
+        when: '2026-12-31',
+        where: 'HQ',
+      };
+
       const first = await request(app.getHttpServer())
         .post('/api/v1/tasks')
         .set('Authorization', `Bearer ${directorToken}`)
         .set('Idempotency-Key', idemKey)
-        .send({ title: `Idempotent Task ${runId}`, status: 'TODO' })
+        .send(taskPayload)
         .expect(201);
 
       const createdId = (first.body.id ?? first.body.task?.id) as string;
@@ -212,7 +219,7 @@ describe('Enterprise Go-Live: Real-DB Outbox Resilience & API Contracts', () => 
         .post('/api/v1/tasks')
         .set('Authorization', `Bearer ${directorToken}`)
         .set('Idempotency-Key', idemKey)
-        .send({ title: `Idempotent Task ${runId}`, status: 'TODO' })
+        .send(taskPayload)
         .expect(201);
 
       const replayId = (replay.body.id ?? replay.body.task?.id) as string;

@@ -21,7 +21,7 @@
     "build": "corepack pnpm --filter @qsystem/contracts build && corepack pnpm --filter @qsystem/domain-events build && tsc -p tsconfig.build.json",
     "start": "node dist/main.js",
     "typecheck": "tsc --noEmit",
-    "test": "vitest run --no-file-parallelism",
+    "test": "vitest run --no-file-parallelism --pool=forks --poolOptions.forks.singleFork",
     "db:generate": "prisma generate",
     "db:migrate": "prisma migrate dev",
     "db:migrate:deploy": "prisma migrate deploy",

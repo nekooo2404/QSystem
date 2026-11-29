@@ -406,6 +406,7 @@ jobs:
     if: always()
     steps:
       - name: Require every quality gate
+        working-directory: .
         run: |
           test "${{ needs.contracts.result }}" = success
           test "${{ needs.api.result }}" = success
@@ -475,6 +476,7 @@ jobs:
     environment: production
     steps:
       - name: Trigger production rollout & verify /health/ready
+        working-directory: .
         env:
           WEBHOOK_URL: ${{ secrets.PROD_DEPLOY_WEBHOOK }}
           PROD_URL: ${{ vars.PRODUCTION_URL }}

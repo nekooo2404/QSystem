@@ -665,6 +665,10 @@ describe('QTask workspace', () => {
     unmount();
 
     // FilesPage computes relative local calendar days rather than rough ms/86400000.
+    // Construct timestamps relative to local midnight on 2026-11-17 so the test is deterministic
+    // under both TZ=UTC (CI) and TZ=Asia/Ho_Chi_Minh (local).
+    const todayLocalIso = new Date(2026, 10, 17, 1, 0, 0).toISOString();
+    const yesterdayLocalIso = new Date(2026, 10, 16, 23, 30, 0).toISOString();
     vi.stubGlobal(
       'fetch',
       vi.fn(async (input: RequestInfo | URL) => {
@@ -674,13 +678,13 @@ describe('QTask workspace', () => {
               id: 'f-today',
               key: 'uploads/Bao-cao-hom-nay.pdf',
               size: 1024,
-              createdAt: '2026-11-16T18:00:00.000Z',
+              createdAt: todayLocalIso,
             },
             {
               id: 'f-yesterday',
               key: 'uploads/Bien-ban-hom-qua.pdf',
               size: 2048,
-              createdAt: '2026-11-16T16:30:00.000Z',
+              createdAt: yesterdayLocalIso,
             },
             { id: 'f-unknown', key: 'uploads/Tai-lieu-khong-ngay.pdf', size: 4096 },
           ]);

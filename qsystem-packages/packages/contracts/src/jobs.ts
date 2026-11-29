@@ -20,6 +20,7 @@ export type BackgroundJobType = z.infer<typeof BackgroundJobTypeSchema>;
 export const CreateBackgroundJobSchema = z.object({
   type: BackgroundJobTypeSchema,
   payload: z.record(z.string(), z.unknown()).optional(),
+  dedupKey: z.string().min(1).max(200).optional(),
 });
 export type CreateBackgroundJobInput = z.infer<typeof CreateBackgroundJobSchema>;
 

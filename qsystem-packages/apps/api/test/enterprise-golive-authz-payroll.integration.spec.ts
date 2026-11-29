@@ -326,10 +326,11 @@ describe('Enterprise Go-Live: Real-DB Authorization Matrix & Multi-Dept Payroll 
       const editRes = await request(app.getHttpServer())
         .patch(`/api/v1/hrm/payroll/payslips/${payslipAId}`)
         .set('Authorization', `Bearer ${managerAToken}`)
-        .send({ bonus: 5_000_000 })
+        .send({ bonusVnd: 5_000_000 })
         .expect(200);
 
-      expect(editRes.body.ok).toBe(true);
+      expect(editRes.body.id).toBe(payslipAId);
+      expect(Number(editRes.body.bonusVnd)).toBe(5_000_000);
 
       // Verify ground truth in PostgreSQL via owner connection:
       // Company total MUST include Dept B's 200M (NOT be overwritten to ~105M)!
@@ -356,19 +357,19 @@ describe('Enterprise Go-Live: Real-DB Authorization Matrix & Multi-Dept Payroll 
           .expect(200),
       ]);
 
-      expect(dirRes.body.totalsScope).toBe('COMPANY');
-      expect(dirRes.body.period.payslips.map((p: { id: string }) => p.id)).toEqual(
+      expect(dirRes.body.period.totalsScope).toBe('COMPANY');
+      expect(dirRes.body.payslips.map((p: { id: string }) => p.id)).toEqual(
         expect.arrayContaining([payslipAId, payslipBId]),
       );
 
-      expect(mgrARes.body.totalsScope).toBe('DEPARTMENT');
-      expect(mgrARes.body.period.payslips.map((p: { id: string }) => p.id)).toContain(payslipAId);
-      expect(mgrARes.body.period.payslips.map((p: { id: string }) => p.id)).not.toContain(payslipBId);
+      expect(mgrARes.body.period.totalsScope).toBe('DEPARTMENT');
+      expect(mgrARes.body.payslips.map((p: { id: string }) => p.id)).toContain(payslipAId);
+      expect(mgrARes.body.payslips.map((p: { id: string }) => p.id)).not.toContain(payslipBId);
       expect(Number(mgrARes.body.period.totalGrossVnd)).toBe(105_000_000);
 
-      expect(empARes.body.totalsScope).toBe('SELF');
-      expect(empARes.body.period.payslips).toHaveLength(1);
-      expect(empARes.body.period.payslips[0].id).toBe(payslipAId);
+      expect(empARes.body.period.totalsScope).toBe('SELF');
+      expect(empARes.body.payslips).toHaveLength(1);
+      expect(empARes.body.payslips[0].id).toBe(payslipAId);
     });
 
     it('blocks MANAGER from finalizing/paying and enforces one-way DRAFT -> FINALIZED -> PAID', async () => {
@@ -383,7 +384,7 @@ describe('Enterprise Go-Live: Real-DB Authorization Matrix & Multi-Dept Payroll 
         .patch(`/api/v1/hrm/payroll/${payrollMonth}/status`)
         .set('Authorization', `Bearer ${directorToken}`)
         .send({ status: 'PAID' })
-        .expect(400);
+        .expect(409);
 
       // Valid: DRAFT -> FINALIZED
       await request(app.getHttpServer())
@@ -397,7 +398,7 @@ describe('Enterprise Go-Live: Real-DB Authorization Matrix & Multi-Dept Payroll 
         .patch(`/api/v1/hrm/payroll/${payrollMonth}/status`)
         .set('Authorization', `Bearer ${directorToken}`)
         .send({ status: 'DRAFT' })
-        .expect(400);
+        .expect(409);
 
       // Valid: FINALIZED -> PAID
       await request(app.getHttpServer())

@@ -170,6 +170,15 @@ describe('Production Readiness: Hardening, QTask, Missing APIs & RLS', () => {
   });
 
   it('serves /health/live and /health/ready across database, s3, and meilisearch', async () => {
+    // Ensure S3 bucket exists before readiness probe so this test never depends on search-storage.spec.ts ordering.
+    const { s3ConfigFromEnv, signedHeaderRequest } = await import('../src/storage/sigv4');
+    const bucket = process.env.S3_BUCKET || 'qsystem-docs';
+    const createBucketReq = signedHeaderRequest(s3ConfigFromEnv(), 'PUT', `/${bucket}`);
+    await fetch(createBucketReq.url, {
+      method: createBucketReq.method,
+      headers: createBucketReq.headers,
+    }).catch(() => undefined);
+
     const live = await request(app.getHttpServer()).get('/health/live').expect(200);
     expect(live.body.ok).toBe(true);
     expect(live.body.status).toBe('live');
