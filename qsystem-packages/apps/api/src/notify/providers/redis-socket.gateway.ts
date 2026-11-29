@@ -38,6 +38,12 @@ export class RedisSocketGateway implements NotificationProvider, OnModuleDestroy
     }
     this.publisher = new Redis(url, { lazyConnect: false, maxRetriesPerRequest: null });
     this.subscriber = new Redis(url, { lazyConnect: false, maxRetriesPerRequest: null });
+    this.publisher.on('error', (error: unknown) => {
+      this.log(`[notify:redis] publisher error: ${error instanceof Error ? error.message : String(error)}`);
+    });
+    this.subscriber.on('error', (error: unknown) => {
+      this.log(`[notify:redis] subscriber error: ${error instanceof Error ? error.message : String(error)}`);
+    });
     this.subscriber.on('message', (_channel, raw) => this.dispatch(raw));
     this.subscriber.subscribe(CHANNEL).then(() => {
       this.subscribed = true;
@@ -74,8 +80,8 @@ export class RedisSocketGateway implements NotificationProvider, OnModuleDestroy
   }
 
   onModuleDestroy(): void {
-    if (this.publisher) void this.publisher.quit();
-    if (this.subscriber) void this.subscriber.quit();
+    if (this.publisher) void this.publisher.quit().catch(() => this.publisher?.disconnect());
+    if (this.subscriber) void this.subscriber.quit().catch(() => this.subscriber?.disconnect());
     this.listeners.clear();
   }
 

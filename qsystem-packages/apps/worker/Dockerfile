@@ -2,7 +2,7 @@
 
 FROM node:22-alpine AS builder
 WORKDIR /app
-RUN corepack enable
+RUN apk add --no-cache openssl && corepack enable
 
 COPY pnpm-lock.yaml pnpm-workspace.yaml package.json ./
 COPY packages/contracts/package.json ./packages/contracts/
@@ -23,7 +23,7 @@ FROM node:22-alpine AS runner
 WORKDIR /app
 ENV NODE_ENV=production
 ENV API_EMBEDDED_WORKERS=false
-RUN corepack enable
+RUN apk add --no-cache openssl && corepack enable
 
 COPY --from=builder /app/pnpm-lock.yaml /app/pnpm-workspace.yaml /app/package.json ./
 COPY --from=builder /app/node_modules ./node_modules

@@ -86,7 +86,7 @@ test.describe('QSystem Console Responsive Dark/Light & Live Persistence E2E', ()
     expect(pageErrors).toEqual([]);
   });
 
-  test('full authenticated flow: login -> QTask persistence -> /account theme/preset -> QHRM create user -> Ctrl+K -> files -> notifications -> QSocial', async ({
+  test('full authenticated flow: login -> QTask persistence -> /setting theme/preset -> QHRM create user -> Ctrl+K -> files -> notifications -> QSocial', async ({
     page,
   }) => {
     const pageErrors: string[] = [];
@@ -125,15 +125,15 @@ test.describe('QSystem Console Responsive Dark/Light & Live Persistence E2E', ()
 
     await assertResponsiveDarkAndLight(page, 'QTask /');
 
-    // 2. Verify /account color mode & Astryx preset switching
+    // 2. Verify /setting color mode & Astryx preset switching
     await page.setViewportSize({ width: 1440, height: 900 });
-    await page.goto('/account');
+    await page.goto('/setting');
     await waitForShellReady(page);
     await switchThemeOnAccount(page, 'light');
     const accountLight = await readThemeState(page);
     await switchThemeOnAccount(page, 'dark');
     const accountDark = await readThemeState(page);
-    assertDistinctThemeLuminance(accountDark.bodyBg, accountLight.bodyBg, '/account');
+    assertDistinctThemeLuminance(accountDark.bodyBg, accountLight.bodyBg, '/setting');
 
     await switchThemeOnAccount(page, 'system');
     await switchPresetOnAccount(page, 'stone');

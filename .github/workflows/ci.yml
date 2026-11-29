@@ -336,6 +336,51 @@ jobs:
                 update: {},
                 create: { id: "e2e-proj-default", name: "Dự án E2E Mặc định", ownerId: dir.id },
               });
+              await prisma.file.upsert({
+                where: { id: "e2e-file-plan" },
+                update: {},
+                create: {
+                  id: "e2e-file-plan",
+                  bucket: "qsystem-docs",
+                  key: "e2e/ke-hoach-nam.pdf",
+                  displayName: "ke-hoach-nam.pdf",
+                  ownerId: dir.id,
+                  departmentId: dept.id,
+                  size: 245760,
+                  mimeType: "application/pdf",
+                },
+              });
+              await prisma.notification.upsert({
+                where: { id: "e2e-notif-budget" },
+                update: { readAt: null },
+                create: {
+                  id: "e2e-notif-budget",
+                  channel: "SOCKET",
+                  recipient: dir.email,
+                  recipientId: dir.id,
+                  status: "SENT",
+                  readAt: null,
+                  payload: {
+                    title: "Yêu cầu duyệt ngân sách quý 4",
+                    body: "Phòng Tài chính gửi đề xuất phê duyệt ngân sách Q4.",
+                  },
+                },
+              });
+              await prisma.socialPost.upsert({
+                where: { id: "e2e-post-q4" },
+                update: {},
+                create: {
+                  id: "e2e-post-q4",
+                  authorId: dir.id,
+                  authorName: dir.name,
+                  authorRole: "DIRECTOR",
+                  departmentId: dept.id,
+                  departmentName: dept.name,
+                  category: "ANNOUNCEMENT",
+                  visibility: "COMPANY",
+                  content: "Thông báo triển khai kế hoạch vận hành quý 4 trên toàn hệ thống QSystem.",
+                },
+              });
               await prisma.$disconnect();
             }
             main().catch((err) => { console.error(err); process.exit(1); });
