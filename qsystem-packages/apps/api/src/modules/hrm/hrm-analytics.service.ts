@@ -4,6 +4,7 @@ import { RequestAccountDeletionSchema, UpdateLegalHoldSchema } from '@qsystem/co
 import { AuditService } from '../../common/audit.service';
 import { PrismaService, type ScopeViewer } from '../../prisma/prisma.service';
 import { getVnCurrentMonth, getVnTodayUtcStart } from './vn-time';
+import { serializePayrollValue } from './hrm-payroll.service';
 
 interface SafeParseSchema<T> {
   safeParse(
@@ -30,6 +31,21 @@ const RETENTION_AUDIT_ACTIONS = [
   'LEGAL_HOLD_UPDATED',
   'DATA_RETENTION_PURGE_RUN',
 ];
+
+function serializeJsonSafe<T>(value: T): T {
+  if (typeof value === 'bigint') {
+    const numeric = Number(value);
+    return (Number.isSafeInteger(numeric) ? numeric : value.toString()) as T;
+  }
+  if (value instanceof Date) return value.toISOString() as T;
+  if (Array.isArray(value)) return value.map((item) => serializeJsonSafe(item)) as T;
+  if (value && typeof value === 'object') {
+    return Object.fromEntries(
+      Object.entries(value as Record<string, unknown>).map(([key, item]) => [key, serializeJsonSafe(item)]),
+    ) as T;
+  }
+  return value;
+}
 
 @Injectable()
 export class HrmAnalyticsService {
@@ -77,8 +93,9 @@ export class HrmAnalyticsService {
     const defaultMonth = getVnCurrentMonth(now);
     const month = monthParam && /^\d{4}-\d{2}$/.test(monthParam) ? monthParam : defaultMonth;
     const ttlMs = this.dashboardTtlMs();
-    // Scope key: DIRECTOR shares company-wide cache; Manager/Employee are scoped per viewer
-    const cacheKey = `${viewer.role === 'DIRECTOR' ? 'COMPANY' : viewer.id}:${month}`;
+    // Scope key: tenant-isolated; DIRECTOR shares company-wide cache within tenant; Manager/Employee are scoped per viewer
+    const tenantKey = viewer.tenantId ?? 'qsystem-default';
+    const cacheKey = `${tenantKey}:${viewer.role === 'DIRECTOR' ? 'COMPANY' : viewer.id}:${month}`;
 
     if (ttlMs > 0) {
       const hit = this.dashboardCache.get(cacheKey);
@@ -123,7 +140,7 @@ export class HrmAnalyticsService {
     const todayUtc = getVnTodayUtcStart(now);
     const in30DaysUtc = new Date(todayUtc.getTime() + 30 * 86_400_000);
 
-    return this.prisma.withIdentity(viewer.id, async (tx) => {
+    return this.prisma.withIdentity(viewer, async (tx) => {
       const scopedIds =
         viewer.role === 'DIRECTOR'
           ? null
@@ -308,7 +325,7 @@ export class HrmAnalyticsService {
       const approvedOtHours =
         Math.round((otRows.reduce((s, r) => s + r.minutes, 0) / 60) * 10) / 10;
       const otWeightedHours =
-        Math.round(otRows.reduce((s, r) => s + (r.minutes / 60) * r.multiplier, 0) * 10) / 10;
+        Math.round(otRows.reduce((s, r) => s + (r.minutes / 60) * Number(r.multiplier), 0) * 10) / 10;
       let pendingLeaves = 0;
       let approvedLeaves = 0;
       for (const lg of leaveGroups) {
@@ -324,10 +341,10 @@ export class HrmAnalyticsService {
             month: p.month,
             status: p.status,
             headcount: agg?._count._all ?? 0,
-            totalGrossVnd: agg?._sum.grossSalaryVnd ?? 0,
-            totalNetVnd: agg?._sum.netSalaryVnd ?? 0,
-            totalEmployerIns: agg?._sum.erInsuranceTotalVnd ?? 0,
-            totalPitTaxVnd: agg?._sum.pitTaxVnd ?? 0,
+            totalGrossVnd: serializePayrollValue(agg?._sum.grossSalaryVnd ?? 0),
+            totalNetVnd: serializePayrollValue(agg?._sum.netSalaryVnd ?? 0),
+            totalEmployerIns: serializePayrollValue(agg?._sum.erInsuranceTotalVnd ?? 0),
+            totalPitTaxVnd: serializePayrollValue(agg?._sum.pitTaxVnd ?? 0),
           };
         })
         .reverse();
@@ -626,7 +643,7 @@ export class HrmAnalyticsService {
       },
     });
 
-    return {
+    return serializeJsonSafe({
       exportedAt: new Date().toISOString(),
       policy: {
         trashRetentionDays: 30,
@@ -646,7 +663,7 @@ export class HrmAnalyticsService {
       socialPosts,
       socialComments,
       socialMessages,
-    };
+    });
   }
 
   async requestAccountDeletion(viewer: ScopeViewer, raw: unknown) {

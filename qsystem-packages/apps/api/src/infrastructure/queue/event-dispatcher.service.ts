@@ -197,6 +197,7 @@ export class OutboxEventDispatcher {
       aggregateId: row.aggregateId,
       occurredAt: row.createdAt.toISOString(),
       metadata: {
+        tenantId: rawMeta.tenantId ?? 'qsystem-default',
         actorId: rawMeta.actorId ?? null,
         traceId: rawMeta.traceId ?? null,
         spanId: rawMeta.spanId ?? null,
@@ -240,26 +241,63 @@ export class OutboxEventDispatcher {
           },
         };
         try {
-          await consumer.handle(consumerEnvelope);
-          await this.prisma.domainEventDelivery.upsert({
-            where: {
-              eventId_consumerName: {
+          if (consumer.transactional && typeof this.prisma.$transaction === 'function') {
+            await this.prisma.$transaction(async (tx) => {
+              const insideExisting = await tx.domainEventDelivery.findUnique({
+                where: {
+                  eventId_consumerName: {
+                    eventId: row.id,
+                    consumerName: consumer.consumerName,
+                  },
+                },
+                select: { status: true },
+              });
+              if (insideExisting?.status === 'PROCESSED') {
+                return;
+              }
+              await consumer.handle(consumerEnvelope, tx);
+              await tx.domainEventDelivery.upsert({
+                where: {
+                  eventId_consumerName: {
+                    eventId: row.id,
+                    consumerName: consumer.consumerName,
+                  },
+                },
+                create: {
+                  eventId: row.id,
+                  consumerName: consumer.consumerName,
+                  status: 'PROCESSED',
+                  error: null,
+                },
+                update: {
+                  status: 'PROCESSED',
+                  error: null,
+                  processedAt: new Date(),
+                },
+              });
+            });
+          } else {
+            await consumer.handle(consumerEnvelope);
+            await this.prisma.domainEventDelivery.upsert({
+              where: {
+                eventId_consumerName: {
+                  eventId: row.id,
+                  consumerName: consumer.consumerName,
+                },
+              },
+              create: {
                 eventId: row.id,
                 consumerName: consumer.consumerName,
+                status: 'PROCESSED',
+                error: null,
               },
-            },
-            create: {
-              eventId: row.id,
-              consumerName: consumer.consumerName,
-              status: 'PROCESSED',
-              error: null,
-            },
-            update: {
-              status: 'PROCESSED',
-              error: null,
-              processedAt: new Date(),
-            },
-          });
+              update: {
+                status: 'PROCESSED',
+                error: null,
+                processedAt: new Date(),
+              },
+            });
+          }
         } catch (err) {
           const message = err instanceof Error ? err.message : String(err);
           failures.push(`${consumer.consumerName}: ${message}`);

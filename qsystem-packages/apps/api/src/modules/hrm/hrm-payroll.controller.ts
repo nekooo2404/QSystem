@@ -62,6 +62,7 @@ export class HrmPayrollController {
   }
 
   @Patch(':month/status')
+  @Idempotent()
   async updateStatus(
     @CurrentUser() user: RequestViewer | undefined,
     @Param('month') month: string,

@@ -150,6 +150,11 @@ export function resolvePermissionScope(
   return best;
 }
 
+/** Stable permission list exposed to the UI for capability-driven workspaces. */
+export function listRolePermissions(role: PrimaryRole): Permission[] {
+  return Object.keys(PRIMARY_ROLE_GRANTS[role] ?? {}) as Permission[];
+}
+
 export function evaluatePolicy(
   principal: PolicyPrincipal,
   permission: Permission,

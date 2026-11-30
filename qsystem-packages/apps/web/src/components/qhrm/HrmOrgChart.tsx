@@ -44,7 +44,7 @@ export function HrmOrgChart({ onSelectUser }: HrmOrgChartProps) {
 
   return (
     <section aria-label="Sơ đồ tổ chức công ty" style={{ display: 'grid', gap: 16 }}>
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))', gap: 14 }}>
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 260px), 1fr))', gap: 14 }}>
         {departments.map((dept) => (
           <Card key={dept.id} padding={4}>
             <div style={{ display: 'grid', gap: 10 }}>

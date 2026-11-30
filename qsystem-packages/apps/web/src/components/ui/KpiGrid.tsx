@@ -48,6 +48,7 @@ const TONE_TO_BADGE_VARIANT: Record<KpiTone, BadgeVariant> = {
 const styles = stylex.create({
   grid: {
     width: '100%',
+    minWidth: 0,
   },
   card: {
     minWidth: 0,
@@ -67,6 +68,7 @@ const styles = stylex.create({
     minWidth: 0,
     flexGrow: 1,
     paddingTop: '2px',
+    overflowWrap: 'break-word',
   },
   iconTile: {
     display: 'inline-flex',
@@ -105,11 +107,14 @@ const styles = stylex.create({
     flexWrap: 'wrap',
   },
   value: {
-    lineHeight: 1.12,
+    lineHeight: 1.15,
     letterSpacing: '-0.02em',
+    overflowWrap: 'break-word',
+    maxWidth: '100%',
   },
   note: {
     margin: 0,
+    overflowWrap: 'break-word',
   },
 });
 

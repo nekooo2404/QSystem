@@ -28,6 +28,7 @@ import {
   Users,
 } from 'lucide-react';
 import { getHrmAnalyticsDashboard } from '../../lib/adapters/hrm.adapter';
+import { getExecutiveDashboard, type ExecutiveDashboardSummary } from '../../lib/adapters/reporting.adapter';
 import { apiFetch } from '../../lib/api/client';
 import { formatDueDate, getPriorityBadgeVariant, type TaskViewItem } from './TaskDetailContent';
 import { roleDashboardStyles } from './role-dashboard.styles';
@@ -100,10 +101,12 @@ export function RoleDashboard({
   completionPct,
   role,
   departmentName,
+  departmentType,
+  permissions,
   onSelectTask,
   isOverdue,
 }: RoleDashboardProps) {
-  const persona = resolvePersona(role, departmentName);
+  const persona = resolvePersona({ role, departmentName, departmentType, permissions });
   const config = getPersonaConfig(persona);
 
   const needsCrm = persona === 'director' || persona === 'sales';
@@ -114,6 +117,30 @@ export function RoleDashboard({
   const [crmStatus, setCrmStatus] = React.useState<WidgetStatus>(needsCrm ? 'loading' : 'idle');
   const [hrmSummary, setHrmSummary] = React.useState<HrmDashboardSummary | null>(null);
   const [hrmStatus, setHrmStatus] = React.useState<WidgetStatus>(needsHrm ? 'loading' : 'idle');
+  const [executiveSummary, setExecutiveSummary] = React.useState<ExecutiveDashboardSummary | null>(null);
+  const [executiveStatus, setExecutiveStatus] = React.useState<WidgetStatus>('loading');
+
+  const loadExecutive = React.useCallback(async () => {
+    setExecutiveStatus('loading');
+    try {
+      const data = await getExecutiveDashboard();
+      if (
+        !data ||
+        !data.tasks ||
+        typeof data.tasks.overdue !== 'number' ||
+        !data.tasks.byStatus ||
+        !Array.isArray(data.alerts) ||
+        !Array.isArray(data.actions)
+      ) {
+        throw new Error('Executive dashboard payload is incomplete');
+      }
+      setExecutiveSummary(data);
+      setExecutiveStatus('ready');
+    } catch {
+      setExecutiveSummary(null);
+      setExecutiveStatus('error');
+    }
+  }, []);
 
   const loadCrm = React.useCallback(async () => {
     setCrmStatus('loading');
@@ -140,6 +167,7 @@ export function RoleDashboard({
   }, []);
 
   React.useEffect(() => {
+    void loadExecutive();
     if (needsCrm) {
       void loadCrm();
     } else {
@@ -150,7 +178,7 @@ export function RoleDashboard({
     } else {
       setHrmStatus('idle');
     }
-  }, [needsCrm, needsHrm, loadCrm, loadHrm]);
+  }, [needsCrm, needsHrm, loadCrm, loadHrm, loadExecutive]);
 
   // Section 7.1: Strictly separate authoritative aggregate counts from UI preview slices.
   const allActionable = sortActionableTasks(tasks, isOverdue);
@@ -166,11 +194,16 @@ export function RoleDashboard({
 
   // Authoritative totals for KPIs (prefer server-aggregated statOverdue when provided)
   const parsedStatOverdue = Number(statOverdue);
-  const totalOverdueCount =
+  const previewOverdueCount =
     Number.isFinite(parsedStatOverdue) && parsedStatOverdue >= allOverdueTasks.length
       ? parsedStatOverdue
       : allOverdueTasks.length;
-  const totalApprovalCount = allApprovalTasks.length;
+  const totalOverdueCount = executiveStatus === 'ready' && executiveSummary?.tasks
+    ? executiveSummary.tasks.overdue
+    : previewOverdueCount;
+  const totalApprovalCount = executiveStatus === 'ready' && executiveSummary?.tasks
+    ? executiveSummary.tasks.byStatus['Chờ duyệt'] ?? 0
+    : allApprovalTasks.length;
   const totalActiveAssigneesCount = allTeamLoad.length;
 
   // Bounded preview lists for UI cards
@@ -259,6 +292,9 @@ export function RoleDashboard({
   if (needsHrm && hrmStatus === 'error') {
     failedWidgets.push({ id: 'hrm', label: 'Nhân sự & Bảng lương', onRetry: () => void loadHrm() });
   }
+  if (executiveStatus === 'error') {
+    failedWidgets.push({ id: 'executive', label: 'Tổng quan điều hành', onRetry: () => void loadExecutive() });
+  }
 
   return (
     <section aria-label={`Bảng điều hành ${config.badge}`} {...stylex.props(roleDashboardStyles.page)}>
@@ -295,17 +331,7 @@ export function RoleDashboard({
         <div
           role="status"
           aria-live="polite"
-          style={{
-            display: 'flex',
-            flexWrap: 'wrap',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-            gap: '12px',
-            padding: '12px 16px',
-            borderRadius: '10px',
-            border: '1px solid var(--ax-border-warning, rgba(245, 158, 11, 0.45))',
-            background: 'var(--ax-bg-warning-subtle, rgba(245, 158, 11, 0.08))',
-          }}
+          {...stylex.props(roleDashboardStyles.executiveItem)}
         >
           <HStack gap={2} vAlign="center">
             <AlertTriangle size={16} aria-hidden="true" />
@@ -326,6 +352,90 @@ export function RoleDashboard({
             ))}
           </HStack>
         </div>
+      ) : null}
+
+      {executiveStatus === 'ready' && executiveSummary ? (
+        <div {...stylex.props(roleDashboardStyles.executiveGrid)} aria-label="Cảnh báo và hành động cần xử lý">
+          <Card padding={5}>
+            <VStack gap={0.5}>
+              <Heading level={2}>Cảnh báo chủ động</Heading>
+              <Text type="supporting" color="secondary">
+                Dữ liệu tổng hợp từ backend · phạm vi {executiveSummary.scope === 'COMPANY' ? 'toàn công ty' : executiveSummary.scope === 'DEPARTMENT' ? 'phòng ban' : 'cá nhân'}.
+              </Text>
+            </VStack>
+            <div {...stylex.props(roleDashboardStyles.executiveList)}>
+              {executiveSummary.alerts.length === 0 ? (
+                <Text type="supporting" color="secondary">Chưa có cảnh báo cần xử lý.</Text>
+              ) : executiveSummary.alerts.map((alert) => (
+                <Link key={alert.id} href={alert.href} {...stylex.props(roleDashboardStyles.executiveItemLink)}>
+                  <div {...stylex.props(roleDashboardStyles.executiveItem)}>
+                    <Text>{alert.label}</Text>
+                    <Badge variant={alert.severity === 'error' ? 'error' : 'warning'} label={String(alert.count)} />
+                  </div>
+                </Link>
+              ))}
+            </div>
+          </Card>
+          <Card padding={5}>
+            <VStack gap={0.5}>
+              <Heading level={2}>Hành động cần xử lý</Heading>
+              <Text type="supporting" color="secondary">Đi thẳng tới workspace tương ứng để xử lý.</Text>
+            </VStack>
+            <div {...stylex.props(roleDashboardStyles.executiveList)}>
+              {executiveSummary.actions.map((action) => (
+                <Link key={action.id} href={action.href} {...stylex.props(roleDashboardStyles.executiveItemLink)}>
+                  <div {...stylex.props(roleDashboardStyles.executiveItem)}>
+                    <Text>{action.label}</Text>
+                    <Badge variant="info" label={String(action.count)} />
+                  </div>
+                </Link>
+              ))}
+            </div>
+          </Card>
+        </div>
+      ) : null}
+
+      {executiveStatus === 'ready' && executiveSummary?.departments && executiveSummary.departments.length > 0 ? (
+        <Card padding={5} role="region" aria-label="Phân bổ theo phòng ban">
+          <div {...stylex.props(roleDashboardStyles.panelHeader)}>
+            <VStack gap={0.5} xstyle={roleDashboardStyles.panelHeading}>
+              <Heading level={2}>Drill-down theo phòng ban</Heading>
+              <Text type="supporting" color="secondary">
+                Nhấn vào từng phòng ban để kiểm tra nhân sự, khối lượng và các công việc quá hạn.
+              </Text>
+            </VStack>
+            <Button
+              as={Link}
+              href="/org"
+              variant="secondary"
+              size="sm"
+              label="Xem toàn bộ cơ cấu"
+              icon={<ArrowRight size={15} aria-hidden="true" />}
+            />
+          </div>
+          <div {...stylex.props(roleDashboardStyles.executiveList)}>
+            {executiveSummary.departments.map((dept) => (
+              <Link key={dept.id} href={dept.href} {...stylex.props(roleDashboardStyles.executiveItemLink)}>
+                <div {...stylex.props(roleDashboardStyles.executiveItem)}>
+                  <VStack gap={0.5}>
+                    <Text weight="medium">{dept.name}</Text>
+                    <Text type="supporting" color="secondary" hasTabularNumbers>
+                      {`${dept.headcount} nhân sự · ${dept.activeTasks} việc đang mở · hoàn thành ${dept.completionRate}%`}
+                    </Text>
+                  </VStack>
+                  <HStack gap={2} vAlign="center">
+                    {dept.overdueTasks > 0 ? (
+                      <Badge variant="error" label={`${dept.overdueTasks} quá hạn`} />
+                    ) : (
+                      <Badge variant="success" label="Đúng tiến độ" />
+                    )}
+                    <ArrowRight size={15} aria-hidden="true" />
+                  </HStack>
+                </div>
+              </Link>
+            ))}
+          </div>
+        </Card>
       ) : null}
 
       <div {...stylex.props(roleDashboardStyles.contentGrid)}>

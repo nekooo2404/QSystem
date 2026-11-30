@@ -62,17 +62,23 @@ const styles = stylex.create({
     minWidth: 0,
     flexGrow: 1,
     flexShrink: 1,
-    flexBasis: 280,
+    flexBasis: 'min(100%, 240px)',
   },
   title: {
     minWidth: 0,
-    overflowWrap: 'anywhere',
+    overflowWrap: 'break-word',
   },
   subtitle: {
     margin: 0,
+    overflowWrap: 'break-word',
   },
   actions: {
-    flexShrink: 0,
+    display: 'flex',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    gap: spacingVars['--spacing-2'],
+    maxWidth: '100%',
+    minWidth: 0,
   },
 });
 

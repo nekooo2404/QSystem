@@ -22,11 +22,15 @@ function argValue(name, fallback) {
 }
 
 const BASE_URL = argValue('url', process.env.BASE_URL || 'http://127.0.0.1:3001').replace(/\/+$/, '');
-const VUS = Math.max(6, Number(argValue('vus', '30')));
+const VUS = Math.max(1, Number(argValue('vus', '30')));
 const WAVES = Math.max(2, Number(argValue('waves', '3')));
 const MANIFEST_PATH = path.resolve(
   process.cwd(),
   argValue('manifest', 'scripts/perf/.perf-users.json'),
+);
+const OUTPUT_PATH = path.resolve(
+  process.cwd(),
+  argValue('output', `scripts/perf/results/http-benchmark-${Date.now()}.json`),
 );
 
 function pct(values, p) {
@@ -84,8 +88,14 @@ async function runPhase(label, sessions, isCold) {
     }
   };
 
+  const STAGGER_MS = Math.max(0, Number(argValue('stagger-ms', '0')));
+
   await Promise.all(
     sessions.map(async (session, vuIdx) => {
+      if (STAGGER_MS > 0) {
+        const delayMs = Math.floor((vuIdx / Math.max(1, sessions.length)) * STAGGER_MS);
+        if (delayMs > 0) await new Promise((r) => setTimeout(r, delayMs));
+      }
       const headers = {
         Authorization: `Bearer ${session.token}`,
         'Content-Type': 'application/json',
@@ -105,13 +115,19 @@ async function runPhase(label, sessions, isCold) {
 
       // 2. Read: CRM Customers page 1 -> page 2 cursor pagination
       const rCrm1 = await timedJson(`${BASE_URL}/api/v1/crm/customers?limit=25`, { headers });
+      const hasNextFlag =
+        typeof rCrm1.body?.pageInfo?.hasMore === 'boolean'
+          ? rCrm1.body.pageInfo.hasMore
+          : typeof rCrm1.body?.pageInfo?.hasNextPage === 'boolean'
+            ? rCrm1.body.pageInfo.hasNextPage
+            : null;
       const crm1Ok =
         rCrm1.status === 200 &&
         Array.isArray(rCrm1.body?.items) &&
-        typeof rCrm1.body?.pageInfo?.hasNextPage === 'boolean';
+        hasNextFlag !== null;
       record(readMs, rCrm1, crm1Ok, 'GET /api/v1/crm/customers p1');
 
-      if (crm1Ok && rCrm1.body.pageInfo.hasNextPage && rCrm1.body.pageInfo.nextCursor) {
+      if (crm1Ok && hasNextFlag && rCrm1.body.pageInfo.nextCursor) {
         const rCrm2 = await timedJson(
           `${BASE_URL}/api/v1/crm/customers?limit=25&cursor=${encodeURIComponent(rCrm1.body.pageInfo.nextCursor)}`,
           { headers },
@@ -163,34 +179,41 @@ async function runPhase(label, sessions, isCold) {
           rMsg.status === 201 && typeof rMsg.body?.id === 'string' && rMsg.body?.content === content,
           'POST chat message',
         );
-      } else if (session.role !== 'EMPLOYEE') {
+      } else if (session.canCreateTask && session.projectId && session.subordinateId) {
         const title = `Perf Write ${label} vu=${vuIdx}`;
         const rCreate = await timedJson(`${BASE_URL}/api/v1/tasks`, {
           method: 'POST',
           headers: { ...headers, 'Idempotency-Key': `bench-${label}-${vuIdx}-${Date.now()}` },
           body: JSON.stringify({
             title,
-            assigneeId: session.id,
+            what: `Hoàn tất kiểm thử tải ${label} cho VU ${vuIdx}`,
+            who: session.subordinateId,
+            when: '2026-12-31',
+            where: 'QSystem Benchmark',
+            projectId: session.projectId,
+            assigneeId: session.subordinateId,
             dueDate: '2026-12-31',
-            priority: 'Trung bình',
+            priority: 'NORMAL',
           }),
         });
+        const createdTask = rCreate.body?.task ?? rCreate.body;
         const createOk =
           rCreate.status === 201 &&
-          typeof rCreate.body?.id === 'string' &&
-          rCreate.body?.title === title;
+          typeof createdTask?.id === 'string' &&
+          createdTask?.title === title;
         record(writeMs, rCreate, createOk, 'POST /api/v1/tasks');
 
         if (createOk) {
-          const rPatch = await timedJson(`${BASE_URL}/api/v1/tasks/${rCreate.body.id}`, {
+          const rPatch = await timedJson(`${BASE_URL}/api/v1/tasks/${createdTask.id}`, {
             method: 'PATCH',
             headers,
-            body: JSON.stringify({ status: 'Đang làm', version: rCreate.body.version ?? 1 }),
+            body: JSON.stringify({ status: 'Đang làm', version: createdTask.version ?? 1 }),
           });
+          const patchedTask = rPatch.body?.task ?? rPatch.body;
           record(
             writeMs,
             rPatch,
-            rPatch.status === 200 && rPatch.body?.status === 'Đang làm',
+            rPatch.status === 200 && patchedTask?.status === 'Đang làm',
             'PATCH /api/v1/tasks/:id',
           );
         }
@@ -219,24 +242,62 @@ async function main() {
     );
   }
   const manifest = JSON.parse(fs.readFileSync(MANIFEST_PATH, 'utf8'));
-  const users = manifest.users.slice(0, Math.min(VUS, manifest.users.length));
+  if (!Array.isArray(manifest.users) || manifest.users.length < VUS) {
+    throw new Error(
+      `Benchmark requires ${VUS} distinct users, but the manifest contains ${manifest.users?.length ?? 0}. ` +
+        `Run PERF_USER_COUNT=${VUS} node scripts/perf/seed-perf-dataset.mjs first.`,
+    );
+  }
+  const users = manifest.users.slice(0, VUS);
   const conversations = manifest.conversations || [];
 
   console.log(`Authenticating ${users.length} distinct multi-department accounts...`);
-  const sessions = await Promise.all(
-    users.map(async (u) => {
-      const token = await login(u.email, u.password);
-      const conv = conversations.find((c) => c.userAId === u.id || c.userBId === u.id);
-      return {
-        id: u.id,
-        email: u.email,
-        role: u.role,
-        departmentId: u.departmentId,
-        token,
-        conversationId: conv?.conversationId ?? null,
-      };
-    }),
+  const sessions = [];
+  const AUTH_BATCH_SIZE = Math.max(1, Number(argValue('auth-batch', '25')));
+  const employeeByDept = new Map();
+  for (const u of users) {
+    if (u.role === 'EMPLOYEE' && u.departmentId && !employeeByDept.has(u.departmentId)) {
+      employeeByDept.set(u.departmentId, u.id);
+    }
+  }
+  const anyEmployeeId = users.find((u) => u.role === 'EMPLOYEE')?.id ?? null;
+
+  const deptManagerIds = new Set(
+    (manifest.departments || []).map((d) => d.managerId).filter(Boolean),
   );
+  for (let i = 0; i < users.length; i += AUTH_BATCH_SIZE) {
+    const batch = users.slice(i, i + AUTH_BATCH_SIZE);
+    const batchSessions = await Promise.all(
+      batch.map(async (u) => {
+        const token = await login(u.email, u.password);
+        const conv = conversations.find((c) => c.userAId === u.id || c.userBId === u.id);
+        return {
+          id: u.id,
+          email: u.email,
+          role: u.role,
+          departmentId: u.departmentId,
+          token,
+          conversationId: conv?.conversationId ?? null,
+          canCreateTask: u.role === 'DIRECTOR' || deptManagerIds.has(u.id),
+          subordinateId:
+            (u.departmentId ? employeeByDept.get(u.departmentId) : null) ?? anyEmployeeId,
+          projectId: null,
+        };
+      }),
+    );
+    sessions.push(...batchSessions);
+  }
+
+  // Resolve one valid projectId once (using a DIRECTOR/MANAGER token) for write benchmark
+  const privileged = sessions.find((s) => s.role !== 'EMPLOYEE');
+  if (privileged) {
+    const rProj = await timedJson(`${BASE_URL}/api/v1/projects`, {
+      headers: { Authorization: `Bearer ${privileged.token}` },
+    });
+    const list = Array.isArray(rProj.body) ? rProj.body : rProj.body?.items ?? [];
+    const defaultProjectId = list[0]?.id ?? null;
+    for (const s of sessions) s.projectId = defaultProjectId;
+  }
 
   const phases = [];
   // Wave 0: Cold cache
@@ -245,9 +306,6 @@ async function main() {
   for (let w = 1; w < WAVES; w += 1) {
     phases.push(await runPhase(`warm_cache_wave_${w}`, sessions, false));
   }
-
-  console.log('\n=== Multi-User HTTP Mixed Read/Write Benchmark Report ===');
-  console.log(JSON.stringify(phases, null, 2));
 
   // Verify Section 8.3 Enterprise SLOs
   const sloFailures = [];
@@ -258,6 +316,28 @@ async function main() {
     if (p.http5xxPct >= 0.1) sloFailures.push(`${p.phase} 5xx=${p.http5xxPct}% >= 0.1%`);
     if (p.dataIntegrityPct < 100) sloFailures.push(`${p.phase} integrity=${p.dataIntegrityPct}% < 100%`);
   }
+  const report = {
+    measuredAt: new Date().toISOString(),
+    node: process.version,
+    baseUrl: BASE_URL,
+    distinctUsers: VUS,
+    waves: WAVES,
+    targets: {
+      readP95Ms: 300,
+      writeP95Ms: 500,
+      dashboardP95Ms: 1000,
+      http5xxRatePct: 0.1,
+      dataIntegrityPct: 100,
+    },
+    phases,
+    sloFailures,
+  };
+  fs.mkdirSync(path.dirname(OUTPUT_PATH), { recursive: true });
+  fs.writeFileSync(OUTPUT_PATH, `${JSON.stringify(report, null, 2)}\n`);
+  console.log('\n=== Multi-User HTTP Mixed Read/Write Benchmark Report ===');
+  console.log(JSON.stringify(report, null, 2));
+  console.log(`\nBenchmark report written to ${OUTPUT_PATH}`);
+
   if (sloFailures.length > 0) {
     console.error('\nSLO VIOLATIONS:', sloFailures);
     process.exitCode = 1;

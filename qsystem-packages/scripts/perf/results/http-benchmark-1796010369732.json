@@ -1,0 +1,183 @@
+{
+  "measuredAt": "2026-11-30T03:47:12.064Z",
+  "node": "v24.19.0",
+  "baseUrl": "http://127.0.0.1:3001",
+  "distinctUsers": 500,
+  "waves": 3,
+  "targets": {
+    "readP95Ms": 300,
+    "writeP95Ms": 500,
+    "dashboardP95Ms": 1000,
+    "http5xxRatePct": 0.1,
+    "dataIntegrityPct": 100
+  },
+  "phases": [
+    {
+      "phase": "cold_cache",
+      "distinctUsers": 500,
+      "totalRequests": 2324,
+      "http5xx": 1125,
+      "http5xxPct": 48.408,
+      "dataIntegrityPct": 25.26,
+      "readMs": {
+        "p50": 2273,
+        "p95": 4573.7,
+        "max": 7007.5
+      },
+      "writeMs": {
+        "p50": 618,
+        "p95": 2029.5,
+        "max": 2056.5
+      },
+      "dashboardMs": {
+        "p50": 2016.7,
+        "p95": 2141,
+        "max": 2512.4
+      },
+      "failureSamples": [
+        {
+          "desc": "GET /api/v1/tasks",
+          "status": 500,
+          "ms": 3963.6
+        },
+        {
+          "desc": "GET /api/v1/tasks",
+          "status": 500,
+          "ms": 3962.8
+        },
+        {
+          "desc": "GET /api/v1/tasks",
+          "status": 500,
+          "ms": 3967.4
+        },
+        {
+          "desc": "GET /api/v1/tasks",
+          "status": 500,
+          "ms": 3974
+        },
+        {
+          "desc": "GET /api/v1/tasks",
+          "status": 500,
+          "ms": 3975.8
+        }
+      ]
+    },
+    {
+      "phase": "warm_cache_wave_1",
+      "distinctUsers": 500,
+      "totalRequests": 2324,
+      "http5xx": 952,
+      "http5xxPct": 40.964,
+      "dataIntegrityPct": 31.8,
+      "readMs": {
+        "p50": 1858.4,
+        "p95": 2353,
+        "max": 6374.9
+      },
+      "writeMs": {
+        "p50": 294.8,
+        "p95": 2015.7,
+        "max": 2662.7
+      },
+      "dashboardMs": {
+        "p50": 2015.6,
+        "p95": 2032.5,
+        "max": 2681
+      },
+      "failureSamples": [
+        {
+          "desc": "GET /api/v1/crm/customers p1",
+          "status": 200,
+          "ms": 1866.3
+        },
+        {
+          "desc": "GET /api/v1/crm/customers p1",
+          "status": 200,
+          "ms": 1861.2
+        },
+        {
+          "desc": "GET /api/v1/crm/customers p1",
+          "status": 200,
+          "ms": 1863.1
+        },
+        {
+          "desc": "GET /api/v1/crm/customers p1",
+          "status": 200,
+          "ms": 1862.6
+        },
+        {
+          "desc": "GET /api/v1/crm/customers p1",
+          "status": 200,
+          "ms": 1861.3
+        }
+      ]
+    },
+    {
+      "phase": "warm_cache_wave_2",
+      "distinctUsers": 500,
+      "totalRequests": 2324,
+      "http5xx": 1088,
+      "http5xxPct": 46.816,
+      "dataIntegrityPct": 40.02,
+      "readMs": {
+        "p50": 2029.9,
+        "p95": 2265.9,
+        "max": 6242.3
+      },
+      "writeMs": {
+        "p50": 726.1,
+        "p95": 3169.4,
+        "max": 3434.9
+      },
+      "dashboardMs": {
+        "p50": 2075.8,
+        "p95": 2684.3,
+        "max": 2824.7
+      },
+      "failureSamples": [
+        {
+          "desc": "GET /api/v1/crm/customers p1",
+          "status": 200,
+          "ms": 836.9
+        },
+        {
+          "desc": "GET /api/v1/crm/customers p1",
+          "status": 200,
+          "ms": 837.7
+        },
+        {
+          "desc": "GET /api/v1/crm/customers p1",
+          "status": 200,
+          "ms": 839.8
+        },
+        {
+          "desc": "GET /api/v1/crm/customers p1",
+          "status": 200,
+          "ms": 839.1
+        },
+        {
+          "desc": "GET /api/v1/crm/customers p1",
+          "status": 200,
+          "ms": 843.3
+        }
+      ]
+    }
+  ],
+  "sloFailures": [
+    "cold_cache read p95=4573.7ms >= 300ms",
+    "cold_cache write p95=2029.5ms >= 500ms",
+    "cold_cache dashboard p95=2141ms >= 1000ms",
+    "cold_cache 5xx=48.408% >= 0.1%",
+    "cold_cache integrity=25.26% < 100%",
+    "warm_cache_wave_1 read p95=2353ms >= 300ms",
+    "warm_cache_wave_1 write p95=2015.7ms >= 500ms",
+    "warm_cache_wave_1 dashboard p95=2032.5ms >= 1000ms",
+    "warm_cache_wave_1 5xx=40.964% >= 0.1%",
+    "warm_cache_wave_1 integrity=31.8% < 100%",
+    "warm_cache_wave_2 read p95=2265.9ms >= 300ms",
+    "warm_cache_wave_2 write p95=3169.4ms >= 500ms",
+    "warm_cache_wave_2 dashboard p95=2684.3ms >= 1000ms",
+    "warm_cache_wave_2 5xx=46.816% >= 0.1%",
+    "warm_cache_wave_2 integrity=40.02% < 100%"
+  ]
+}

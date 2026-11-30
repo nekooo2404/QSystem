@@ -27,6 +27,7 @@ export function CrmPaginationFooter({
     <div
       style={{
         display: 'flex',
+        flexWrap: 'wrap',
         alignItems: 'center',
         justifyContent: 'space-between',
         gap: '12px',
@@ -35,7 +36,7 @@ export function CrmPaginationFooter({
         borderRadius: '10px',
         border: '1px solid var(--ax-border-subtle, rgba(148, 163, 184, 0.25))',
         background: 'var(--ax-bg-surface, transparent)',
-        fontSize: '13px',
+        fontSize: 'var(--font-size-sm, 0.875rem)',
       }}
     >
       <span style={{ color: 'var(--ax-text-secondary, #64748b)' }}>

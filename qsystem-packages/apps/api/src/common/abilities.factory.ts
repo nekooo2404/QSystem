@@ -182,6 +182,7 @@ export class AbilitiesFactory {
             role: true,
             status: true,
             departmentId: true,
+            tenantId: true,
             managedDepartments: { select: { id: true } },
           },
         }),
@@ -198,6 +199,7 @@ export class AbilitiesFactory {
         role: row.role,
         managedDepartmentIds: row.managedDepartments.map((d) => d.id),
         departmentId: row.departmentId ?? null,
+        tenantId: row.tenantId ?? 'qsystem-default',
       };
       if (ttlMs > 0) {
         if (this.viewerCache.size >= AbilitiesFactory.VIEWER_CACHE_MAX) {

@@ -44,6 +44,8 @@ export interface QTaskOverviewProps {
   isOverdue: (task: TaskViewItem) => boolean;
   role?: string;
   departmentName?: string | null;
+  departmentType?: string | null;
+  permissions?: readonly string[];
 }
 
 function formatTodayViBadge(): string {
@@ -70,6 +72,8 @@ export function QTaskOverview({
   isOverdue,
   role,
   departmentName,
+  departmentType,
+  permissions,
 }: QTaskOverviewProps) {
   const overdueNum = Number(statOverdue) || 0;
   const pendingApproval = tasks.filter((task) => task.status === 'Chờ duyệt').length;
@@ -167,6 +171,8 @@ export function QTaskOverview({
           completionPct={completionPct}
           role={role}
           departmentName={departmentName}
+          departmentType={departmentType}
+          permissions={permissions}
           onSelectTask={onSelectTask}
           isOverdue={isOverdue}
         />

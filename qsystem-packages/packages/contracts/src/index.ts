@@ -7,6 +7,8 @@ export {
   UpdateAvatarSchema,
   ApiErrorSchema,
   type Role,
+  DepartmentTypeSchema,
+  type DepartmentType,
   type LoginInput,
   type ChangePasswordInput,
   type MeResponse,

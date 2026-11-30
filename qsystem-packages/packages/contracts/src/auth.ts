@@ -4,6 +4,16 @@ import { z } from 'zod';
 export const RoleSchema = z.enum(['DIRECTOR', 'MANAGER', 'EMPLOYEE']);
 export type Role = z.infer<typeof RoleSchema>;
 
+export const DepartmentTypeSchema = z.enum([
+  'GENERAL',
+  'HR',
+  'SALES',
+  'FINANCE',
+  'ENGINEERING',
+  'OPERATIONS',
+]);
+export type DepartmentType = z.infer<typeof DepartmentTypeSchema>;
+
 /**
  * POST /auth/login body. Mirrors LoginDto (@IsEmail + @MinLength(1));
  * shape pinned verbatim by plan R2.
@@ -31,8 +41,11 @@ export const MeResponseSchema = z.object({
   name: z.string(),
   role: RoleSchema,
   departmentId: z.string().nullable(),
+  tenantId: z.string().optional(),
   departmentName: z.string().nullable().optional(),
+  departmentType: DepartmentTypeSchema.optional(),
   managedDepartmentIds: z.array(z.string()),
+  permissions: z.array(z.string()).optional(),
   avatarUrl: z.string().nullable().optional(),
 });
 export type MeResponse = z.infer<typeof MeResponseSchema>;

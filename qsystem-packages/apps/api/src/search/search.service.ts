@@ -43,14 +43,15 @@ export type SearchIndexUid = (typeof SEARCH_INDEXES)[number];
 export const DOCUMENTS_INDEX: SearchIndexUid = 'documents';
 
 /** Attributes the scope filter needs on the `documents` index. */
-export const FILTERABLE_ATTRIBUTES = ['owner_id', 'department_id'] as const;
+export const FILTERABLE_ATTRIBUTES = ['owner_id', 'department_id', 'tenant_id'] as const;
 
-/** Document shape indexed into Meili (spec: id, title, owner_id, department_id). */
+/** Document shape indexed into Meili (spec: id, title, owner_id, department_id, optional tenant_id). */
 export interface DocumentRecord {
   id: string;
   title: string;
   owner_id: string;
   department_id: string | null;
+  tenant_id?: string | null;
 }
 
 /** Meili search-request subset this service sends. */

@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 
 export const DomainEventMetadataSchema = z.object({
+  tenantId: z.string().min(1).default('qsystem-default'),
   actorId: z.string().nullable().optional(),
   traceId: z.string().nullable().optional(),
   spanId: z.string().nullable().optional(),
@@ -58,6 +59,7 @@ export function createDomainEvent<
     aggregateId: input.aggregateId,
     occurredAt: input.occurredAt ?? new Date().toISOString(),
     metadata: {
+      tenantId: input.metadata?.tenantId ?? 'qsystem-default',
       actorId: input.metadata?.actorId ?? null,
       traceId: input.metadata?.traceId ?? null,
       spanId: input.metadata?.spanId ?? null,

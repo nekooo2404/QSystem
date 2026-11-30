@@ -176,7 +176,7 @@ export function EventsPanel({ me, createOpen, onCreateOpenChange }: EventsPanelP
               value={title}
               onChange={setTitle}
             />
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: 10 }}>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 220px), 1fr))', gap: 10 }}>
               <label style={{ display: 'grid', gap: 4 }}>
                 <Text as="span" size="sm" weight="medium">
                   Thời gian bắt đầu

@@ -256,7 +256,7 @@ describe('IamModule (Task 3)', () => {
     const { createHash } = await import('node:crypto');
     const tokenHash = createHash('sha256').update(raw).digest('hex');
     await owner.$executeRawUnsafe(
-      `UPDATE refresh_tokens SET expires_at = now() - interval '1 second' WHERE token_hash = '${tokenHash}'`,
+      `UPDATE refresh_tokens SET expires_at = (now() AT TIME ZONE 'UTC') - interval '1 second' WHERE token_hash = '${tokenHash}'`,
     );
 
     // Presenting the merely-expired token is a plain 401, no chain revocation.

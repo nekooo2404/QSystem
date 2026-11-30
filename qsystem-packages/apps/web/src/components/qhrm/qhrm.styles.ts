@@ -44,13 +44,17 @@ export const qhrmStyles = stylex.create({
   /* Directory layout */
   directoryGrid: {
     display: 'grid',
-    gridTemplateColumns: '1fr',
+    gridTemplateColumns: 'minmax(0, 1fr)',
     gap: spacingVars['--spacing-4'],
     alignItems: 'start',
     minWidth: 0,
     '@media (min-width: 1200px)': {
-      gridTemplateColumns: '236px minmax(0, 1fr)',
+      gridTemplateColumns: '264px minmax(0, 1fr)',
     },
+  },
+  deptAside: {
+    minWidth: 0,
+    width: '100%',
   },
   deptSidebar: {
     minWidth: 0,
@@ -87,7 +91,14 @@ export const qhrmStyles = stylex.create({
     marginBlock: spacingVars['--spacing-0'],
     paddingInline: spacingVars['--spacing-0'],
     display: 'grid',
+    gridTemplateColumns: 'minmax(0, 1fr)',
     gap: spacingVars['--spacing-1'],
+    width: '100%',
+    minWidth: 0,
+  },
+  deptListItem: {
+    minWidth: 0,
+    width: '100%',
   },
   deptButton: {
     appearance: 'none',
@@ -97,6 +108,9 @@ export const qhrmStyles = stylex.create({
     justifyContent: 'space-between',
     gap: spacingVars['--spacing-2'],
     width: '100%',
+    maxWidth: '100%',
+    minWidth: 0,
+    overflow: 'hidden',
     minHeight: '36px',
     paddingBlock: spacingVars['--spacing-1-5'],
     paddingInline: spacingVars['--spacing-3'],
@@ -139,6 +153,9 @@ export const qhrmStyles = stylex.create({
     },
   },
   deptName: {
+    flexGrow: 1,
+    flexShrink: 1,
+    flexBasis: 0,
     minWidth: 0,
     overflow: 'hidden',
     textOverflow: 'ellipsis',
@@ -202,8 +219,16 @@ export const qhrmStyles = stylex.create({
     },
   },
   searchWrap: {
-    width: '100%',
-    maxWidth: '260px',
+    flexGrow: 1,
+    flexShrink: 1,
+    flexBasis: 'min(100%, 220px)',
+    maxWidth: '100%',
+    minWidth: 0,
+    '@media (min-width: 640px)': {
+      flexGrow: 0,
+      flexBasis: '220px',
+      maxWidth: '240px',
+    },
   },
   cardFootBar: {
     display: 'flex',
@@ -326,14 +351,22 @@ export const qhrmStyles = stylex.create({
     display: 'flex',
     flexWrap: 'wrap',
     alignItems: 'center',
+    justifyContent: 'flex-start',
     gap: spacingVars['--spacing-2'],
+    flexGrow: 1,
     minWidth: 0,
+    maxWidth: '100%',
+    '@media (min-width: 1024px)': {
+      justifyContent: 'flex-end',
+    },
   },
   filterSelectItem: {
-    minWidth: '164px',
+    minWidth: 0,
     flexGrow: 1,
+    flexBasis: 'min(100%, 156px)',
     '@media (min-width: 640px)': {
       flexGrow: 0,
+      flexBasis: 'auto',
     },
   },
   rolePreviewWrap: {
@@ -357,13 +390,22 @@ export const qhrmStyles = stylex.create({
     minWidth: 0,
     flexGrow: 1,
     flexShrink: 1,
+    flexBasis: 'auto',
   },
   leaveToolbarFilters: {
     display: 'flex',
     flexWrap: 'wrap',
     alignItems: 'center',
+    justifyContent: 'flex-start',
     gap: spacingVars['--spacing-2'],
     paddingBottom: spacingVars['--spacing-2'],
+    minWidth: 0,
+    maxWidth: '100%',
+    '@media (min-width: 640px)': {
+      flexWrap: 'nowrap',
+      flexShrink: 0,
+      justifyContent: 'flex-end',
+    },
   },
 
   /* Modals & Forms */

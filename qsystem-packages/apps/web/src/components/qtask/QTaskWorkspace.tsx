@@ -5,9 +5,11 @@ import dynamic from 'next/dynamic';
 import { Badge } from '@astryxdesign/core/Badge';
 import { Button } from '@astryxdesign/core/Button';
 import { Card } from '@astryxdesign/core/Card';
+import { Dialog, DialogHeader } from '@astryxdesign/core/Dialog';
 import type { DropdownMenuOption } from '@astryxdesign/core/DropdownMenu';
 import { Heading } from '@astryxdesign/core/Heading';
 import { HStack } from '@astryxdesign/core/HStack';
+import { Layout, LayoutContent, LayoutFooter } from '@astryxdesign/core/Layout';
 import { Popover } from '@astryxdesign/core/Popover';
 import {
   SegmentedControl,
@@ -33,6 +35,8 @@ import {
   Search,
   Tag,
   Trash2,
+  Bookmark,
+  X,
 } from 'lucide-react';
 import {
   ConfirmDialog,
@@ -82,6 +86,30 @@ export function QTaskWorkspace({ initialView }: QTaskWorkspaceProps) {
 
 function AllTasksWorkspace({ initialView }: { initialView?: ViewId }) {
   const ws = useTaskWorkspace(initialView);
+  const [saveFilterOpen, setSaveFilterOpen] = React.useState(false);
+  const [filterNameDraft, setFilterNameDraft] = React.useState('');
+  const [filterNameError, setFilterNameError] = React.useState('');
+  const [tableDensity, setTableDensity] = React.useState<'compact' | 'balanced' | 'spacious'>('balanced');
+
+  React.useEffect(() => {
+    try {
+      const saved = window.localStorage.getItem('qsystem:task:density');
+      if (saved === 'compact' || saved === 'balanced' || saved === 'spacious') {
+        setTableDensity(saved);
+      }
+    } catch {
+      // Ignore storage access errors
+    }
+  }, []);
+
+  const handleDensityChange = React.useCallback((next: 'compact' | 'balanced' | 'spacious') => {
+    setTableDensity(next);
+    try {
+      window.localStorage.setItem('qsystem:task:density', next);
+    } catch {
+      // Ignore storage quota errors
+    }
+  }, []);
 
   const buildRowMenuItems = React.useCallback(
     (task: TaskViewItem): DropdownMenuOption[] => [
@@ -205,6 +233,8 @@ function AllTasksWorkspace({ initialView }: { initialView?: ViewId }) {
               isOverdue={isOverdue}
               role={ws.effectiveRole}
               departmentName={ws.sessionMe?.departmentName}
+              departmentType={ws.sessionMe?.departmentType}
+              permissions={ws.sessionMe?.permissions}
             />
           </div>
           {taskDetailDrawer}
@@ -452,6 +482,81 @@ function AllTasksWorkspace({ initialView }: { initialView?: ViewId }) {
               </div>
             </div>
 
+            {ws.selectedIds.size > 0 ? (
+              <HStack gap={2} vAlign="center" wrap="wrap" xstyle={qtaskStyles.bulkToolbar}>
+                <Badge variant="info" label={`${ws.selectedIds.size} đã chọn`} />
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  label="Chuyển đang làm"
+                  icon={<Clock size={15} strokeWidth={1.5} aria-hidden="true" />}
+                  onClick={() => void ws.bulkChangeStatus('Đang làm')}
+                />
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  label="Đánh dấu hoàn thành"
+                  icon={<CheckSquare size={15} strokeWidth={1.5} aria-hidden="true" />}
+                  onClick={() => void ws.bulkChangeStatus('Hoàn thành')}
+                />
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  label="Bỏ chọn"
+                  icon={<X size={15} strokeWidth={1.5} aria-hidden="true" />}
+                  onClick={ws.clearSelection}
+                />
+              </HStack>
+            ) : null}
+
+            <HStack gap={2} vAlign="center" hAlign="between" wrap="wrap" xstyle={qtaskStyles.savedFilterToolbar}>
+              <HStack gap={2} vAlign="center" wrap="wrap">
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  label="Lưu bộ lọc hiện tại"
+                  icon={<Bookmark size={15} strokeWidth={1.5} aria-hidden="true" />}
+                  onClick={() => {
+                    setFilterNameDraft('');
+                    setFilterNameError('');
+                    setSaveFilterOpen(true);
+                  }}
+                />
+                {ws.savedFilters.map((entry) => (
+                  <HStack key={entry.name} gap={1} vAlign="center">
+                    <Button
+                      variant="secondary"
+                      size="sm"
+                      label={entry.name}
+                      onClick={() => ws.applySavedFilter(entry)}
+                    />
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      isIconOnly
+                      icon={<X size={13} aria-hidden="true" />}
+                      label={`Xóa bộ lọc ${entry.name}`}
+                      onClick={() => ws.removeSavedFilter(entry.name)}
+                    />
+                  </HStack>
+                ))}
+              </HStack>
+              {ws.viewMode === 'table' ? (
+                <SegmentedControl
+                  label="Mật độ bảng công việc"
+                  size="sm"
+                  value={tableDensity}
+                  onChange={(next) =>
+                    handleDensityChange(next as 'compact' | 'balanced' | 'spacious')
+                  }
+                >
+                  <SegmentedControlItem value="compact" label="Gọn" />
+                  <SegmentedControlItem value="balanced" label="Cân bằng" />
+                  <SegmentedControlItem value="spacious" label="Thoáng" />
+                </SegmentedControl>
+              ) : null}
+            </HStack>
+
             <TaskListCollection
               viewPanelId={ws.viewPanelId}
               viewMode={ws.viewMode}
@@ -475,6 +580,10 @@ function AllTasksWorkspace({ initialView }: { initialView?: ViewId }) {
                 ws.setPage(nextPage);
                 ws.syncUrl({ page: nextPage });
               }}
+              selectedIds={ws.selectedIds}
+              onToggleTaskSelection={ws.toggleTaskSelection}
+              onToggleAllVisible={ws.toggleAllVisible}
+              tableDensity={tableDensity}
             />
           </Card>
         </div>
@@ -483,6 +592,68 @@ function AllTasksWorkspace({ initialView }: { initialView?: ViewId }) {
       </div>
 
       {createTaskModal}
+
+      <Dialog
+        isOpen={saveFilterOpen}
+        onOpenChange={setSaveFilterOpen}
+        width={420}
+        padding={5}
+        purpose="form"
+      >
+        <form
+          onSubmit={(event) => {
+            event.preventDefault();
+            const trimmed = filterNameDraft.trim();
+            if (!trimmed) {
+              setFilterNameError('Vui lòng nhập tên bộ lọc.');
+              return;
+            }
+            ws.saveCurrentFilter(trimmed);
+            setSaveFilterOpen(false);
+            toast.success(`Đã lưu bộ lọc "${trimmed}"`);
+          }}
+        >
+          <Layout
+            header={
+              <DialogHeader
+                title="Lưu bộ lọc hiện tại"
+                subtitle="Đặt tên ngắn gọn để mở nhanh bộ lọc này bất cứ lúc nào."
+                onOpenChange={setSaveFilterOpen}
+                hasDivider
+              />
+            }
+            content={
+              <LayoutContent padding={5}>
+                <TextInput
+                  label="Tên bộ lọc"
+                  placeholder="Ví dụ: Việc ưu tiên cao tuần này"
+                  value={filterNameDraft}
+                  onChange={(val) => {
+                    setFilterNameDraft(val);
+                    if (filterNameError) setFilterNameError('');
+                  }}
+                  status={filterNameError ? { type: 'error', message: filterNameError } : undefined}
+                  isRequired
+                  width="100%"
+                />
+              </LayoutContent>
+            }
+            footer={
+              <LayoutFooter>
+                <HStack gap={2} hAlign="end">
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    label="Hủy"
+                    onClick={() => setSaveFilterOpen(false)}
+                  />
+                  <Button type="submit" variant="primary" label="Lưu bộ lọc" />
+                </HStack>
+              </LayoutFooter>
+            }
+          />
+        </form>
+      </Dialog>
 
       {ws.canManageTags ? (
         <TagManagementDialog

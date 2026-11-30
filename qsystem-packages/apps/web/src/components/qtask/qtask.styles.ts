@@ -74,15 +74,38 @@ export const qtaskStyles = stylex.create({
     borderBottomStyle: 'solid',
     borderBottomColor: colorVars['--color-border'],
   },
+  bulkToolbar: {
+    paddingBlock: spacingVars['--spacing-2'],
+    paddingInline: spacingVars['--spacing-5'],
+    backgroundColor: colorVars['--color-accent-muted'],
+    borderBottomWidth: borderVars['--border-width'],
+    borderBottomStyle: 'solid',
+    borderBottomColor: colorVars['--color-border'],
+  },
+  savedFilterToolbar: {
+    paddingBlock: spacingVars['--spacing-2'],
+    paddingInline: spacingVars['--spacing-5'],
+    borderBottomWidth: borderVars['--border-width'],
+    borderBottomStyle: 'solid',
+    borderBottomColor: colorVars['--color-border'],
+  },
   tabStripWrap: {
     minWidth: 0,
     flexGrow: 1,
     flexShrink: 1,
   },
   toolbarSearch: {
-    width: '100%',
-    maxWidth: '280px',
+    flexGrow: 1,
+    flexShrink: 1,
+    flexBasis: 'min(100%, 220px)',
+    maxWidth: '100%',
+    minWidth: 0,
     paddingBottom: spacingVars['--spacing-2'],
+    '@media (min-width: 640px)': {
+      flexGrow: 0,
+      flexBasis: '240px',
+      maxWidth: '280px',
+    },
   },
   filterPanel: {
     display: 'flex',
@@ -504,11 +527,12 @@ export const qtaskStyles = stylex.create({
   /* QTask Overview Dashboard */
   dashboardGrid: {
     display: 'grid',
-    gridTemplateColumns: '1fr',
+    gridTemplateColumns: 'minmax(0, 1fr)',
     gap: spacingVars['--spacing-4'],
     alignItems: 'start',
+    minWidth: 0,
     '@media (min-width: 1024px)': {
-      gridTemplateColumns: 'minmax(0, 1.85fr) minmax(280px, 0.95fr)',
+      gridTemplateColumns: 'minmax(0, 1.85fr) minmax(min(100%, 280px), 0.95fr)',
     },
   },
   dashboardCol: {
@@ -996,11 +1020,12 @@ export const qtaskStyles = stylex.create({
   /* Calendar View */
   calendarLayout: {
     display: 'grid',
-    gridTemplateColumns: '1fr',
+    gridTemplateColumns: 'minmax(0, 1fr)',
     gap: spacingVars['--spacing-4'],
     alignItems: 'start',
+    minWidth: 0,
     '@media (min-width: 1024px)': {
-      gridTemplateColumns: 'auto minmax(280px, 1fr)',
+      gridTemplateColumns: 'minmax(0, auto) minmax(min(100%, 280px), 1fr)',
     },
   },
   calendarDateChips: {
@@ -1096,14 +1121,15 @@ export const qtaskStyles = stylex.create({
     overflowX: 'auto',
     scrollSnapType: 'x mandatory',
     paddingBlock: spacingVars['--spacing-4'],
-    paddingInline: spacingVars['--spacing-5'],
+    paddingInline: spacingVars['--spacing-4'],
     width: '100%',
     minWidth: 0,
     alignItems: 'stretch',
-    '@media (min-width: 1024px)': {
+    '@media (min-width: 1200px)': {
       display: 'grid',
-      gridTemplateColumns: 'repeat(4, minmax(220px, 1fr))',
+      gridTemplateColumns: 'repeat(4, minmax(min(100%, 220px), 1fr))',
       scrollSnapType: 'none',
+      paddingInline: spacingVars['--spacing-5'],
     },
   },
   kanbanColumn: {
@@ -1112,7 +1138,7 @@ export const qtaskStyles = stylex.create({
     gap: spacingVars['--spacing-2'],
     flexGrow: 0,
     flexShrink: 0,
-    flexBasis: '280px',
+    flexBasis: 'min(85vw, 280px)',
     minWidth: 0,
     minHeight: '300px',
     scrollSnapAlign: 'start',
@@ -1126,7 +1152,7 @@ export const qtaskStyles = stylex.create({
     transitionProperty: 'border-color, background-color, box-shadow',
     transitionDuration: durationVars['--duration-fast'],
     transitionTimingFunction: easeVars['--ease-standard'],
-    '@media (min-width: 1024px)': {
+    '@media (min-width: 1200px)': {
       flexBasis: 'auto',
       scrollSnapAlign: 'none',
     },

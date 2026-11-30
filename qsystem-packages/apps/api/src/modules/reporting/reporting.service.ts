@@ -44,8 +44,44 @@ export interface TaskAnalyticsReport {
   workload: Array<{ assigneeId: string | null; name: string; active: number; total: number }>;
 }
 
+export interface ExecutiveDepartmentSummary {
+  id: string;
+  name: string;
+  type: string;
+  headcount: number;
+  totalTasks: number;
+  activeTasks: number;
+  overdueTasks: number;
+  completionRate: number;
+  href: string;
+}
+
+export interface ExecutiveDashboardReport {
+  generatedAt: string;
+  scope: 'SELF' | 'DEPARTMENT' | 'COMPANY';
+  tasks: TaskAnalyticsReport;
+  crm: CrmSummaryReport | null;
+  hrm: Awaited<ReturnType<HrmAnalyticsService['getDashboard']>> | null;
+  departments: ExecutiveDepartmentSummary[];
+  alerts: Array<{
+    id: string;
+    severity: 'info' | 'warning' | 'error';
+    label: string;
+    count: number;
+    href: string;
+  }>;
+  actions: Array<{
+    id: string;
+    label: string;
+    count: number;
+    href: string;
+  }>;
+}
+
 @Injectable()
 export class ReportingService {
+  private readonly inFlight = new Map<string, Promise<unknown>>();
+
   constructor(
     @Inject(PrismaService) private readonly prisma: PrismaService,
     @Inject(CacheService) private readonly cache: CacheService,
@@ -56,62 +92,82 @@ export class ReportingService {
     return process.env.NODE_ENV !== 'test' && process.env.REPORT_CACHE_ENABLED !== 'false';
   }
 
-  async crmSummary(viewer: ScopeViewer): Promise<CrmSummaryReport> {
-    const cacheKey = `report:crm:summary:${viewer.role}:${viewer.id}`;
+  private tenantKey(viewer: ScopeViewer): string {
+    return viewer.tenantId ?? 'qsystem-default';
+  }
+
+  private scopeCacheSegment(viewer: ScopeViewer): string {
+    return viewer.role === 'DIRECTOR' ? 'COMPANY' : `${viewer.role}:${viewer.id}`;
+  }
+
+  private async cachedSingleFlight<T>(cacheKey: string, ttlSec: number, compute: () => Promise<T>): Promise<T> {
     if (this.cacheEnabled()) {
-      const cached = await this.cache.get<CrmSummaryReport>(cacheKey);
+      const cached = await this.cache.get<T>(cacheKey);
       if (cached) return cached;
+      const pending = this.inFlight.get(cacheKey);
+      if (pending) return pending as Promise<T>;
     }
-
-    const result = await this.prisma.runAsUser(viewer, async (tx) => {
-      const groups = await tx.crmDeal.groupBy({
-        by: ['stage', 'probability', 'currency'],
-        _sum: { amountCents: true },
-        _count: { _all: true },
-      });
-
-      let pipelineCents = 0;
-      let wonCents = 0;
-      let dealCount = 0;
-      let currency = 'VND';
-
-      for (const group of groups) {
-        if (group.currency) currency = group.currency;
-        const amount = Number(group._sum.amountCents ?? 0);
-        dealCount += group._count._all;
-        if (WON_DEAL_STAGES.has(group.stage)) {
-          wonCents += amount;
-        }
-        if (!CLOSED_DEAL_STAGES.has(group.stage)) {
-          const prob = Math.max(0, Math.min(100, group.probability));
-          pipelineCents += Math.round((amount * prob) / 100);
-        }
+    const work = compute().then(async (result) => {
+      if (this.cacheEnabled()) {
+        await this.cache.set(cacheKey, result, ttlSec);
       }
-
-      return { currency, pipelineCents, wonCents, dealCount };
+      return result;
     });
-
     if (this.cacheEnabled()) {
-      await this.cache.set(cacheKey, result, 30);
+      this.inFlight.set(cacheKey, work);
+      try {
+        return await work;
+      } finally {
+        this.inFlight.delete(cacheKey);
+      }
     }
-    return result;
+    return work;
+  }
+
+  async crmSummary(viewer: ScopeViewer): Promise<CrmSummaryReport> {
+    const cacheKey = `report:${this.tenantKey(viewer)}:crm:summary:${this.scopeCacheSegment(viewer)}`;
+    return this.cachedSingleFlight(cacheKey, 30, async () => {
+      return this.prisma.runAsUser(viewer, async (tx) => {
+        const groups = await tx.crmDeal.groupBy({
+          by: ['stage', 'probability', 'currency'],
+          _sum: { amountCents: true },
+          _count: { _all: true },
+        });
+
+        let pipelineCents = 0;
+        let wonCents = 0;
+        let dealCount = 0;
+        let currency = 'VND';
+
+        for (const group of groups) {
+          if (group.currency) currency = group.currency;
+          const amount = Number(group._sum.amountCents ?? 0);
+          dealCount += group._count._all;
+          if (WON_DEAL_STAGES.has(group.stage)) {
+            wonCents += amount;
+          }
+          if (!CLOSED_DEAL_STAGES.has(group.stage)) {
+            const prob = Math.max(0, Math.min(100, group.probability));
+            pipelineCents += Math.round((amount * prob) / 100);
+          }
+        }
+
+        return { currency, pipelineCents, wonCents, dealCount };
+      });
+    });
   }
 
   async taskAnalytics(viewer: ScopeViewer): Promise<TaskAnalyticsReport> {
-    const cacheKey = `report:tasks:overview:${viewer.role}:${viewer.id}`;
-    if (this.cacheEnabled()) {
-      const cached = await this.cache.get<TaskAnalyticsReport>(cacheKey);
-      if (cached) return cached;
-    }
+    const cacheKey = `report:${this.tenantKey(viewer)}:tasks:overview:${this.scopeCacheSegment(viewer)}`;
+    return this.cachedSingleFlight(cacheKey, 30, async () => {
+      const now = new Date();
+      const todayStr = todayIsoDate();
+      const sixMonthsStart = new Date(Date.UTC(now.getFullYear(), now.getMonth() - 5, 1, 0, 0, 0));
+      const thisMonthKey = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
+      const lastMonth = new Date(now.getFullYear(), now.getMonth() - 1, 1);
+      const lastMonthKey = `${lastMonth.getFullYear()}-${String(lastMonth.getMonth() + 1).padStart(2, '0')}`;
 
-    const now = new Date();
-    const todayStr = todayIsoDate();
-    const sixMonthsStart = new Date(Date.UTC(now.getFullYear(), now.getMonth() - 5, 1, 0, 0, 0));
-    const thisMonthKey = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
-    const lastMonth = new Date(now.getFullYear(), now.getMonth() - 1, 1);
-    const lastMonthKey = `${lastMonth.getFullYear()}-${String(lastMonth.getMonth() + 1).padStart(2, '0')}`;
-
-    const result = await this.prisma.runAsUser(viewer, async (tx) => {
+      return this.prisma.runAsUser(viewer, async (tx) => {
       const [
         statusGroups,
         priorityGroups,
@@ -235,15 +291,116 @@ export class ReportingService {
           .sort((a, b) => b.active - a.active || b.total - a.total)
           .slice(0, 5),
       };
+      });
     });
-
-    if (this.cacheEnabled()) {
-      await this.cache.set(cacheKey, result, 30);
-    }
-    return result;
   }
 
   async hrmOverview(viewer: ScopeViewer, month?: string) {
     return this.hrmAnalytics.getDashboard(viewer, month);
+  }
+
+  async executiveDashboard(viewer: ScopeViewer, month?: string): Promise<ExecutiveDashboardReport> {
+    const cacheKey = `report:${this.tenantKey(viewer)}:executive:${this.scopeCacheSegment(viewer)}:${month ?? 'current'}`;
+    if (this.cacheEnabled()) {
+      const cached = await this.cache.get<ExecutiveDashboardReport>(cacheKey);
+      if (cached) return cached;
+    }
+
+    const todayStr = todayIsoDate();
+    const [tasks, crm, hrm, departments] = await Promise.all([
+      this.taskAnalytics(viewer),
+      viewer.role === 'EMPLOYEE' ? Promise.resolve(null) : this.crmSummary(viewer),
+      viewer.role === 'EMPLOYEE' ? Promise.resolve(null) : this.hrmOverview(viewer, month),
+      this.prisma.runAsUser(viewer, async (tx) => {
+        const [depts, userCounts, deptTaskTotals, deptTaskDone, deptTaskOverdue] = await Promise.all([
+          tx.department.findMany({
+            select: { id: true, name: true, type: true },
+            orderBy: { name: 'asc' },
+          }),
+          tx.user.groupBy({
+            by: ['departmentId'],
+            where: { status: 'ACTIVE', departmentId: { not: null } },
+            _count: { _all: true },
+          }),
+          tx.task.groupBy({
+            by: ['departmentId'],
+            where: { departmentId: { not: null } },
+            _count: { _all: true },
+          }),
+          tx.task.groupBy({
+            by: ['departmentId'],
+            where: { departmentId: { not: null }, status: 'Hoàn thành' },
+            _count: { _all: true },
+          }),
+          tx.task.groupBy({
+            by: ['departmentId'],
+            where: {
+              departmentId: { not: null },
+              status: { not: 'Hoàn thành' },
+              dueDate: { lt: todayStr },
+            },
+            _count: { _all: true },
+          }),
+        ]);
+        const headcountMap = new Map(userCounts.map((r) => [r.departmentId, r._count._all]));
+        const totalMap = new Map(deptTaskTotals.map((r) => [r.departmentId, r._count._all]));
+        const doneMap = new Map(deptTaskDone.map((r) => [r.departmentId, r._count._all]));
+        const overdueMap = new Map(deptTaskOverdue.map((r) => [r.departmentId, r._count._all]));
+
+        return depts.map((dept) => {
+          const totalTasks = totalMap.get(dept.id) ?? 0;
+          const doneTasks = doneMap.get(dept.id) ?? 0;
+          const overdueTasks = overdueMap.get(dept.id) ?? 0;
+          const activeTasks = Math.max(0, totalTasks - doneTasks);
+          return {
+            id: dept.id,
+            name: dept.name,
+            type: dept.type,
+            headcount: headcountMap.get(dept.id) ?? 0,
+            totalTasks,
+            activeTasks,
+            overdueTasks,
+            completionRate: totalTasks === 0 ? 0 : Math.round((doneTasks / totalTasks) * 100),
+            href: `/org?departmentId=${encodeURIComponent(dept.id)}`,
+          } satisfies ExecutiveDepartmentSummary;
+        });
+      }),
+    ]);
+    const overdue = tasks.overdue;
+    const pendingApprovals = tasks.byStatus['Chờ duyệt'] ?? 0;
+    const activeWorkload = tasks.workload.reduce((sum, row) => sum + row.active, 0);
+    const pendingLeaves = hrm?.attendanceAndLeave.pendingLeaves ?? 0;
+    const expiringContracts = hrm?.contracts.expiringSoon30Days.length ?? 0;
+    const scope = viewer.role === 'DIRECTOR' ? 'COMPANY' : viewer.role === 'MANAGER' ? 'DEPARTMENT' : 'SELF';
+    const alerts: ExecutiveDashboardReport['alerts'] = [
+      ...(overdue > 0
+        ? [{ id: 'overdue', severity: 'error' as const, label: 'Công việc quá hạn', count: overdue, href: '/?view=overdue' }]
+        : []),
+      ...(pendingLeaves > 0
+        ? [{ id: 'pending-leave', severity: 'warning' as const, label: 'Nghỉ phép chờ xử lý', count: pendingLeaves, href: '/org?muc=nghi-phep' }]
+        : []),
+      ...(expiringContracts > 0
+        ? [{ id: 'expiring-contracts', severity: 'warning' as const, label: 'Hợp đồng sắp hết hạn', count: expiringContracts, href: '/org' }]
+        : []),
+    ];
+    const actions: ExecutiveDashboardReport['actions'] = [
+      { id: 'approvals', label: 'Việc chờ phê duyệt', count: pendingApprovals, href: '/?view=pending' },
+      { id: 'workload', label: 'Việc đang mở', count: activeWorkload, href: '/tasks' },
+      ...(viewer.role === 'DIRECTOR' || viewer.role === 'MANAGER'
+        ? [{ id: 'payroll', label: 'Kỳ lương cần kiểm tra', count: hrm?.payroll.current?.status === 'DRAFT' ? 1 : 0, href: '/org?muc=bang-luong' }]
+        : []),
+    ];
+    const result = {
+      generatedAt: new Date().toISOString(),
+      scope,
+      tasks,
+      crm,
+      hrm,
+      departments,
+      alerts,
+      actions,
+    } satisfies ExecutiveDashboardReport;
+    if (this.cacheEnabled()) await this.cache.set(cacheKey, result, 15);
+    return result;
   }
 }

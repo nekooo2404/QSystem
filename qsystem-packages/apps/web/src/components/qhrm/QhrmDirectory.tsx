@@ -609,7 +609,15 @@ export function QhrmDirectory({ me }: { me: MeResponse }) {
   const [sampleLeaveDelta, setSampleLeaveDelta] = React.useState(0);
   const [extraDeptCounts, setExtraDeptCounts] = React.useState<Record<string, number>>({});
 
-  const [selectedId, setSelectedId] = React.useState<string | null>(null);
+  const initialDeptParam = searchParams?.get('departmentId') ?? null;
+  const [selectedId, setSelectedId] = React.useState<string | null>(initialDeptParam);
+  React.useEffect(() => {
+    const paramDept = searchParams?.get('departmentId') ?? null;
+    if (paramDept) {
+      setSelectedId(paramDept);
+      setPage(1);
+    }
+  }, [searchParams]);
   const [search, setSearch] = React.useState('');
   const [page, setPage] = React.useState(1);
   const [creating, setCreating] = React.useState(false);
@@ -1578,7 +1586,7 @@ export function QhrmDirectory({ me }: { me: MeResponse }) {
       />
 
       <div {...stylex.props(qhrmStyles.directoryGrid)}>
-        <aside aria-label="Phòng ban">
+        <aside aria-label="Phòng ban" {...stylex.props(qhrmStyles.deptAside)}>
           <Card padding={4} xstyle={qhrmStyles.deptSidebar}>
             <div {...stylex.props(qhrmStyles.deptSidebarHead)}>
               <Heading level={2}>Phòng ban</Heading>
@@ -1631,7 +1639,7 @@ export function QhrmDirectory({ me }: { me: MeResponse }) {
             ) : null}
 
             <ul {...stylex.props(qhrmStyles.deptList)}>
-              <li>
+              <li {...stylex.props(qhrmStyles.deptListItem)}>
                 <button
                   type="button"
                   aria-pressed={selectedId === null}
@@ -1655,9 +1663,10 @@ export function QhrmDirectory({ me }: { me: MeResponse }) {
               {orderedDepartments.map((department) => {
                 const isSelected = selectedId === department.id;
                 return (
-                  <li key={department.id}>
+                  <li key={department.id} {...stylex.props(qhrmStyles.deptListItem)}>
                     <button
                       type="button"
+                      title={department.name}
                       aria-pressed={isSelected}
                       onClick={() => selectDepartment(department.id)}
                       {...stylex.props(

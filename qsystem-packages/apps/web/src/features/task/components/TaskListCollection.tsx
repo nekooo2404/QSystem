@@ -5,6 +5,7 @@ import { Avatar } from '@astryxdesign/core/Avatar';
 import { Badge } from '@astryxdesign/core/Badge';
 import { Button } from '@astryxdesign/core/Button';
 import { Card } from '@astryxdesign/core/Card';
+import { CheckboxInput } from '@astryxdesign/core/CheckboxInput';
 import type { DropdownMenuOption } from '@astryxdesign/core/DropdownMenu';
 import { Heading } from '@astryxdesign/core/Heading';
 import { HStack } from '@astryxdesign/core/HStack';
@@ -17,6 +18,7 @@ import {
   TableHeader,
   TableHeaderCell,
   TableRow,
+  type TableDensity,
 } from '@astryxdesign/core/Table';
 import { Text } from '@astryxdesign/core/Text';
 import * as stylex from '@stylexjs/stylex';
@@ -66,6 +68,10 @@ export interface TaskListCollectionProps {
   onDeleteTask: (task: TaskViewItem) => void;
   onChangeView: (view: ViewId) => void;
   onChangePage: (page: number) => void;
+  selectedIds: ReadonlySet<string>;
+  onToggleTaskSelection: (id: string) => void;
+  onToggleAllVisible: (ids: string[]) => void;
+  tableDensity?: TableDensity;
 }
 
 export function TaskListCollection({
@@ -88,6 +94,10 @@ export function TaskListCollection({
   onDeleteTask,
   onChangeView,
   onChangePage,
+  selectedIds,
+  onToggleTaskSelection,
+  onToggleAllVisible,
+  tableDensity = 'balanced',
 }: TaskListCollectionProps): React.JSX.Element {
   return (
     <>
@@ -132,10 +142,19 @@ export function TaskListCollection({
               />
             </div>
           ) : (
-            <div {...stylex.props(qtaskStyles.tableScroll)}>
-              <Table density="balanced" dividers="rows" hasHover>
+            <div tabIndex={0} role="region" aria-label="Bảng danh sách công việc" {...stylex.props(qtaskStyles.tableScroll)}>
+              <Table density={tableDensity} dividers="rows" hasHover>
                 <TableHeader>
                   <TableRow isHeaderRow>
+                    <TableHeaderCell aria-label="Chọn công việc">
+                      <CheckboxInput
+                        size="sm"
+                        label="Chọn tất cả công việc trong trang"
+                        isLabelHidden
+                        value={paged.length > 0 && paged.every((task) => selectedIds.has(task.id))}
+                        onChange={() => onToggleAllVisible(paged.map((task) => task.id))}
+                      />
+                    </TableHeaderCell>
                     <TableHeaderCell>Mã</TableHeaderCell>
                     <TableHeaderCell>Công việc</TableHeaderCell>
                     <TableHeaderCell>Dự án</TableHeaderCell>
@@ -174,6 +193,18 @@ export function TaskListCollection({
                         data-selected={isSelected ? 'true' : undefined}
                         onClick={() => onSelectTask(task.id)}
                       >
+                        <TableCell>
+                          <span onClick={(event) => event.stopPropagation()}>
+                            <CheckboxInput
+                              size="sm"
+                              label={`Chọn ${task.title}`}
+                              isLabelHidden
+                              value={selectedIds.has(task.id)}
+                              isDisabled={pendingIds.has(task.id)}
+                              onChange={() => onToggleTaskSelection(task.id)}
+                            />
+                          </span>
+                        </TableCell>
                         <TableCell>
                           <Text type="code" size="sm" color="secondary" hasTabularNumbers>
                             {task.code}

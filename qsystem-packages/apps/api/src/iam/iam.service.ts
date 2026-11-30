@@ -5,6 +5,7 @@ import * as crypto from 'node:crypto';
 import * as jwt from 'jsonwebtoken';
 import { isProductionLike } from '../config/env.config';
 import { PrismaService } from '../prisma/prisma.service';
+import { listRolePermissions } from './policy-engine';
 
 export interface RequestViewer {
   id: string;
@@ -281,8 +282,11 @@ export class IamService {
     name: string;
     role: 'DIRECTOR' | 'MANAGER' | 'EMPLOYEE';
     departmentId: string | null;
+    tenantId: string;
     departmentName: string | null;
+    departmentType: 'GENERAL' | 'HR' | 'SALES' | 'FINANCE' | 'ENGINEERING' | 'OPERATIONS';
     managedDepartmentIds: string[];
+    permissions: string[];
     avatarUrl: string | null;
   }> {
     // Guard-attached identity is required — a missing viewer (no/invalid
@@ -298,7 +302,8 @@ export class IamService {
           avatarUrl: true,
           role: true,
           departmentId: true,
-          department: { select: { name: true } },
+          tenantId: true,
+          department: { select: { name: true, type: true } },
           managedDepartments: { select: { id: true } },
         },
       }),
@@ -310,8 +315,11 @@ export class IamService {
       name: user.name,
       role: user.role,
       departmentId: user.departmentId,
+      tenantId: user.tenantId ?? 'qsystem-default',
       departmentName: user.department?.name ?? null,
+      departmentType: user.department?.type ?? 'GENERAL',
       managedDepartmentIds: user.managedDepartments.map((d) => d.id),
+      permissions: listRolePermissions(user.role),
       avatarUrl: user.avatarUrl ?? null,
     };
   }

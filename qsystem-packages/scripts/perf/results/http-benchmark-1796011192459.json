@@ -1,0 +1,99 @@
+{
+  "measuredAt": "2026-11-30T04:01:07.474Z",
+  "node": "v24.19.0",
+  "baseUrl": "http://127.0.0.1:3001",
+  "distinctUsers": 500,
+  "waves": 3,
+  "targets": {
+    "readP95Ms": 300,
+    "writeP95Ms": 500,
+    "dashboardP95Ms": 1000,
+    "http5xxRatePct": 0.1,
+    "dataIntegrityPct": 100
+  },
+  "phases": [
+    {
+      "phase": "cold_cache",
+      "distinctUsers": 500,
+      "totalRequests": 2323,
+      "http5xx": 0,
+      "http5xxPct": 0,
+      "dataIntegrityPct": 100,
+      "readMs": {
+        "p50": 949,
+        "p95": 2024.4,
+        "max": 2207.2
+      },
+      "writeMs": {
+        "p50": 1367.4,
+        "p95": 4898.1,
+        "max": 5052.6
+      },
+      "dashboardMs": {
+        "p50": 774.1,
+        "p95": 2068.6,
+        "max": 2377.2
+      },
+      "failureSamples": []
+    },
+    {
+      "phase": "warm_cache_wave_1",
+      "distinctUsers": 500,
+      "totalRequests": 2323,
+      "http5xx": 0,
+      "http5xxPct": 0,
+      "dataIntegrityPct": 100,
+      "readMs": {
+        "p50": 697.8,
+        "p95": 1458.5,
+        "max": 2554.1
+      },
+      "writeMs": {
+        "p50": 532.2,
+        "p95": 3808.2,
+        "max": 4703.6
+      },
+      "dashboardMs": {
+        "p50": 117.9,
+        "p95": 1515.7,
+        "max": 3474.5
+      },
+      "failureSamples": []
+    },
+    {
+      "phase": "warm_cache_wave_2",
+      "distinctUsers": 500,
+      "totalRequests": 2323,
+      "http5xx": 0,
+      "http5xxPct": 0,
+      "dataIntegrityPct": 100,
+      "readMs": {
+        "p50": 1135.6,
+        "p95": 1905.9,
+        "max": 3551.6
+      },
+      "writeMs": {
+        "p50": 637.8,
+        "p95": 6681.5,
+        "max": 7201.3
+      },
+      "dashboardMs": {
+        "p50": 102.9,
+        "p95": 3211.9,
+        "max": 3901
+      },
+      "failureSamples": []
+    }
+  ],
+  "sloFailures": [
+    "cold_cache read p95=2024.4ms >= 300ms",
+    "cold_cache write p95=4898.1ms >= 500ms",
+    "cold_cache dashboard p95=2068.6ms >= 1000ms",
+    "warm_cache_wave_1 read p95=1458.5ms >= 300ms",
+    "warm_cache_wave_1 write p95=3808.2ms >= 500ms",
+    "warm_cache_wave_1 dashboard p95=1515.7ms >= 1000ms",
+    "warm_cache_wave_2 read p95=1905.9ms >= 300ms",
+    "warm_cache_wave_2 write p95=6681.5ms >= 500ms",
+    "warm_cache_wave_2 dashboard p95=3211.9ms >= 1000ms"
+  ]
+}

@@ -26,8 +26,8 @@ export interface CrmSummary {
 export interface HrmDashboardSummary {
   payroll?: {
     current?: {
-      totalGrossVnd?: number;
-      totalNetVnd?: number;
+      totalGrossVnd?: number | string;
+      totalNetVnd?: number | string;
     } | null;
   };
   attendanceAndLeave?: {
@@ -50,6 +50,8 @@ export interface RoleDashboardProps {
   completionPct: number;
   role?: string;
   departmentName?: string | null;
+  departmentType?: string | null;
+  permissions?: readonly string[];
   onSelectTask: (task: TaskViewItem) => void;
   isOverdue: (task: TaskViewItem) => boolean;
 }
@@ -63,12 +65,36 @@ export interface PersonaConfig {
   actions: Array<{ label: string; href: string; icon: React.ReactNode }>;
 }
 
-export function resolvePersona(role?: string, departmentName?: string | null): DashboardPersona {
-  const department = (departmentName ?? '').toLocaleLowerCase('vi-VN');
-  if (department.includes('nhân sự') || department.includes('hr')) return 'hr';
-  if (department.includes('kinh doanh') || department.includes('sales')) return 'sales';
-  if (role === 'DIRECTOR') return 'director';
-  if (role === 'MANAGER') return 'manager';
+export function resolvePersona(
+  contextOrRole?:
+    | string
+    | {
+        role?: string;
+        departmentName?: string | null;
+        departmentType?: string | null;
+        permissions?: readonly string[];
+      },
+  legacyDepartmentName?: string | null,
+): DashboardPersona {
+  const context =
+    typeof contextOrRole === 'string'
+      ? { role: contextOrRole, departmentName: legacyDepartmentName }
+      : (contextOrRole ?? {});
+  const departmentType = context.departmentType?.toUpperCase();
+  if (departmentType === 'HR') return 'hr';
+  if (departmentType === 'SALES') return 'sales';
+  if (context.permissions?.includes('hrm.profile.write')) return 'hr';
+  if (context.permissions?.includes('crm.write')) return 'sales';
+  // Compatibility for older callers that have not migrated to the enriched
+  // /me contract yet. Once departmentType or permissions is present, names
+  // are deliberately ignored and cannot influence persona selection.
+  if (context.departmentType === undefined && context.permissions === undefined) {
+    const legacyName = (context.departmentName ?? '').toLocaleLowerCase('vi-VN');
+    if (legacyName.includes('nhân sự') || legacyName.includes('hr')) return 'hr';
+    if (legacyName.includes('kinh doanh') || legacyName.includes('sales')) return 'sales';
+  }
+  if (context.role === 'DIRECTOR') return 'director';
+  if (context.role === 'MANAGER') return 'manager';
   return 'employee';
 }
 
@@ -138,14 +164,15 @@ export function getPersonaConfig(persona: DashboardPersona): PersonaConfig {
   return { persona, ...base[persona] };
 }
 
-export function formatVnd(value?: number): string {
-  if (!Number.isFinite(value)) return 'Chưa có dữ liệu';
+export function formatVnd(value?: number | string | bigint | null): string {
+  const numericValue = typeof value === 'bigint' ? Number(value) : Number(value);
+  if (!Number.isFinite(numericValue)) return 'Chưa có dữ liệu';
   return new Intl.NumberFormat('vi-VN', {
     style: 'currency',
     currency: 'VND',
     maximumFractionDigits: 0,
-    notation: Math.abs(value as number) >= 1_000_000_000 ? 'compact' : 'standard',
-  }).format(value as number);
+    notation: Math.abs(numericValue) >= 1_000_000_000 ? 'compact' : 'standard',
+  }).format(numericValue);
 }
 
 export function getPriorityWeight(task: TaskViewItem): number {

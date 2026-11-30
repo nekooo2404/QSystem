@@ -20,12 +20,25 @@ import { apiFetch } from '../../../lib/api/client';
 import { useSession } from '../../../lib/auth/session-context';
 import {
   useOptionalTheme,
+  type TextScalePreference,
   type ThemePreference,
   type ThemePresetSlug,
 } from '../../../lib/theme';
 import { settingStyles } from './setting.styles';
 
 type SettingSection = 'giao-dien' | 'bao-mat' | 'thong-bao';
+
+const TEXT_SCALE_OPTIONS: ReadonlyArray<{
+  id: TextScalePreference;
+  label: string;
+  sample: string;
+  description: string;
+}> = [
+  { id: 'compact', label: 'Nhỏ (90%)', sample: 'Aa', description: 'Hiển thị nhiều thông tin hơn trên màn hình nhỏ' },
+  { id: 'normal', label: 'Mặc định (100%)', sample: 'Aa', description: 'Tỷ lệ tiêu chuẩn, đồng bộ theo cỡ chữ hệ thống' },
+  { id: 'large', label: 'Lớn (112,5%)', sample: 'Aa', description: 'Dễ đọc hơn khi làm việc lâu trên màn hình lớn' },
+  { id: 'xlarge', label: 'Rất lớn (125%)', sample: 'Aa', description: 'Tối ưu khả năng đọc và hỗ trợ thị lực' },
+];
 
 const COLOR_MODE_OPTIONS: ReadonlyArray<{
   id: ThemePreference;
@@ -221,6 +234,40 @@ function SettingPageContent() {
                             {option.description}
                           </Text>
                         </div>
+                      </button>
+                    );
+                  })}
+                </div>
+              </VStack>
+            </Card>
+
+            <Card padding={5} xstyle={settingStyles.sectionCard}>
+              <VStack gap={4}>
+                <VStack gap={1}>
+                  <Heading level={2}>Cỡ chữ hiển thị</Heading>
+                  <Text as="p" type="supporting" color="secondary">
+                    Điều chỉnh tỷ lệ chữ phù hợp với mắt và kích thước màn hình. Hệ thống vẫn tôn trọng cài đặt cỡ chữ của hệ điều hành và phóng to trình duyệt.
+                  </Text>
+                </VStack>
+
+                <div className="sapphire-theme-grid" role="radiogroup" aria-label="Cỡ chữ hiển thị">
+                  {TEXT_SCALE_OPTIONS.map((option) => {
+                    const checked = themeCtx.textScale === option.id;
+                    return (
+                      <button
+                        key={option.id}
+                        type="button"
+                        role="radio"
+                        aria-checked={checked}
+                        className="sapphire-theme-card"
+                        onClick={() => themeCtx.setTextScale(option.id)}
+                      >
+                        <Text as="span" size="lg" weight="semibold">
+                          {option.sample} · {option.label}
+                        </Text>
+                        <Text as="span" type="supporting" color="secondary">
+                          {option.description}
+                        </Text>
                       </button>
                     );
                   })}

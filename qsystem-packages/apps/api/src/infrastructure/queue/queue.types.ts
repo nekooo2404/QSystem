@@ -1,3 +1,4 @@
+import type { Prisma } from '@prisma/client';
 import type { DomainEventEnvelope } from '@qsystem/domain-events';
 
 export interface QueueLimits {
@@ -55,8 +56,14 @@ export async function runWithConcurrency<T>(
  */
 export interface DomainEventConsumer {
   readonly consumerName: string;
+  /**
+   * When true, `OutboxEventDispatcher` executes `handle(event, tx)` and marks
+   * `domain_event_deliveries` as `PROCESSED` inside a single PostgreSQL
+   * transaction so internal DB side effects and inbox state commit atomically.
+   */
+  readonly transactional?: boolean;
   supports(eventType: string): boolean;
-  handle(event: DomainEventEnvelope): Promise<void>;
+  handle(event: DomainEventEnvelope, tx?: Prisma.TransactionClient): Promise<void>;
 }
 
 /**

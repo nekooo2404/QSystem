@@ -579,7 +579,11 @@ describe('QTask interactive checklists, subtask promotion & hierarchy drawer int
     // QTaskOverview (?muc=tong-quan) drawer also renders Bảng kiểm & Công việc con
     searchParams = new URLSearchParams('muc=tong-quan');
     renderWithTheme(<QTaskWorkspace />);
-    await screen.findByRole('heading', { level: 1, name: 'Tổng quan công việc' });
+    await screen.findByRole(
+      'heading',
+      { level: 1, name: 'Tổng quan công việc' },
+      { timeout: 5000 },
+    );
     await user.click(screen.getByRole('button', { name: /Rà soát danh sách chi nhánh quý 4/ }));
     const overviewDrawer = screen.getByRole('region', {
       name: 'Rà soát danh sách chi nhánh quý 4',

@@ -10,6 +10,7 @@ export interface ScopeViewer {
   role: ScopeRole;
   managedDepartmentIds: string[];
   departmentId?: string | null;
+  tenantId?: string | null;
 }
 
 export const SCOPED_ACCESS_DENIED =

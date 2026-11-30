@@ -7,6 +7,8 @@ import {
   Calendar,
   CheckCircle2,
   CheckSquare,
+  ChevronLeft,
+  ChevronRight,
   CreditCard,
   Download,
   FileSpreadsheet,
@@ -14,6 +16,7 @@ import {
   Lock,
   Plus,
   Save,
+  Search,
   ShieldCheck,
 } from 'lucide-react';
 import { Badge, type BadgeVariant } from '@astryxdesign/core/Badge';
@@ -63,6 +66,40 @@ function defaultMonthString(): string {
   return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
 }
 
+const PAYROLL_POLICY_RULES: ReadonlyArray<{
+  id: string;
+  label: string;
+  value: string;
+  detail: string;
+}> = [
+  {
+    id: 'emp-ins',
+    label: 'BH người lao động',
+    value: '10,5%',
+    detail: 'BHXH 8% · BHYT 1,5% · BHTN 1%',
+  },
+  {
+    id: 'er-ins',
+    label: 'BH doanh nghiệp',
+    value: '21,5%',
+    detail: 'BHXH 17,5% · BHYT 3% · BHTN 1%',
+  },
+  {
+    id: 'ot-rate',
+    label: 'Hệ số tăng ca (OT)',
+    value: '150% / 200% / 300%',
+    detail: 'Ngày thường · Cuối tuần · Lễ, Tết',
+  },
+  {
+    id: 'pit-tax',
+    label: 'Thuế TNCN lũy tiến',
+    value: '7 bậc (5%–35%)',
+    detail: 'Giảm trừ 11 tr + 4,4 tr/NPT',
+  },
+];
+
+const PAYROLL_PAGE_SIZE = 10;
+
 export interface QhrmPayrollProps {
   me: MeResponse;
 }
@@ -74,9 +111,12 @@ export function QhrmPayroll({ me }: QhrmPayrollProps) {
   const [month, setMonth] = React.useState(defaultMonthString);
   const [period, setPeriod] = React.useState<HrmPayrollPeriodItem | null>(null);
   const [payslips, setPayslips] = React.useState<HrmPayslipItem[]>([]);
+  const [history, setHistory] = React.useState<NonNullable<Awaited<ReturnType<typeof getHrmPayroll>>['history']>>([]);
   const [loading, setLoading] = React.useState(true);
   const [generating, setGenerating] = React.useState(false);
   const [updatingStatus, setUpdatingStatus] = React.useState(false);
+  const [searchQuery, setSearchQuery] = React.useState('');
+  const [page, setPage] = React.useState(1);
 
   const [selectedSlipId, setSelectedSlipId] = React.useState<string | null>(null);
   const [baseDraft, setBaseDraft] = React.useState('0');
@@ -94,14 +134,33 @@ export function QhrmPayroll({ me }: QhrmPayrollProps) {
       .then((res) => {
         setPeriod(res.period);
         setPayslips(res.payslips);
+        setHistory(res.history ?? []);
       })
       .catch((err) => toast.error(errMsg(err)))
       .finally(() => setLoading(false));
   }, []);
 
   React.useEffect(() => {
+    setPage(1);
     loadPayroll(month);
   }, [month, loadPayroll]);
+
+  const filteredPayslips = React.useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    if (!q) return payslips;
+    return payslips.filter((slip) =>
+      `${slip.employeeName} ${slip.employeeCode ?? ''} ${slip.departmentName ?? ''}`
+        .toLowerCase()
+        .includes(q),
+    );
+  }, [payslips, searchQuery]);
+
+  const totalPages = Math.max(1, Math.ceil(filteredPayslips.length / PAYROLL_PAGE_SIZE));
+  const safePage = Math.min(page, totalPages);
+  const visiblePayslips = React.useMemo(() => {
+    const start = (safePage - 1) * PAYROLL_PAGE_SIZE;
+    return filteredPayslips.slice(start, start + PAYROLL_PAGE_SIZE);
+  }, [filteredPayslips, safePage]);
 
   const selectedSlip = React.useMemo(
     () => (selectedSlipId ? (payslips.find((s) => s.id === selectedSlipId) ?? null) : null),
@@ -123,6 +182,7 @@ export function QhrmPayroll({ me }: QhrmPayrollProps) {
       const res = await generateHrmPayroll(month);
       setPeriod(res.period);
       setPayslips(res.payslips);
+      setHistory(res.history ?? []);
       toast.success(`Đã tính bảng lương tháng ${month} (${res.payslips.length} phiếu lương)`);
     } catch (err) {
       toast.error(errMsg(err));
@@ -137,6 +197,7 @@ export function QhrmPayroll({ me }: QhrmPayrollProps) {
       const res = await updateHrmPayrollStatus(month, nextStatus);
       setPeriod(res.period);
       setPayslips(res.payslips);
+      setHistory(res.history ?? []);
       toast.success(
         nextStatus === 'FINALIZED'
           ? `Đã chốt bảng lương tháng ${month}`
@@ -253,10 +314,10 @@ export function QhrmPayroll({ me }: QhrmPayrollProps) {
     () =>
       payslips.reduce(
         (acc, s) => {
-          acc.gross += s.grossSalaryVnd;
-          acc.net += s.netSalaryVnd;
-          acc.erIns += s.erInsuranceTotalVnd;
-          acc.pit += s.pitTaxVnd;
+          acc.gross += Number(s.grossSalaryVnd);
+          acc.net += Number(s.netSalaryVnd);
+          acc.erIns += Number(s.erInsuranceTotalVnd);
+          acc.pit += Number(s.pitTaxVnd);
           return acc;
         },
         { gross: 0, net: 0, erIns: 0, pit: 0 },
@@ -270,7 +331,7 @@ export function QhrmPayroll({ me }: QhrmPayrollProps) {
     <div style={{ display: 'grid', gap: 16 }}>
       <PageHeader
         title="Bảng lương & Phiếu lương"
-        subtitle="Tính lương theo Luật Việt Nam: BHXH 8% · BHYT 1.5% · BHTN 1% (NLĐ), 21.5% (DN), OT 150%/200%/300%, giảm trừ gia cảnh 11tr + 4.4tr/NPT và thuế TNCN lũy tiến 7 bậc."
+        subtitle="Tổng hợp kỳ lương, khấu trừ bảo hiểm và thuế TNCN theo quy định Luật Lao động Việt Nam."
         actions={
           <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
             <input
@@ -284,10 +345,22 @@ export function QhrmPayroll({ me }: QhrmPayrollProps) {
               style={{ width: 'auto' }}
             />
             {period ? (
-              <Badge
-                variant={statusBadgeVariant(period.status)}
-                label={HRM_PAYROLL_STATUS_LABELS[period.status]}
-              />
+              <>
+                <Badge
+                  variant={statusBadgeVariant(period.status)}
+                  label={HRM_PAYROLL_STATUS_LABELS[period.status]}
+                />
+                <Badge
+                  variant="neutral"
+                  label={
+                    period.totalsScope === 'COMPANY'
+                      ? 'Phạm vi: Toàn công ty'
+                      : period.totalsScope === 'DEPARTMENT'
+                        ? 'Phạm vi: Phòng ban'
+                        : 'Phạm vi: Cá nhân'
+                  }
+                />
+              </>
             ) : null}
             {canManage && (!period || period.status === 'DRAFT') ? (
               <Button
@@ -337,6 +410,42 @@ export function QhrmPayroll({ me }: QhrmPayrollProps) {
           </div>
         }
       />
+
+      <Card padding={4}>
+        <div
+          aria-label="Thông số tính lương theo Luật Việt Nam"
+          style={{
+            display: 'grid',
+            gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 210px), 1fr))',
+            gap: 12,
+          }}
+        >
+          {PAYROLL_POLICY_RULES.map((rule) => (
+            <div
+              key={rule.id}
+              style={{
+                display: 'grid',
+                gap: 4,
+                padding: '10px 12px',
+                borderRadius: 'var(--radius-element, 8px)',
+                border: '1px solid var(--color-border)',
+                background: 'var(--color-background-muted)',
+                minWidth: 0,
+              }}
+            >
+              <Text type="supporting" color="secondary">
+                {rule.label}
+              </Text>
+              <Text size="base" weight="semibold" hasTabularNumbers>
+                {rule.value}
+              </Text>
+              <Text type="supporting" color="secondary" hasTabularNumbers>
+                {rule.detail}
+              </Text>
+            </div>
+          ))}
+        </div>
+      </Card>
 
       <Banner
         status="info"
@@ -388,6 +497,7 @@ export function QhrmPayroll({ me }: QhrmPayrollProps) {
         <div
           style={{
             display: 'flex',
+            flexWrap: 'wrap',
             alignItems: 'center',
             justifyContent: 'space-between',
             gap: 12,
@@ -395,19 +505,40 @@ export function QhrmPayroll({ me }: QhrmPayrollProps) {
             borderBottom: '1px solid var(--color-border)',
           }}
         >
-          <Heading level={2}>{`Bảng lương tháng ${month.split('-').reverse().join('/')}`}</Heading>
-          {period ? (
-            <Badge
-              variant={statusBadgeVariant(period.status)}
-              label={HRM_PAYROLL_STATUS_LABELS[period.status]}
-            />
+          <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap', minWidth: 0 }}>
+            <Heading level={2}>{`Bảng lương tháng ${month.split('-').reverse().join('/')}`}</Heading>
+            {period ? (
+              <Badge
+                variant={statusBadgeVariant(period.status)}
+                label={HRM_PAYROLL_STATUS_LABELS[period.status]}
+              />
+            ) : null}
+          </div>
+          {payslips.length > 0 ? (
+            <div style={{ flex: '0 1 240px', width: 'min(100%, 240px)', minWidth: 0 }}>
+              <TextInput
+                type="search"
+                label="Tìm nhân sự trong bảng lương"
+                isLabelHidden
+                size="sm"
+                width="100%"
+                hasClear
+                startIcon={<Search size={14} strokeWidth={1.6} aria-hidden="true" />}
+                value={searchQuery}
+                onChange={(val) => {
+                  setSearchQuery(val);
+                  setPage(1);
+                }}
+                placeholder="Tìm nhân sự, phòng ban"
+              />
+            </div>
           ) : null}
         </div>
         {loading ? (
           <div style={{ padding: 20 }}>
             <WorkspaceSkeleton
               kpiCount={0}
-              tableColumns={['Nhân sự', 'Công', 'Gross', 'BH NLĐ', 'Thực lĩnh (Net)']}
+              tableColumns={['Nhân sự', 'Công & OT', 'Thu nhập (Gross)', 'Khấu trừ', 'Thực lĩnh (Net)', 'Thao tác']}
               rows={4}
               label="Đang tải bảng lương"
             />
@@ -435,76 +566,179 @@ export function QhrmPayroll({ me }: QhrmPayrollProps) {
               ) : undefined
             }
           />
+        ) : filteredPayslips.length === 0 ? (
+          <EmptyState
+            inline
+            icon={<Search size={20} strokeWidth={1.6} aria-hidden="true" />}
+            title="Không tìm thấy phiếu lương phù hợp"
+            description="Thử từ khóa khác theo tên nhân sự, mã nhân viên hoặc phòng ban."
+            action={
+              <Button
+                variant="secondary"
+                size="sm"
+                label="Xóa từ khóa"
+                onClick={() => {
+                  setSearchQuery('');
+                  setPage(1);
+                }}
+              />
+            }
+          />
         ) : (
-          <div
-            tabIndex={0}
-            role="region"
-            aria-labelledby={tableCaptionId}
-            className="qhrm-responsive-table-wrap"
-          >
-            <table className="qhrm-data-table">
-              <caption id={tableCaptionId} className="qsocial-sr-only">
-                Bảng lương tháng {month}
-              </caption>
-              <thead>
-                <tr>
-                  <th scope="col">Nhân sự</th>
-                  <th scope="col">Công</th>
-                  <th scope="col">Lương cơ bản</th>
-                  <th scope="col">Phụ cấp</th>
-                  <th scope="col">Lương OT</th>
-                  <th scope="col">Thưởng</th>
-                  <th scope="col">Tổng Gross</th>
-                  <th scope="col">BH NLĐ (10.5%)</th>
-                  <th scope="col">Thuế TNCN</th>
-                  <th scope="col">Thực lĩnh (Net)</th>
-                  <th scope="col">Thao tác</th>
-                </tr>
-              </thead>
-              <tbody>
-                {payslips.map((slip) => (
-                  <tr key={slip.id} className="qs-deferred-row">
-                    <th scope="row">
-                      <div style={{ fontWeight: 600 }}>{slip.employeeName}</div>
-                      <Text as="span" size="sm" color="secondary">
-                        {[slip.employeeCode, slip.departmentName].filter(Boolean).join(' · ') ||
-                          'Nhân sự'}
-                      </Text>
-                    </th>
-                    <td data-label="Công">
-                      {slip.workedDays}/{slip.standardWorkDays}
-                      {slip.otHours > 0 ? (
-                        <div>
-                          <Text as="span" size="sm" color="secondary">
-                            OT {slip.otHours}h ({slip.otWeightedHours}h quy đổi)
-                          </Text>
-                        </div>
-                      ) : null}
-                    </td>
-                    <td data-label="Lương cơ bản">{formatVnd(slip.baseSalaryVnd)}</td>
-                    <td data-label="Phụ cấp">{formatVnd(slip.allowanceVnd)}</td>
-                    <td data-label="Lương OT">{formatVnd(slip.overtimePayVnd)}</td>
-                    <td data-label="Thưởng">{formatVnd(slip.bonusVnd)}</td>
-                    <td data-label="Tổng Gross" style={{ fontWeight: 600 }}>{formatVnd(slip.grossSalaryVnd)}</td>
-                    <td data-label="BH NLĐ (10.5%)">{formatVnd(slip.empInsuranceTotalVnd)}</td>
-                    <td data-label="Thuế TNCN">{formatVnd(slip.pitTaxVnd)}</td>
-                    <td data-label="Thực lĩnh (Net)" style={{ fontWeight: 700 }}>{formatVnd(slip.netSalaryVnd)}</td>
-                    <td data-label="Thao tác">
-                      <Button
-                        variant="ghost"
-                        size="sm"
-                        icon={<FileSpreadsheet size={14} aria-hidden="true" />}
-                        label="Phiếu lương"
-                        onClick={() => setSelectedSlipId(slip.id)}
-                      />
-                    </td>
+          <>
+            <div
+              tabIndex={0}
+              role="region"
+              aria-labelledby={tableCaptionId}
+              style={{ overflowX: 'auto', maxInlineSize: '100%' }}
+            >
+              <table className="qhrm-data-table" style={{ width: '100%' }}>
+                <caption id={tableCaptionId} className="qsocial-sr-only">
+                  Bảng lương tháng {month}
+                </caption>
+                <thead>
+                  <tr>
+                    <th scope="col">Nhân sự</th>
+                    <th scope="col">Công &amp; OT</th>
+                    <th scope="col">Thu nhập (Gross)</th>
+                    <th scope="col">Khấu trừ</th>
+                    <th scope="col">Thực lĩnh (Net)</th>
+                    <th scope="col" style={{ textAlign: 'right' }}>Thao tác</th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+                </thead>
+                <tbody>
+                  {visiblePayslips.map((slip) => {
+                    const totalDeductions =
+                      Number(slip.empInsuranceTotalVnd ?? 0) +
+                      Number(slip.pitTaxVnd ?? 0) +
+                      Number(slip.otherDeductionVnd ?? 0);
+                    const extras = [
+                      Number(slip.allowanceVnd ?? 0) > 0 ? `PC ${formatVnd(slip.allowanceVnd)}` : null,
+                      Number(slip.overtimePayVnd ?? 0) > 0 ? `OT ${formatVnd(slip.overtimePayVnd)}` : null,
+                      Number(slip.bonusVnd ?? 0) > 0 ? `Thưởng ${formatVnd(slip.bonusVnd)}` : null,
+                    ].filter(Boolean);
+                    return (
+                      <tr key={slip.id}>
+                        <th scope="row">
+                          <div style={{ fontWeight: 600 }}>{slip.employeeName}</div>
+                          <Text as="span" type="supporting" color="secondary">
+                            {[slip.employeeCode, slip.departmentName].filter(Boolean).join(' · ') ||
+                              'Nhân sự'}
+                          </Text>
+                        </th>
+                        <td data-label="Công & OT">
+                          <div style={{ fontWeight: 500 }}>
+                            {slip.workedDays}/{slip.standardWorkDays} ngày
+                          </div>
+                          {slip.otHours > 0 ? (
+                            <Text as="span" type="supporting" color="secondary">
+                              {`+${slip.otHours}h OT (${slip.otWeightedHours}h quy đổi)`}
+                            </Text>
+                          ) : null}
+                        </td>
+                        <td data-label="Thu nhập (Gross)">
+                          <div style={{ fontWeight: 600 }}>{formatVnd(slip.grossSalaryVnd)}</div>
+                          <Text as="span" type="supporting" color="secondary">
+                            {extras.length > 0
+                              ? `CB ${formatVnd(slip.baseSalaryVnd)} · ${extras.join(' · ')}`
+                              : `Lương CB ${formatVnd(slip.baseSalaryVnd)}`}
+                          </Text>
+                        </td>
+                        <td data-label="Khấu trừ">
+                          <div style={{ fontWeight: 500 }}>{formatVnd(totalDeductions)}</div>
+                          <Text as="span" type="supporting" color="secondary">
+                            {`BH ${formatVnd(slip.empInsuranceTotalVnd)} · TNCN ${formatVnd(slip.pitTaxVnd)}`}
+                          </Text>
+                        </td>
+                        <td data-label="Thực lĩnh (Net)" style={{ fontWeight: 700 }}>
+                          {formatVnd(slip.netSalaryVnd)}
+                        </td>
+                        <td data-label="Thao tác" style={{ textAlign: 'right', whiteSpace: 'nowrap' }}>
+                          <Button
+                            variant="ghost"
+                            size="sm"
+                            icon={<FileSpreadsheet size={14} aria-hidden="true" />}
+                            label="Phiếu lương"
+                            onClick={() => setSelectedSlipId(slip.id)}
+                          />
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+
+            {filteredPayslips.length > PAYROLL_PAGE_SIZE ? (
+              <div
+                style={{
+                  display: 'flex',
+                  flexWrap: 'wrap',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  gap: 12,
+                  padding: '12px 20px',
+                  borderTop: '1px solid var(--color-border)',
+                }}
+              >
+                <Text type="supporting" color="secondary" hasTabularNumbers>
+                  {`Hiển thị ${(safePage - 1) * PAYROLL_PAGE_SIZE + 1}–${Math.min(
+                    safePage * PAYROLL_PAGE_SIZE,
+                    filteredPayslips.length,
+                  )} trên ${filteredPayslips.length} phiếu lương`}
+                </Text>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                  <Button
+                    variant="secondary"
+                    size="sm"
+                    icon={<ChevronLeft size={14} aria-hidden="true" />}
+                    label="Trước"
+                    isDisabled={safePage <= 1}
+                    onClick={() => setPage((p) => Math.max(1, p - 1))}
+                  />
+                  <Text type="supporting" color="secondary" hasTabularNumbers>
+                    {`Trang ${safePage} / ${totalPages}`}
+                  </Text>
+                  <Button
+                    variant="secondary"
+                    size="sm"
+                    icon={<ChevronRight size={14} aria-hidden="true" />}
+                    label="Sau"
+                    isDisabled={safePage >= totalPages}
+                    onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
+                  />
+                </div>
+              </div>
+            ) : null}
+          </>
         )}
       </Card>
+
+      {period && history.length > 0 ? (
+        <Card padding={5}>
+          <Heading level={2}>Lịch sử thay đổi kỳ lương</Heading>
+          <Text type="supporting" color="secondary">
+            Mọi lần tính, chỉnh sửa và chuyển trạng thái đều được ghi nhận cùng người thực hiện.
+          </Text>
+          <div style={{ display: 'grid', gap: 8, marginTop: 12 }}>
+            {history.map((entry) => (
+              <div key={entry.id} style={{ display: 'flex', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap' }}>
+                <Text size="sm">
+                  {entry.action === 'STATUS_CHANGE'
+                    ? `Chuyển ${entry.fromStatus ? (HRM_PAYROLL_STATUS_LABELS[entry.fromStatus as keyof typeof HRM_PAYROLL_STATUS_LABELS] ?? entry.fromStatus) : '—'} → ${entry.toStatus ? (HRM_PAYROLL_STATUS_LABELS[entry.toStatus as keyof typeof HRM_PAYROLL_STATUS_LABELS] ?? entry.toStatus) : '—'}`
+                    : entry.action === 'UPDATE_PAYSLIP'
+                      ? 'Cập nhật phiếu lương'
+                      : 'Tính lại bảng lương'}
+                  {` · ${entry.actor}`}
+                </Text>
+                <Text type="supporting" color="secondary" hasTabularNumbers>
+                  {new Date(entry.createdAt).toLocaleString('vi-VN')}
+                </Text>
+              </div>
+            ))}
+          </div>
+        </Card>
+      ) : null}
 
       <Card padding={5}>
         <div style={{ display: 'grid', gap: 16 }}>

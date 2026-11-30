@@ -50,12 +50,12 @@ const USER_COUNT = Math.max(12, Math.min(500, Number(process.env.PERF_USER_COUNT
 const MANIFEST_PATH = path.resolve(process.cwd(), 'scripts/perf/.perf-users.json');
 
 const DEPARTMENTS = [
-  { key: 'eng', name: 'Perf-Engineering' },
-  { key: 'sales', name: 'Perf-Sales' },
-  { key: 'hrm', name: 'Perf-HRM' },
-  { key: 'fin', name: 'Perf-Finance' },
-  { key: 'ops', name: 'Perf-Operations' },
-  { key: 'exec', name: 'Perf-Executive' },
+  { key: 'eng', name: 'Perf-Engineering', type: 'ENGINEERING' },
+  { key: 'sales', name: 'Perf-Sales', type: 'SALES' },
+  { key: 'hrm', name: 'Perf-HRM', type: 'HR' },
+  { key: 'fin', name: 'Perf-Finance', type: 'FINANCE' },
+  { key: 'ops', name: 'Perf-Operations', type: 'OPERATIONS' },
+  { key: 'exec', name: 'Perf-Executive', type: 'GENERAL' },
 ];
 
 async function cleanup() {
@@ -78,10 +78,16 @@ async function cleanup() {
     await prisma.socialConversation.deleteMany({ where: { createdById: { in: userIds } } });
     await prisma.socialPost.deleteMany({ where: { authorId: { in: userIds } } });
     await prisma.crmContact.deleteMany({ where: { ownerId: { in: userIds } } });
-    await prisma.crmOpportunity.deleteMany({ where: { ownerId: { in: userIds } } });
+    await prisma.crmDeal.deleteMany({ where: { ownerId: { in: userIds } } });
     await prisma.crmCustomer.deleteMany({ where: { ownerId: { in: userIds } } });
     await prisma.task.deleteMany({
-      where: { OR: [{ assigneeId: { in: userIds } }, { departmentId: { in: deptIds } }] },
+      where: {
+        OR: [
+          { ownerId: { in: userIds } },
+          { assigneeId: { in: userIds } },
+          { departmentId: { in: deptIds } },
+        ],
+      },
     });
     await prisma.attendanceRecord.deleteMany({ where: { userId: { in: userIds } } });
     await prisma.hrmContract.deleteMany({ where: { userId: { in: userIds } } });
@@ -120,7 +126,7 @@ async function seed() {
   // 1. Departments
   const createdDepts = [];
   for (const d of DEPARTMENTS) {
-    const row = await prisma.department.create({ data: { name: d.name } });
+    const row = await prisma.department.create({ data: { name: d.name, type: d.type } });
     createdDepts.push({ ...d, id: row.id });
   }
 
@@ -202,9 +208,9 @@ async function seed() {
     skipDuplicates: true,
   });
 
-  // 4. Tasks (300 tasks across departments & assignees)
-  const statuses = ['Mới tạo', 'Đang làm', 'Chờ duyệt', 'Hoàn thành'];
-  const priorities = ['Thấp', 'Trung bình', 'Ưu tiên cao'];
+  // 4. Tasks (2500 tasks across departments & assignees for 500 users)
+  const statuses = ['Cần làm', 'Đang làm', 'Chờ duyệt', 'Hoàn thành'];
+  const priorities = ['LOW', 'NORMAL', 'HIGH'];
   const taskCount = Math.max(300, USER_COUNT * 5);
   const taskRows = [];
   for (let i = 0; i < taskCount; i += 1) {
@@ -216,7 +222,11 @@ async function seed() {
     taskRows.push({
       code: `PERF-T${String(i + 1).padStart(4, '0')}`,
       title: `Perf Task #${i + 1} — ${assignee.departmentName}`,
-      description: `Benchmark task for load testing (${assignee.email})`,
+      what: `Benchmark task for load testing (${assignee.email})`,
+      who: assignee.name,
+      when: dueDate,
+      where: assignee.departmentName,
+      ownerId: assignee.id,
       assigneeId: assignee.id,
       assigneeName: assignee.name,
       departmentId: assignee.departmentId,
@@ -229,27 +239,33 @@ async function seed() {
   await prisma.task.createMany({ data: taskRows, skipDuplicates: true });
 
   // 5. CRM Customers (150), Deals (120), Contacts (120) -> exercises cursor pagination > 50
-  const crmStages = ['Tiềm năng', 'Đang chăm sóc', 'Chờ ký', 'Đã ký'];
-  const crmSegments = ['Enterprise', 'SME', 'Startup'];
+  const crmStages = ['Tiềm năng', 'Đang chăm sóc', 'Đàm phán', 'Mới'];
+  const crmSegments = ['enterprise', 'individual'];
+  const crmIndustries = ['Công nghệ', 'Tài chính', 'Sản xuất', 'Y tế'];
   const customerIds = [];
   for (let i = 0; i < 150; i += 1) {
     const owner = users[i % users.length];
     const cust = await prisma.crmCustomer.create({
       data: {
+        code: `PF${String(i + 1).padStart(3, '0')}`,
         name: `Perf Customer Corp #${String(i + 1).padStart(3, '0')}`,
+        email: `contact-${i + 1}@perf-customer.local`,
+        industry: crmIndustries[i % crmIndustries.length],
         segment: crmSegments[i % crmSegments.length],
-        stage: crmStages[i % crmStages.length],
-        amountCents: (50 + (i % 40)) * 1_000_000,
-        ownerId: owner.id,
+        ownerInitials: 'PF',
         ownerName: owner.name,
-        contactEmail: `contact-${i + 1}@perf-customer.local`,
+        ownerId: owner.id,
+        createdById: owner.id,
+        departmentId: owner.departmentId,
+        stage: crmStages[i % crmStages.length],
+        lastContact: todayStr,
       },
     });
     customerIds.push({ id: cust.id, name: cust.name, ownerId: owner.id, ownerName: owner.name });
   }
 
-  const oppStages = ['Mới', 'Đang trao đổi', 'Báo giá', 'Đàm phán', 'Thành công'];
-  await prisma.crmOpportunity.createMany({
+  const oppStages = ['Tiếp cận', 'Khảo sát', 'Báo giá', 'Đàm phán', 'Chốt thành công'];
+  await prisma.crmDeal.createMany({
     data: Array.from({ length: 120 }, (_, i) => {
       const cust = customerIds[i % customerIds.length];
       return {
@@ -258,8 +274,10 @@ async function seed() {
         customerId: cust.id,
         ownerId: cust.ownerId,
         ownerName: cust.ownerName,
-        amountVnd: (100 + (i % 50)) * 1_000_000,
-        expectedCloseIso: '2026-12-31',
+        ownerInitials: 'PF',
+        amountCents: BigInt((100 + (i % 50)) * 1_000_000 * 100),
+        currency: 'VND',
+        closeDate: new Date('2026-12-31T00:00:00.000Z'),
         stage: oppStages[i % oppStages.length],
         probability: 20 + (i % 4) * 20,
       };
@@ -276,11 +294,13 @@ async function seed() {
         customerId: cust.id,
         ownerId: cust.ownerId,
         ownerName: cust.ownerName,
+        ownerInitials: 'PF',
+        createdById: cust.ownerId,
         phone: `090${String(1000000 + i)}`,
         email: `contact-person-${i + 1}@perf-customer.local`,
-        contactRole: 'Người quyết định',
+        contactRole: 'Đầu mối chính',
         channel: 'Email',
-        lastInteractionIso: todayStr,
+        lastInteraction: new Date(),
       };
     }),
     skipDuplicates: true,
@@ -292,7 +312,11 @@ async function seed() {
       const author = users[i % users.length];
       return {
         authorId: author.id,
-        category: 'GENERAL',
+        authorName: author.name,
+        authorRole: author.role,
+        departmentId: author.departmentId,
+        departmentName: author.departmentName,
+        category: 'SHARING',
         visibility: 'COMPANY',
         content: `Perf benchmark internal update #${i + 1} from ${author.departmentName}`,
       };

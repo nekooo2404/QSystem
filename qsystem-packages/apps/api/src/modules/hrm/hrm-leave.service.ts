@@ -153,9 +153,9 @@ export class HrmLeaveService {
       }
 
       const ov = overrideMap.get(u.id);
-      const baseDays = ov ? ov.baseDays : defaultBase;
-      const carryOverDays = ov?.carryOverDays ?? 0;
-      const adjustedDays = ov?.adjustedDays ?? 0;
+      const baseDays = ov ? Number(ov.baseDays) : defaultBase;
+      const carryOverDays = ov ? Number(ov.carryOverDays) : 0;
+      const adjustedDays = ov ? Number(ov.adjustedDays) : 0;
       const totalEntitledDays = Math.max(0, Number((baseDays + seniorityDays + carryOverDays + adjustedDays).toFixed(1)));
       const usedDays = usedMap.get(u.id) ?? 0;
       const pendingDays = pendingMap.get(u.id) ?? 0;

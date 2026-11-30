@@ -145,10 +145,13 @@ export class SocialChatService {
     };
   }
 
-  private async loadChatUserMap(ids: string[]): Promise<Map<string, PublicChatUser>> {
+  private async loadChatUserMap(
+    ids: string[],
+    tx?: Prisma.TransactionClient,
+  ): Promise<Map<string, PublicChatUser>> {
     const unique = Array.from(new Set(ids.filter(Boolean)));
     if (unique.length === 0 || typeof this.prisma.lookupPublicUsers !== 'function') return new Map();
-    const rows = await this.prisma.lookupPublicUsers({ ids: unique, limit: unique.length });
+    const rows = await this.prisma.lookupPublicUsers({ ids: unique, limit: unique.length }, tx);
     return new Map(
       rows.map((u) => [
         u.id,
@@ -428,7 +431,7 @@ export class SocialChatService {
       const lm = latestByConv.get(conv.id);
       if (lm) userIds.push(lm.senderId);
     }
-    const userMap = await this.loadChatUserMap(userIds);
+    const userMap = await this.loadChatUserMap(userIds, tx);
 
     return conversations.map((conv) =>
       this.mapConversationDto(
@@ -450,7 +453,7 @@ export class SocialChatService {
     const limit = Math.min(Math.max(Number(options.limit ?? 50) || 50, 1), 100);
     const offset = Math.max(Number(options.offset ?? 0) || 0, 0);
 
-    return this.prisma.withIdentity(viewer.id, async (tx) => {
+    return this.prisma.withIdentity(viewer, async (tx) => {
       // Batch Query 1: paginated conversation memberships (ordered by recent activity)
       const memberships = await tx.socialConversationMember.findMany({
         where: {
@@ -523,7 +526,7 @@ export class SocialChatService {
     if (input.type === 'DIRECT') {
       const targetId = otherIds[0];
       const directKey = [viewer.id, targetId].sort().join(':');
-      const result = await this.prisma.withIdentity(viewer.id, async (tx) => {
+      const result = await this.prisma.withIdentity(viewer, async (tx) => {
         const existing = await tx.socialConversation.findUnique({
           where: { directKey },
           include: { members: { select: MEMBER_SELECT } },
@@ -574,7 +577,7 @@ export class SocialChatService {
         .slice(0, 3)
         .join(', ')}`;
 
-    const { dto, id } = await this.prisma.withIdentity(viewer.id, async (tx) => {
+    const { dto, id } = await this.prisma.withIdentity(viewer, async (tx) => {
       const created = await tx.socialConversation.create({
         data: {
           type: 'GROUP',
@@ -605,7 +608,7 @@ export class SocialChatService {
     raw: unknown,
   ): Promise<ChatConversationDto> {
     const input = parseOrBadRequest(AddConversationMembersSchema, raw);
-    const { dto, memberIds } = await this.prisma.withIdentity(viewer.id, async (tx) => {
+    const { dto, memberIds } = await this.prisma.withIdentity(viewer, async (tx) => {
       const membership = await this.requireMembershipTx(tx, viewer.id, conversationId);
       if (membership.conversation.type !== 'GROUP') {
         throw new HttpException(
@@ -617,10 +620,13 @@ export class SocialChatService {
       const existingIds = new Set(membership.conversation.members.map((m) => m.userId));
       const toAdd = Array.from(new Set(input.memberIds)).filter((id) => !existingIds.has(id));
       if (toAdd.length > 0) {
-        const validUsers = await this.prisma.lookupPublicUsers({
-          ids: toAdd,
-          limit: toAdd.length,
-        });
+        const validUsers = await this.prisma.lookupPublicUsers(
+          {
+            ids: toAdd,
+            limit: toAdd.length,
+          },
+          tx,
+        );
         await tx.socialConversationMember.createMany({
           data: validUsers.map((u) => ({
             conversationId,
@@ -651,7 +657,7 @@ export class SocialChatService {
     const beforeDate = options.before ? new Date(options.before) : null;
     const validBefore = beforeDate && !Number.isNaN(beforeDate.getTime()) ? beforeDate : null;
 
-    return this.prisma.withIdentity(viewer.id, async (tx) => {
+    return this.prisma.withIdentity(viewer, async (tx) => {
       const membership = await this.requireMembershipTx(tx, viewer.id, conversationId);
       const createdAtFilter: { gt?: Date; lt?: Date } = {};
       if (membership.clearedBeforeAt) createdAtFilter.gt = membership.clearedBeforeAt;
@@ -668,10 +674,13 @@ export class SocialChatService {
         include: MESSAGE_INCLUDE,
       });
 
-      const userMap = await this.loadChatUserMap([
-        ...membership.conversation.members.map((m) => m.userId),
-        ...rows.map((r) => r.senderId),
-      ]);
+      const userMap = await this.loadChatUserMap(
+        [
+          ...membership.conversation.members.map((m) => m.userId),
+          ...rows.map((r) => r.senderId),
+        ],
+        tx,
+      );
 
       const members: ChatMemberDto[] = membership.conversation.members.map((m) => {
         const u = userMap.get(m.userId);
@@ -701,7 +710,7 @@ export class SocialChatService {
     const input = parseOrBadRequest(SendSocialMessageSchema, raw);
     const now = new Date();
 
-    const { created, memberIds } = await this.prisma.withIdentity(viewer.id, async (tx) => {
+    const { created, memberIds } = await this.prisma.withIdentity(viewer, async (tx) => {
       const membership = await this.requireMembershipTx(tx, viewer.id, conversationId);
 
       if (input.mediaId) {
@@ -754,7 +763,7 @@ export class SocialChatService {
 
   async markRead(viewer: ScopeViewer, conversationId: string): Promise<{ lastReadAt: string }> {
     const now = new Date();
-    const memberIds = await this.prisma.withIdentity(viewer.id, async (tx) => {
+    const memberIds = await this.prisma.withIdentity(viewer, async (tx) => {
       const membership = await this.requireMembershipTx(tx, viewer.id, conversationId);
       await tx.socialConversationMember.update({
         where: { conversationId_userId: { conversationId, userId: viewer.id } },
@@ -884,7 +893,7 @@ export class SocialChatService {
     conversationId: string,
   ): Promise<{ clearedBeforeAt: string }> {
     const now = new Date();
-    await this.prisma.withIdentity(viewer.id, async (tx) => {
+    await this.prisma.withIdentity(viewer, async (tx) => {
       await this.requireMembershipTx(tx, viewer.id, conversationId);
       await tx.socialConversationMember.update({
         where: { conversationId_userId: { conversationId, userId: viewer.id } },
@@ -915,7 +924,7 @@ export class SocialChatService {
     const input = parseOrBadRequest(ArchiveConversationSchema, raw);
     const archivedAt = input.archived ? new Date() : null;
 
-    await this.prisma.withIdentity(viewer.id, async (tx) => {
+    await this.prisma.withIdentity(viewer, async (tx) => {
       await this.requireMembershipTx(tx, viewer.id, conversationId);
       await tx.socialConversationMember.update({
         where: { conversationId_userId: { conversationId, userId: viewer.id } },

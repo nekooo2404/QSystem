@@ -114,8 +114,10 @@ export const HRM_CONTRACT_STATUS_LABELS: Record<HrmContractStatus, string> = {
   TERMINATED: 'Đã chấm dứt',
 };
 
-export function formatVnd(amount: number): string {
-  return new Intl.NumberFormat('vi-VN', { style: 'currency', currency: 'VND' }).format(amount);
+export function formatVnd(amount: number | string | bigint | null | undefined): string {
+  const numericAmount = Number(amount);
+  if (!Number.isFinite(numericAmount)) return 'Chưa có dữ liệu';
+  return new Intl.NumberFormat('vi-VN', { style: 'currency', currency: 'VND' }).format(numericAmount);
 }
 
 export async function getHrmEmployeeDetail(userId: string): Promise<HrmEmployeeDetail> {
@@ -422,10 +424,12 @@ export interface HrmPayrollPeriodItem {
   month: string;
   status: HrmPayrollStatus;
   standardWorkDays: number;
-  totalGrossVnd: number;
-  totalNetVnd: number;
-  totalEmployerIns: number;
-  totalPitTaxVnd: number;
+  totalsScope?: 'COMPANY' | 'DEPARTMENT' | 'SELF';
+  totalGrossVnd: number | string;
+  totalNetVnd: number | string;
+  totalEmployerIns: number | string;
+  totalPitTaxVnd: number | string;
+  version?: number;
   finalizedAt: string | null;
 }
 
@@ -438,29 +442,29 @@ export interface HrmPayslipItem {
   departmentName: string | null;
   standardWorkDays: number;
   workedDays: number;
-  baseSalaryVnd: number;
-  allowanceVnd: number;
+  baseSalaryVnd: number | string;
+  allowanceVnd: number | string;
   otHours: number;
   otWeightedHours: number;
-  overtimePayVnd: number;
-  bonusVnd: number;
-  grossSalaryVnd: number;
-  insuranceBaseVnd: number;
-  empBhxhVnd: number;
-  empBhytVnd: number;
-  empBhtnVnd: number;
-  empInsuranceTotalVnd: number;
-  erBhxhVnd: number;
-  erBhytVnd: number;
-  erBhtnVnd: number;
-  erInsuranceTotalVnd: number;
+  overtimePayVnd: number | string;
+  bonusVnd: number | string;
+  grossSalaryVnd: number | string;
+  insuranceBaseVnd: number | string;
+  empBhxhVnd: number | string;
+  empBhytVnd: number | string;
+  empBhtnVnd: number | string;
+  empInsuranceTotalVnd: number | string;
+  erBhxhVnd: number | string;
+  erBhytVnd: number | string;
+  erBhtnVnd: number | string;
+  erInsuranceTotalVnd: number | string;
   dependentsCount: number;
-  personalDeductionVnd: number;
-  dependentDeductionVnd: number;
-  taxableIncomeVnd: number;
-  pitTaxVnd: number;
-  otherDeductionVnd: number;
-  netSalaryVnd: number;
+  personalDeductionVnd: number | string;
+  dependentDeductionVnd: number | string;
+  taxableIncomeVnd: number | string;
+  pitTaxVnd: number | string;
+  otherDeductionVnd: number | string;
+  netSalaryVnd: number | string;
   bankName: string | null;
   bankAccount: string | null;
   notes: string | null;
@@ -470,6 +474,16 @@ export interface HrmPayrollResponse {
   month: string;
   period: HrmPayrollPeriodItem | null;
   payslips: HrmPayslipItem[];
+  history?: Array<{
+    id: string;
+    action: string;
+    entityId: string | null;
+    fromStatus: HrmPayrollStatus | null;
+    toStatus: HrmPayrollStatus | null;
+    changes: unknown;
+    actor: string;
+    createdAt: string;
+  }>;
 }
 
 export const HRM_PAYROLL_STATUS_LABELS: Record<HrmPayrollStatus, string> = {
@@ -1287,19 +1301,19 @@ export interface HrmAnalyticsDashboard {
       month: string;
       status: HrmPayrollStatus;
       headcount: number;
-      totalGrossVnd: number;
-      totalNetVnd: number;
-      totalEmployerIns: number;
-      totalPitTaxVnd: number;
+      totalGrossVnd: number | string;
+      totalNetVnd: number | string;
+      totalEmployerIns: number | string;
+      totalPitTaxVnd: number | string;
     } | null;
     history: Array<{
       month: string;
       status: HrmPayrollStatus;
       headcount: number;
-      totalGrossVnd: number;
-      totalNetVnd: number;
-      totalEmployerIns: number;
-      totalPitTaxVnd: number;
+      totalGrossVnd: number | string;
+      totalNetVnd: number | string;
+      totalEmployerIns: number | string;
+      totalPitTaxVnd: number | string;
     }>;
   };
   recruitment: {

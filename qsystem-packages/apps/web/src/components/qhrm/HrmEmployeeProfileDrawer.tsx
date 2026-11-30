@@ -232,7 +232,7 @@ export function HrmEmployeeProfileDrawer({
 
           {tab === 'info' ? (
             <form onSubmit={handleSaveProfile} style={{ display: 'grid', gap: 10 }}>
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: 10 }}>
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 180px), 1fr))', gap: 10 }}>
                 <TextInput
                   type="text"
                   size="sm"

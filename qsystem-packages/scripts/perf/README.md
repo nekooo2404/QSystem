@@ -69,3 +69,15 @@ psql "$DATABASE_URL" -f scripts/perf/pg-diagnostics.sql
 # Xóa sạch toàn bộ dữ liệu perf-* sau khi benchmark xong
 node scripts/perf/seed-perf-dataset.mjs --cleanup
 ```
+
+## 6. Verified 500-user run
+
+```bash
+PERF_USER_COUNT=500 node scripts/perf/seed-perf-dataset.mjs
+node scripts/perf/http-benchmark.mjs --url=http://127.0.0.1:3001 --vus=500 --waves=3
+```
+
+The runner requires exactly the requested number of distinct identities, fails on
+an SLO violation, and writes evidence to
+`scripts/perf/results/http-benchmark-<timestamp>.json`. Repository SLO values are
+targets only until this report exists.

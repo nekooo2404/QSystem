@@ -147,7 +147,7 @@ export class HrmAttendanceService {
       endTime: r.endTime,
       breakMinutes: r.breakMinutes,
       graceLateMinutes: r.graceLateMinutes,
-      standardHours: r.standardHours,
+      standardHours: Number(r.standardHours),
       isDefault: r.isDefault,
     }));
   }
@@ -184,7 +184,7 @@ export class HrmAttendanceService {
       endTime: created.endTime,
       breakMinutes: created.breakMinutes,
       graceLateMinutes: created.graceLateMinutes,
-      standardHours: created.standardHours,
+      standardHours: Number(created.standardHours),
       isDefault: created.isDefault,
     };
   }
@@ -340,7 +340,7 @@ export class HrmAttendanceService {
       endTime: r.endTime,
       minutes: r.minutes,
       dayType: r.dayType,
-      multiplier: r.multiplier,
+      multiplier: Number(r.multiplier),
       reason: r.reason,
       status: r.status,
       reviewerName: r.reviewer?.name ?? null,
@@ -393,7 +393,7 @@ export class HrmAttendanceService {
       endTime: created.endTime,
       minutes: created.minutes,
       dayType: created.dayType,
-      multiplier: created.multiplier,
+      multiplier: Number(created.multiplier),
       reason: created.reason,
       status: created.status,
       reviewerName: null,
@@ -487,7 +487,7 @@ export class HrmAttendanceService {
       endTime: updated.endTime,
       minutes: updated.minutes,
       dayType: updated.dayType,
-      multiplier: updated.multiplier,
+      multiplier: Number(updated.multiplier),
       reason: updated.reason,
       status: updated.status,
       reviewerName: updated.reviewer?.name ?? null,
@@ -615,7 +615,7 @@ export class HrmAttendanceService {
       let otWeightedMinutes = 0;
       for (const ot of uOts) {
         otMinutes += ot.minutes;
-        otWeightedMinutes += ot.minutes * ot.multiplier;
+        otWeightedMinutes += ot.minutes * Number(ot.multiplier);
       }
 
       return {

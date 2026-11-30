@@ -274,7 +274,7 @@ export function HrmHolidaysPanel({ me }: { me: MeResponse }) {
         {canManage ? (
           <form
             onSubmit={handleAddHoliday}
-            style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(160px, 1fr))', gap: 8, alignItems: 'end', marginTop: 14 }}
+            style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 160px), 1fr))', gap: 8, alignItems: 'end', marginTop: 14 }}
           >
             <TextInput
               type="text"

@@ -137,7 +137,7 @@ describe('Section 3 Performance, Data Consistency & Unified RLS Hardening', () =
         employeeCount: 1,
       });
       expect(audit.writeAuditInTx).toHaveBeenCalledTimes(1);
-      expect(txCount).toBe(2); // 1 atomic write tx + 1 read-back tx
+      expect(txCount).toBe(1); // 1 atomic write + response + idempotency tx
     });
 
     it('rejects stale payslip version with 409 VERSION_CONFLICT', async () => {

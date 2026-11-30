@@ -207,7 +207,7 @@ export class StorageService {
             departmentId: viewer.departmentId ?? null,
             mimeType: input.mimeType ?? null,
             size: input.size ?? null,
-            tenantId: null,
+            tenantId: viewer.tenantId ?? 'qsystem-default',
           },
         });
         fileId = created.id;

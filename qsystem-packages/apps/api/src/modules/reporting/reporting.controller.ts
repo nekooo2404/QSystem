@@ -35,4 +35,12 @@ export class ReportingController {
   ) {
     return this.reporting.hrmOverview(await this.viewer(user), month);
   }
+
+  @Get(['api/v1/reports/executive', 'org/dashboard/executive'])
+  async executiveDashboard(
+    @CurrentUser() user: RequestViewer | undefined,
+    @Query('month') month?: string,
+  ) {
+    return this.reporting.executiveDashboard(await this.viewer(user), month);
+  }
 }

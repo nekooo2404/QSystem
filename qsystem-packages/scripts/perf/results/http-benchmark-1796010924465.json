@@ -1,0 +1,178 @@
+{
+  "measuredAt": "2026-11-30T03:56:03.500Z",
+  "node": "v24.19.0",
+  "baseUrl": "http://127.0.0.1:3001",
+  "distinctUsers": 500,
+  "waves": 3,
+  "targets": {
+    "readP95Ms": 300,
+    "writeP95Ms": 500,
+    "dashboardP95Ms": 1000,
+    "http5xxRatePct": 0.1,
+    "dataIntegrityPct": 100
+  },
+  "phases": [
+    {
+      "phase": "cold_cache",
+      "distinctUsers": 500,
+      "totalRequests": 2374,
+      "http5xx": 0,
+      "http5xxPct": 0,
+      "dataIntegrityPct": 94.4,
+      "readMs": {
+        "p50": 1216.9,
+        "p95": 2664.6,
+        "max": 3092
+      },
+      "writeMs": {
+        "p50": 67.5,
+        "p95": 1908.3,
+        "max": 1931
+      },
+      "dashboardMs": {
+        "p50": 777.2,
+        "p95": 1584.4,
+        "max": 1712.4
+      },
+      "failureSamples": [
+        {
+          "desc": "POST /api/v1/tasks",
+          "status": 400,
+          "ms": 421.1
+        },
+        {
+          "desc": "POST /api/v1/tasks",
+          "status": 400,
+          "ms": 427.6
+        },
+        {
+          "desc": "POST /api/v1/tasks",
+          "status": 400,
+          "ms": 337.2
+        },
+        {
+          "desc": "POST /api/v1/tasks",
+          "status": 400,
+          "ms": 333.5
+        },
+        {
+          "desc": "POST /api/v1/tasks",
+          "status": 400,
+          "ms": 335.2
+        }
+      ]
+    },
+    {
+      "phase": "warm_cache_wave_1",
+      "distinctUsers": 500,
+      "totalRequests": 2374,
+      "http5xx": 0,
+      "http5xxPct": 0,
+      "dataIntegrityPct": 94.4,
+      "readMs": {
+        "p50": 1068.1,
+        "p95": 1286.1,
+        "max": 1507.5
+      },
+      "writeMs": {
+        "p50": 680.4,
+        "p95": 1493.5,
+        "max": 1578.3
+      },
+      "dashboardMs": {
+        "p50": 50.6,
+        "p95": 90,
+        "max": 105.7
+      },
+      "failureSamples": [
+        {
+          "desc": "POST /api/v1/tasks",
+          "status": 400,
+          "ms": 1382.3
+        },
+        {
+          "desc": "POST /api/v1/tasks",
+          "status": 400,
+          "ms": 1385
+        },
+        {
+          "desc": "POST /api/v1/tasks",
+          "status": 400,
+          "ms": 1313.7
+        },
+        {
+          "desc": "POST /api/v1/tasks",
+          "status": 400,
+          "ms": 1296.6
+        },
+        {
+          "desc": "POST /api/v1/tasks",
+          "status": 400,
+          "ms": 1303.2
+        }
+      ]
+    },
+    {
+      "phase": "warm_cache_wave_2",
+      "distinctUsers": 500,
+      "totalRequests": 2374,
+      "http5xx": 0,
+      "http5xxPct": 0,
+      "dataIntegrityPct": 94.4,
+      "readMs": {
+        "p50": 1283.5,
+        "p95": 1771.9,
+        "max": 1995.3
+      },
+      "writeMs": {
+        "p50": 397.6,
+        "p95": 1331.8,
+        "max": 1436
+      },
+      "dashboardMs": {
+        "p50": 47,
+        "p95": 79.5,
+        "max": 103.2
+      },
+      "failureSamples": [
+        {
+          "desc": "POST /api/v1/tasks",
+          "status": 400,
+          "ms": 1272.9
+        },
+        {
+          "desc": "POST /api/v1/tasks",
+          "status": 400,
+          "ms": 1291.1
+        },
+        {
+          "desc": "POST /api/v1/tasks",
+          "status": 400,
+          "ms": 1281.8
+        },
+        {
+          "desc": "POST /api/v1/tasks",
+          "status": 400,
+          "ms": 1174.8
+        },
+        {
+          "desc": "POST /api/v1/tasks",
+          "status": 400,
+          "ms": 1162.2
+        }
+      ]
+    }
+  ],
+  "sloFailures": [
+    "cold_cache read p95=2664.6ms >= 300ms",
+    "cold_cache write p95=1908.3ms >= 500ms",
+    "cold_cache dashboard p95=1584.4ms >= 1000ms",
+    "cold_cache integrity=94.4% < 100%",
+    "warm_cache_wave_1 read p95=1286.1ms >= 300ms",
+    "warm_cache_wave_1 write p95=1493.5ms >= 500ms",
+    "warm_cache_wave_1 integrity=94.4% < 100%",
+    "warm_cache_wave_2 read p95=1771.9ms >= 300ms",
+    "warm_cache_wave_2 write p95=1331.8ms >= 500ms",
+    "warm_cache_wave_2 integrity=94.4% < 100%"
+  ]
+}

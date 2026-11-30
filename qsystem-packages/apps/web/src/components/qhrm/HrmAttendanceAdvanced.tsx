@@ -366,7 +366,7 @@ export function HrmShiftsAndOvertimePanel({ me }: { me: MeResponse }) {
           {canManage ? (
             <form
               onSubmit={handleAddShift}
-              style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(160px, 1fr))', gap: 8, alignItems: 'end' }}
+              style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 160px), 1fr))', gap: 8, alignItems: 'end' }}
             >
               <TextInput
                 type="text"
@@ -414,7 +414,7 @@ export function HrmShiftsAndOvertimePanel({ me }: { me: MeResponse }) {
 
           <form
             onSubmit={handleSubmitOt}
-            style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(160px, 1fr))', gap: 8, alignItems: 'end' }}
+            style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 160px), 1fr))', gap: 8, alignItems: 'end' }}
           >
             <TextInput type="text" size="sm" label="Ngày OT (YYYY-MM-DD)" value={otDate} onChange={setOtDate} />
             <TextInput type="text" size="sm" label="Từ giờ (HH:MM)" value={otStart} onChange={setOtStart} />

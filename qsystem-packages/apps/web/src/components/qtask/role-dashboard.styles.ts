@@ -29,7 +29,7 @@ export const roleDashboardStyles = stylex.create({
   },
   heroCopy: {
     minWidth: 0,
-    flex: '1 1 320px',
+    flex: '1 1 min(100%, 260px)',
   },
   heroKicker: {
     margin: 0,
@@ -65,13 +65,13 @@ export const roleDashboardStyles = stylex.create({
   },
   contentGrid: {
     display: 'grid',
-    gridTemplateColumns: 'minmax(0, 1.45fr) minmax(280px, 0.85fr)',
+    gridTemplateColumns: 'minmax(0, 1.45fr) minmax(min(100%, 280px), 0.85fr)',
     alignItems: 'start',
     gap: spacingVars['--spacing-4'],
     width: '100%',
     minWidth: 0,
     '@media (max-width: 960px)': {
-      gridTemplateColumns: '1fr',
+      gridTemplateColumns: 'minmax(0, 1fr)',
     },
   },
   panel: {
@@ -168,5 +168,37 @@ export const roleDashboardStyles = stylex.create({
   },
   secondaryNote: {
     margin: 0,
+  },
+  executiveGrid: {
+    display: 'grid',
+    gridTemplateColumns: 'repeat(auto-fit, minmax(min(280px, 100%), 1fr))',
+    gap: spacingVars['--spacing-4'],
+  },
+  executiveList: {
+    display: 'flex',
+    flexDirection: 'column',
+    gap: spacingVars['--spacing-2'],
+    paddingTop: spacingVars['--spacing-3'],
+  },
+  executiveItem: {
+    display: 'flex',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: spacingVars['--spacing-3'],
+    paddingBlock: spacingVars['--spacing-2'],
+    paddingInline: spacingVars['--spacing-2'],
+    borderRadius: radiusVars['--radius-inner'],
+    backgroundColor: colorVars['--color-background-muted'],
+  },
+  executiveItemLink: {
+    color: colorVars['--color-text-primary'],
+    textDecoration: 'none',
+    ':hover': { textDecoration: 'underline' },
+    ':focus-visible': {
+      outlineWidth: '2px',
+      outlineStyle: 'solid',
+      outlineColor: colorVars['--color-accent'],
+      outlineOffset: '2px',
+    },
   },
 });

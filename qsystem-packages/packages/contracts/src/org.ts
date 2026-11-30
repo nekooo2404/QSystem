@@ -165,11 +165,25 @@ export const GenerateHrmPayrollSchema = z.object({
 });
 export type GenerateHrmPayrollInput = z.infer<typeof GenerateHrmPayrollSchema>;
 
+/** Exact integer VND wire representation (safe integer or BigInt decimal string). */
+export const HrmVndAmountSchema = z.union([
+  z.number().int(),
+  z.string().regex(/^-?\d+$/, 'Expected integer VND amount'),
+]);
+export type HrmVndAmount = z.infer<typeof HrmVndAmountSchema>;
+
+/** Exact decimal wire representation for workdays, hours, and rates. */
+export const HrmDecimalValueSchema = z.union([
+  z.number(),
+  z.string().regex(/^-?\d+(?:\.\d+)?$/, 'Expected decimal numeric value'),
+]);
+export type HrmDecimalValue = z.infer<typeof HrmDecimalValueSchema>;
+
 export const UpdateHrmPayslipSchema = z.object({
-  baseSalaryVnd: z.coerce.number().min(0).max(2_000_000_000).optional(),
-  allowanceVnd: z.coerce.number().min(0).max(500_000_000).optional(),
-  bonusVnd: z.coerce.number().min(0).max(2_000_000_000).optional(),
-  otherDeductionVnd: z.coerce.number().min(0).max(2_000_000_000).optional(),
+  baseSalaryVnd: z.coerce.number().int().min(0).max(2_000_000_000).optional(),
+  allowanceVnd: z.coerce.number().int().min(0).max(500_000_000).optional(),
+  bonusVnd: z.coerce.number().int().min(0).max(2_000_000_000).optional(),
+  otherDeductionVnd: z.coerce.number().int().min(0).max(2_000_000_000).optional(),
   notes: z.string().trim().max(500).nullable().optional(),
   version: z.coerce.number().int().min(1).optional(),
 });

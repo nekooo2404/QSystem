@@ -26,6 +26,8 @@ import {
  */
 export type { ScopeViewer };
 
+export const DEFAULT_TENANT_ID = 'qsystem-default';
+
 const store = new AsyncLocalStorage<ScopeViewer | undefined>();
 
 export function currentViewer(): ScopeViewer | undefined {
@@ -174,42 +176,71 @@ async function resolveViewer(tx: PrismaClient, userId: string): Promise<ScopeVie
     role: (viewer?.role ?? 'EMPLOYEE') as ScopeViewer['role'],
     managedDepartmentIds: viewer?.managedDepartments.map((d) => d.id) ?? [],
     departmentId: viewer?.departmentId ?? null,
+    tenantId: viewer?.tenantId ?? DEFAULT_TENANT_ID,
   };
 }
 
+const TENANT_SCOPED_MODELS = new Set<string>([
+  'user',
+  'department',
+  'approvalDelegation',
+  'auditLog',
+  'notification',
+  'file',
+  'task',
+  'project',
+  'workPackage',
+  'crmCustomer',
+  'crmDeal',
+  'tag',
+  'refreshToken',
+  'socialPost',
+  'socialComment',
+]);
+
 function resolvedScopeFor(model: ModelName, viewer: ScopeViewer): Where | undefined {
+  const tenantFilter =
+    viewer.tenantId && TENANT_SCOPED_MODELS.has(model)
+      ? { tenantId: viewer.tenantId }
+      : undefined;
+
   if (BASE_MODELS.has(model)) {
-    return scopeFor(model as BaseModelName, viewer) as Where | undefined;
+    return andWhere(
+      scopeFor(model as BaseModelName, viewer) as Where | undefined,
+      tenantFilter,
+    );
   }
   if (model === 'refreshToken') {
-    return { userId: viewer.id };
+    return andWhere({ userId: viewer.id }, tenantFilter);
   }
-  if (viewer.role === 'DIRECTOR') return undefined;
+  if (viewer.role === 'DIRECTOR') return tenantFilter;
   if (model === 'socialPost') {
-    return viewer.role === 'MANAGER'
-      ? {
-          OR: [
-            { authorId: viewer.id },
-            { departmentId: null },
-            { departmentId: { in: viewer.managedDepartmentIds } },
-          ],
-        }
-      : {
-          OR: [
-            { authorId: viewer.id },
-            { departmentId: null },
-            ...(viewer.departmentId ? [{ departmentId: viewer.departmentId }] : []),
-          ],
-        };
+    const roleFilter =
+      viewer.role === 'MANAGER'
+        ? {
+            OR: [
+              { authorId: viewer.id },
+              { departmentId: null },
+              { departmentId: { in: viewer.managedDepartmentIds } },
+            ],
+          }
+        : {
+            OR: [
+              { authorId: viewer.id },
+              { departmentId: null },
+              ...(viewer.departmentId ? [{ departmentId: viewer.departmentId }] : []),
+            ],
+          };
+    return andWhere(roleFilter, tenantFilter);
   }
   const postScope = resolvedScopeFor('socialPost', viewer);
   if (model === 'socialComment') {
-    return { OR: [{ authorId: viewer.id }, { post: postScope }] };
+    return andWhere({ OR: [{ authorId: viewer.id }, { post: postScope }] }, tenantFilter);
   }
   if (model === 'socialPostLike') {
     return { OR: [{ userId: viewer.id }, { post: postScope }] };
   }
-  return undefined;
+  return tenantFilter;
 }
 
 function resolvedIsAllowed(
@@ -218,6 +249,12 @@ function resolvedIsAllowed(
   row: Record<string, unknown>,
   op: 'read' | 'write',
 ): boolean {
+  if (
+    row.tenantId !== undefined &&
+    row.tenantId !== (viewer.tenantId ?? DEFAULT_TENANT_ID)
+  ) {
+    return false;
+  }
   if (model === 'tag' && op === 'write') {
     return viewer.role === 'DIRECTOR' || viewer.role === 'MANAGER';
   }
@@ -270,6 +307,9 @@ function resolvedIsAllowed(
 }
 
 function pinScopedCreateData(model: ModelName, viewer: ScopeViewer, data: Where): Where {
+  if (TENANT_SCOPED_MODELS.has(model)) {
+    data = { ...data, tenantId: viewer.tenantId ?? DEFAULT_TENANT_ID };
+  }
   if ((model === 'file' || model === 'task') && viewer.role === 'EMPLOYEE') {
     return { ...data, ownerId: viewer.id };
   }
@@ -432,6 +472,17 @@ function scopedTx(tx: PrismaClient, viewer: ScopeViewer): PrismaClient {
 }
 
 export class PrismaService extends PrismaClient implements OnModuleDestroy {
+  constructor() {
+    const maxWaitRaw = Number(process.env.PRISMA_TX_MAX_WAIT_MS ?? 10_000);
+    const timeoutRaw = Number(process.env.PRISMA_TX_TIMEOUT_MS ?? 15_000);
+    super({
+      transactionOptions: {
+        maxWait: Number.isFinite(maxWaitRaw) && maxWaitRaw >= 1000 ? maxWaitRaw : 10_000,
+        timeout: Number.isFinite(timeoutRaw) && timeoutRaw >= 2000 ? timeoutRaw : 15_000,
+      },
+    });
+  }
+
   /**
    * Run `fn` with `viewer` as ambient context AND `SET LOCAL
    * app.current_user_id` active, so both the scope layer and the RLS
@@ -446,13 +497,23 @@ export class PrismaService extends PrismaClient implements OnModuleDestroy {
     const userId = typeof viewer === 'string' ? viewer : viewer.id;
     return this.$transaction(async (tx) => {
       // SET LOCAL inside an explicit txn; parameterized via Prisma.sql —
-      // no string interpolation of the user id. Raw is only used here for
-      // the bootstrap — never exposed to scoped consumers.
+      // no string interpolation of the user id. When viewer is already resolved,
+      // both user and tenant GUCs are set in a single SQL round-trip.
+      if (typeof viewer === 'string') {
+        await (tx as PrismaClient).$executeRaw(
+          Prisma.sql`SELECT set_config('app.current_user_id', ${userId}, true)`,
+        );
+        const scoped = await resolveViewer(tx as PrismaClient, viewer);
+        await (tx as PrismaClient).$executeRaw(
+          Prisma.sql`SELECT set_config('app.current_tenant_id', ${scoped.tenantId ?? DEFAULT_TENANT_ID}, true)`,
+        );
+        return store.run(scoped, () => fn(scopedTx(tx as PrismaClient, scoped)));
+      }
+      const tenantId = viewer.tenantId ?? DEFAULT_TENANT_ID;
       await (tx as PrismaClient).$executeRaw(
-        Prisma.sql`SELECT set_config('app.current_user_id', ${userId}, true)`,
+        Prisma.sql`SELECT set_config('app.current_user_id', ${userId}, true), set_config('app.current_tenant_id', ${tenantId}, true)`,
       );
-      const scoped = typeof viewer === 'string' ? await resolveViewer(tx as PrismaClient, viewer) : viewer;
-      return store.run(scoped, () => fn(scopedTx(tx as PrismaClient, scoped)));
+      return store.run(viewer, () => fn(scopedTx(tx as PrismaClient, viewer)));
     });
   }
 
@@ -532,12 +593,42 @@ export class PrismaService extends PrismaClient implements OnModuleDestroy {
    * policies still enforce the self/company boundary at the SQL level, and
    * pre-identity reads go through SECURITY DEFINER functions only.
    */
-  async withIdentity<T>(userId: string, fn: (tx: Prisma.TransactionClient) => Promise<T>): Promise<T> {
+  async withIdentity<T>(
+    viewerOrId: ScopeViewer | string,
+    fn: (tx: Prisma.TransactionClient) => Promise<T>,
+  ): Promise<T> {
+    const userId = typeof viewerOrId === 'string' ? viewerOrId : viewerOrId.id;
     return this.$transaction(async (tx) => {
+      if (typeof viewerOrId !== 'string') {
+        const tenantId = viewerOrId.tenantId ?? DEFAULT_TENANT_ID;
+        await tx.$executeRaw(
+          Prisma.sql`SELECT set_config('app.current_user_id', ${userId}, true), set_config('app.current_tenant_id', ${tenantId}, true)`,
+        );
+        return store.run(viewerOrId, () => fn(tx));
+      }
       await tx.$executeRaw(
         Prisma.sql`SELECT set_config('app.current_user_id', ${userId}, true)`,
       );
-      return fn(tx);
+      const identity = await tx.user.findUnique({
+        where: { id: userId },
+        select: {
+          role: true,
+          departmentId: true,
+          tenantId: true,
+          managedDepartments: { select: { id: true } },
+        },
+      });
+      await tx.$executeRaw(
+        Prisma.sql`SELECT set_config('app.current_tenant_id', ${identity?.tenantId ?? DEFAULT_TENANT_ID}, true)`,
+      );
+      const viewer: ScopeViewer = {
+        id: userId,
+        role: identity?.role ?? 'EMPLOYEE',
+        departmentId: identity?.departmentId ?? null,
+        managedDepartmentIds: identity?.managedDepartments.map((item) => item.id) ?? [],
+        tenantId: identity?.tenantId ?? DEFAULT_TENANT_ID,
+      };
+      return store.run(viewer, () => fn(tx));
     });
   }
 
@@ -617,11 +708,14 @@ export class PrismaService extends PrismaClient implements OnModuleDestroy {
    * Returns only display fields (id, name, avatarUrl, jobTitle, departmentId, role, status)
    * so QSocial / HRM UI can render author/member names without weakening `users` RLS.
    */
-  async lookupPublicUsers(opts?: {
-    ids?: string[];
-    search?: string;
-    limit?: number;
-  }): Promise<
+  async lookupPublicUsers(
+    opts?: {
+      ids?: string[];
+      search?: string;
+      limit?: number;
+    },
+    tx?: Prisma.TransactionClient,
+  ): Promise<
     Array<{
       id: string;
       name: string;
@@ -635,7 +729,8 @@ export class PrismaService extends PrismaClient implements OnModuleDestroy {
     const ids = opts?.ids && opts.ids.length > 0 ? opts.ids : null;
     const search = opts?.search ?? null;
     const limit = opts?.limit ?? 100;
-    const rows = await this.$queryRaw<
+    const client = tx ?? this;
+    const rows = await client.$queryRaw<
       Array<{
         id: string;
         name: string;

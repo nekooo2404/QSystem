@@ -7,6 +7,52 @@
     color-scheme: light dark;
     accent-color: var(--color-accent);
     caret-color: var(--color-accent);
+    --target-size: 24px;
+    --qs-text-scale: 1;
+  }
+
+  @media (pointer: coarse) {
+    :root {
+      --target-size: 44px;
+    }
+  }
+
+  :root[data-text-scale='compact'] {
+    --qs-text-scale: 0.9;
+  }
+
+  :root[data-text-scale='normal'] {
+    --qs-text-scale: 1;
+  }
+
+  :root[data-text-scale='large'] {
+    --qs-text-scale: 1.125;
+  }
+
+  :root[data-text-scale='xlarge'] {
+    --qs-text-scale: 1.25;
+  }
+
+  /* Scale Astryx rem-based typography tokens multiplicatively with OS/browser 1rem
+     (never overriding root html font-size so <meta name="text-scale" content="scale"> stays intact). */
+  :is([data-astryx-theme='qsystem'], [data-astryx-theme='stone'], [data-astryx-theme='neutral']) {
+    --font-size-2xs: calc(0.6875rem * var(--qs-text-scale, 1));
+    --font-size-xs: calc(0.75rem * var(--qs-text-scale, 1));
+    --font-size-sm: calc(0.875rem * var(--qs-text-scale, 1));
+    --font-size-base: calc(0.9375rem * var(--qs-text-scale, 1));
+    --font-size-lg: calc(1.0625rem * var(--qs-text-scale, 1));
+    --font-size-xl: calc(1.25rem * var(--qs-text-scale, 1));
+    --font-size-2xl: calc(clamp(1.25rem, 1.05rem + 0.9vw, 1.75rem) * var(--qs-text-scale, 1));
+    --font-size-3xl: calc(clamp(1.5rem, 1.2rem + 1.2vw, 2.125rem) * var(--qs-text-scale, 1));
+    --font-size-4xl: calc(clamp(1.75rem, 1.35rem + 1.5vw, 2.5rem) * var(--qs-text-scale, 1));
+    --font-size-5xl: calc(clamp(2rem, 1.5rem + 1.8vw, 3rem) * var(--qs-text-scale, 1));
+    --text-heading-1-size: var(--font-size-2xl);
+    --text-heading-2-size: var(--font-size-xl);
+    --text-heading-3-size: var(--font-size-lg);
+    --text-body-size: var(--font-size-base);
+    --text-label-size: var(--font-size-base);
+    --text-supporting-size: var(--font-size-sm);
+    --text-display-3-size: var(--font-size-3xl);
   }
 
   :root[data-theme='dark'] {
@@ -22,14 +68,31 @@
     color: var(--color-text-primary);
   }
 
-  html,
-  body {
-    overflow-x: clip;
+  html {
+    scroll-padding-top: calc(4.25rem + env(safe-area-inset-top, 0px));
+    scroll-padding-bottom: calc(1.5rem + env(safe-area-inset-bottom, 0px));
   }
 
   body {
     background: var(--color-background-body);
     color: var(--color-text-primary);
+    overflow-wrap: break-word;
+  }
+
+  img,
+  video {
+    max-inline-size: 100%;
+    block-size: auto;
+  }
+
+  :where(a, code) {
+    overflow-wrap: anywhere;
+  }
+
+  @media (pointer: coarse) {
+    :where(button, select, input:not([type='checkbox'], [type='radio']), [role='button']) {
+      min-block-size: var(--target-size);
+    }
   }
 
   h1,
@@ -380,7 +443,7 @@
 
 .qsocial-lightbox-dialog {
   max-width: min(92vw, 960px);
-  max-height: 90vh;
+  max-height: 90dvh;
   padding: 0;
   border: 1px solid var(--color-border, #3f3f46);
   border-radius: 12px;
@@ -441,7 +504,7 @@
 
 .qsocial-lightbox-media {
   max-width: min(76vw, 820px);
-  max-height: 74vh;
+  max-height: 74dvh;
   object-fit: contain;
   border-radius: 8px;
 }
@@ -1336,7 +1399,7 @@
 
 .qsocial-story-dialog {
   width: min(92vw, 440px);
-  max-height: 90vh;
+  max-height: 90dvh;
   padding: 0;
   border: 1px solid var(--color-border, #3f3f46);
   border-radius: 14px;
@@ -1403,7 +1466,7 @@
 .qsocial-story-viewer {
   display: grid;
   grid-template-rows: auto auto minmax(0, 1fr) auto;
-  height: min(82vh, 620px);
+  height: min(82dvh, 620px);
   padding: 12px 14px;
   color: #ffffff;
 }
@@ -1697,7 +1760,7 @@
 .qhrm-responsive-table-wrap {
   overflow: auto;
   max-inline-size: 100%;
-  max-block-size: min(560px, 75vh);
+  max-block-size: min(560px, 75dvh);
   container-type: inline-size;
 }
 

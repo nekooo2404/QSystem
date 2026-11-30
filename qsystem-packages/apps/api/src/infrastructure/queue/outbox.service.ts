@@ -3,7 +3,7 @@ import type { Prisma } from '@prisma/client';
 import type { DomainEventEnvelope, KnownDomainEventType, DomainEventPayloadMap } from '@qsystem/domain-events';
 import { buildDomainEvent } from '@qsystem/domain-events';
 import type { QueueMetricsDto } from '@qsystem/contracts';
-import { PrismaService } from '../../prisma/prisma.service';
+import { PrismaService, currentViewer, DEFAULT_TENANT_ID } from '../../prisma/prisma.service';
 import { getTraceContext } from '../observability/trace-context';
 import type { QueueDriver } from './queue.types';
 
@@ -54,6 +54,7 @@ export class OutboxService {
       aggregateId: input.aggregateId,
       payload: input.payload,
       metadata: {
+        tenantId: currentViewer()?.tenantId ?? DEFAULT_TENANT_ID,
         actorId: input.actorId ?? null,
         traceId: trace?.traceId ?? null,
         spanId: trace?.spanId ?? null,
@@ -70,6 +71,7 @@ export class OutboxService {
         aggregateId: event.aggregateId,
         payload: event.payload as Prisma.InputJsonValue,
         metadata: event.metadata as Prisma.InputJsonValue,
+        tenantId: event.metadata.tenantId,
         status: 'PENDING',
         maxAttempts: input.maxAttempts ?? 5,
       },

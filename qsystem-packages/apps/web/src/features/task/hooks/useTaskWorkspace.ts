@@ -93,6 +93,13 @@ export function useTaskWorkspace(initialView?: ViewId) {
     overdue: number;
   } | null>(null);
   const [selectedId, setSelectedId] = React.useState<string | null>(null);
+  const [selectedIds, setSelectedIds] = React.useState<Set<string>>(() => new Set());
+  const [savedFilters, setSavedFilters] = React.useState<Array<{
+    name: string;
+    query: string;
+    filters: TaskWorkspaceFilters;
+    view: ViewId;
+  }>>([]);
   const [creating, setCreating] = React.useState(false);
   const { me: sessionMe } = useSession();
   const [me, setMe] = React.useState<{
@@ -117,6 +124,25 @@ export function useTaskWorkspace(initialView?: ViewId) {
       setCreating(true);
     }
   }, [searchParams]);
+
+  React.useEffect(() => {
+    try {
+      const raw = window.localStorage.getItem('qsystem:task:saved-filters');
+      if (!raw) return;
+      const parsed = JSON.parse(raw) as unknown;
+      if (Array.isArray(parsed)) setSavedFilters(parsed as typeof savedFilters);
+    } catch {
+      // A malformed preference must never block the workspace.
+    }
+  }, []);
+
+  React.useEffect(() => {
+    setSelectedIds((current) => {
+      const visibleIds = new Set(tasks.map((task) => task.id));
+      const next = new Set(Array.from(current).filter((id) => visibleIds.has(id)));
+      return next.size === current.size ? current : next;
+    });
+  }, [tasks]);
 
   React.useEffect(() => {
     const onTaskCreated = (event: Event) => {
@@ -606,6 +632,77 @@ export function useTaskWorkspace(initialView?: ViewId) {
     [refreshAnalyticsOverview, syncParentSubtaskDoneDelta, upsert],
   );
 
+  const toggleTaskSelection = React.useCallback((taskId: string) => {
+    setSelectedIds((current) => {
+      const next = new Set(current);
+      if (next.has(taskId)) next.delete(taskId);
+      else next.add(taskId);
+      return next;
+    });
+  }, []);
+
+  const toggleAllVisible = React.useCallback((taskIds: string[]) => {
+    setSelectedIds((current) => {
+      const allSelected = taskIds.length > 0 && taskIds.every((id) => current.has(id));
+      const next = new Set(current);
+      if (allSelected) taskIds.forEach((id) => next.delete(id));
+      else taskIds.forEach((id) => next.add(id));
+      return next;
+    });
+  }, []);
+
+  const clearSelection = React.useCallback(() => setSelectedIds(new Set()), []);
+
+  const bulkChangeStatus = React.useCallback(
+    async (status: TaskStatus) => {
+      const selected = tasks.filter((task) => selectedIds.has(task.id));
+      for (const task of selected) await changeStatus(task, status);
+      clearSelection();
+    },
+    [changeStatus, clearSelection, selectedIds, tasks],
+  );
+
+  const bulkDelete = React.useCallback(() => {
+    tasks.filter((task) => selectedIds.has(task.id)).forEach(removeTask);
+    clearSelection();
+  }, [clearSelection, removeTask, selectedIds, tasks]);
+
+  const persistSavedFilters = React.useCallback((next: typeof savedFilters) => {
+    setSavedFilters(next);
+    try {
+      window.localStorage.setItem('qsystem:task:saved-filters', JSON.stringify(next));
+    } catch {
+      // Preferences are best-effort only.
+    }
+  }, []);
+
+  const saveCurrentFilter = React.useCallback(
+    (name: string) => {
+      const trimmed = name.trim();
+      if (!trimmed) return;
+      persistSavedFilters([
+        ...savedFilters.filter((entry) => entry.name !== trimmed),
+        { name: trimmed, query, filters, view },
+      ]);
+    },
+    [filters, persistSavedFilters, query, savedFilters, view],
+  );
+
+  const applySavedFilter = React.useCallback(
+    (entry: (typeof savedFilters)[number]) => {
+      setQuery(entry.query);
+      setFilters(entry.filters);
+      setPage(1);
+      syncUrl({ view: entry.view, q: entry.query, filters: entry.filters, page: 1 });
+    },
+    [syncUrl],
+  );
+
+  const removeSavedFilter = React.useCallback(
+    (name: string) => persistSavedFilters(savedFilters.filter((entry) => entry.name !== name)),
+    [persistSavedFilters, savedFilters],
+  );
+
   const exportReport = React.useCallback(() => {
     const rows = [
       ['Mã', 'Công việc', 'Dự án', 'Người phụ trách', 'Thời hạn', 'Trạng thái'],
@@ -757,6 +854,16 @@ export function useTaskWorkspace(initialView?: ViewId) {
     selected,
     selectedId,
     setSelectedId,
+    selectedIds,
+    toggleTaskSelection,
+    toggleAllVisible,
+    clearSelection,
+    bulkChangeStatus,
+    bulkDelete,
+    savedFilters,
+    saveCurrentFilter,
+    applySavedFilter,
+    removeSavedFilter,
     creating,
     setCreating,
     me,
