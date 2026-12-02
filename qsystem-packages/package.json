@@ -24,8 +24,8 @@
   "pnpm": {
     "overrides": {
       "postcss": ">=8.5.18",
-      "cross-spawn": ">=7.1.0",
-      "ws": ">=8.23.0"
+      "cross-spawn": "^7.1.0",
+      "ws": "^8.23.0"
     }
   },
   "allowScripts": {
