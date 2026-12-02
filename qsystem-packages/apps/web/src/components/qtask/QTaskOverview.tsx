@@ -23,7 +23,7 @@ import {
   ListTodo,
   Plus,
 } from 'lucide-react';
-import { EmptyState, KpiGrid, PageHeader } from '../ui';
+import { AccurateDonutChart, EmptyState, KpiGrid, PageHeader } from '../ui';
 import {
   formatDueDate,
   getPriorityBadgeVariant,
@@ -77,7 +77,8 @@ export function QTaskOverview({
 }: QTaskOverviewProps) {
   const overdueNum = Number(statOverdue) || 0;
   const pendingApproval = tasks.filter((task) => task.status === 'Chờ duyệt').length;
-  const todoCount = Math.max(0, statTotal - statInProgress - statDone);
+  const doingOnlyCount = tasks.filter((task) => task.status === 'Đang làm').length;
+  const todoCount = Math.max(0, statTotal - doingOnlyCount - pendingApproval - statDone);
 
   const projectMap = new Map<string, { total: number; done: number }>();
   for (const task of tasks) {
@@ -119,15 +120,36 @@ export function QTaskOverview({
     .slice(0, 5);
   const maxAssigneeTotal = Math.max(1, ...assigneeLoad.map((p) => p.total));
 
-  const statusRows = [
-    { label: 'Cần làm', count: todoCount, variant: 'accent' as const },
-    { label: 'Đang thực hiện', count: statInProgress, variant: 'warning' as const },
-    { label: 'Hoàn thành', count: statDone, variant: 'success' as const },
+  const statusSegments = [
+    {
+      id: 'done',
+      label: 'Hoàn thành',
+      count: statDone,
+      color: 'var(--color-icon-green)',
+      barVariant: 'success' as const,
+    },
+    {
+      id: 'in-progress',
+      label: 'Đang làm',
+      count: doingOnlyCount,
+      color: 'var(--color-accent)',
+      barVariant: 'accent' as const,
+    },
+    {
+      id: 'pending-approval',
+      label: 'Chờ duyệt',
+      count: pendingApproval,
+      color: 'var(--color-icon-yellow)',
+      barVariant: 'warning' as const,
+    },
+    {
+      id: 'todo',
+      label: 'Cần làm',
+      count: todoCount,
+      color: 'var(--color-border-emphasized)',
+      barVariant: 'neutral' as const,
+    },
   ];
-
-  const radius = 46;
-  const circumference = 2 * Math.PI * radius;
-  const doneStroke = (Math.min(100, Math.max(0, completionPct)) / 100) * circumference;
 
   const projectRows =
     projectsSummary.length > 0
@@ -234,65 +256,12 @@ export function QTaskOverview({
                 </Text>
               </VStack>
 
-              <div className="sapphire-donut-layout">
-                <div className="sapphire-donut-wrap" aria-hidden="true">
-                  <svg className="sapphire-donut-svg" viewBox="0 0 120 120">
-                    <circle
-                      cx="60"
-                      cy="60"
-                      r={radius}
-                      fill="none"
-                      stroke="var(--color-track)"
-                      strokeWidth="12"
-                    />
-                    {doneStroke > 0 ? (
-                      <circle
-                        cx="60"
-                        cy="60"
-                        r={radius}
-                        fill="none"
-                        stroke="var(--color-accent)"
-                        strokeWidth="12"
-                        strokeLinecap="round"
-                        strokeDasharray={`${doneStroke} ${circumference}`}
-                      />
-                    ) : null}
-                  </svg>
-                  <div className="sapphire-donut-center">
-                    <Text as="span" type="large" weight="bold" hasTabularNumbers>
-                      {`${completionPct}%`}
-                    </Text>
-                    <Text as="span" type="supporting" color="secondary">
-                      Hoàn thành
-                    </Text>
-                  </div>
-                </div>
-
-                <div className="sapphire-donut-legend">
-                  {statusRows.map((row) => {
-                    const pct = statTotal > 0 ? Math.round((row.count / statTotal) * 100) : 0;
-                    return (
-                      <VStack key={row.label} gap={1.5}>
-                        <HStack gap={2} hAlign="between" vAlign="center">
-                          <Text size="sm" color="secondary">
-                            {row.label}
-                          </Text>
-                          <Text size="sm" weight="semibold" hasTabularNumbers>
-                            {row.count}
-                          </Text>
-                        </HStack>
-                        <ProgressBar
-                          label={`${row.label}: ${row.count}`}
-                          isLabelHidden
-                          value={pct}
-                          max={100}
-                          variant={row.variant}
-                        />
-                      </VStack>
-                    );
-                  })}
-                </div>
-              </div>
+              <AccurateDonutChart
+                segments={statusSegments}
+                centerValue={`${completionPct}%`}
+                centerLabel="Hoàn thành"
+                emptyTitle="Chưa có đầu việc nào"
+              />
             </VStack>
           </Card>
 

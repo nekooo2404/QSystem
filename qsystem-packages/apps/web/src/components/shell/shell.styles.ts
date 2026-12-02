@@ -160,10 +160,8 @@ export const shellStyles = stylex.create({
   sideEyebrow: {
     marginBlock: spacingVars['--spacing-0'],
     paddingInline: spacingVars['--spacing-1'],
-    fontSize: '0.6875rem',
+    fontSize: textSizeVars['--font-size-xs'],
     fontWeight: fontWeightVars['--font-weight-semibold'],
-    letterSpacing: '0.06em',
-    textTransform: 'uppercase',
     color: colorVars['--color-text-secondary'],
   },
   workspaceIconBox: {

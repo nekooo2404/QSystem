@@ -7,7 +7,6 @@ import { Button } from '@astryxdesign/core/Button';
 import { Card } from '@astryxdesign/core/Card';
 import { Dialog, DialogHeader } from '@astryxdesign/core/Dialog';
 import type { DropdownMenuOption } from '@astryxdesign/core/DropdownMenu';
-import { Heading } from '@astryxdesign/core/Heading';
 import { HStack } from '@astryxdesign/core/HStack';
 import { Layout, LayoutContent, LayoutFooter } from '@astryxdesign/core/Layout';
 import { Popover } from '@astryxdesign/core/Popover';
@@ -16,10 +15,13 @@ import {
   SegmentedControlItem,
 } from '@astryxdesign/core/SegmentedControl';
 import { Tab, TabList } from '@astryxdesign/core/TabList';
+import { Text } from '@astryxdesign/core/Text';
 import { TextInput } from '@astryxdesign/core/TextInput';
+import { VStack } from '@astryxdesign/core/VStack';
 import * as stylex from '@stylexjs/stylex';
 import {
   AlertTriangle,
+  Bookmark,
   Check,
   CheckSquare,
   Clock,
@@ -33,15 +35,14 @@ import {
   ListTodo,
   Plus,
   Search,
+  SlidersHorizontal,
   Tag,
   Trash2,
-  Bookmark,
   X,
 } from 'lucide-react';
 import {
   ConfirmDialog,
   ErrorState,
-  KpiGrid,
   LoadingSkeleton,
   PageHeader,
   WorkspaceSkeleton,
@@ -50,6 +51,7 @@ import {
 import { CreateTaskModal } from './CreateTaskModal';
 import { qtaskStyles } from './qtask.styles';
 import { TaskDetailDrawer, type TaskViewItem } from './TaskDetailContent';
+import { TaskSummaryStrip } from './TaskSummaryStrip';
 import { TaskFilterPopover } from '../../features/task/components/TaskFilterPopover';
 import { TaskListCollection } from '../../features/task/components/TaskListCollection';
 import { useTaskWorkspace } from '../../features/task/hooks/useTaskWorkspace';
@@ -87,6 +89,7 @@ export function QTaskWorkspace({ initialView }: QTaskWorkspaceProps) {
 function AllTasksWorkspace({ initialView }: { initialView?: ViewId }) {
   const ws = useTaskWorkspace(initialView);
   const [saveFilterOpen, setSaveFilterOpen] = React.useState(false);
+  const [optionsOpen, setOptionsOpen] = React.useState(false);
   const [filterNameDraft, setFilterNameDraft] = React.useState('');
   const [filterNameError, setFilterNameError] = React.useState('');
   const [tableDensity, setTableDensity] = React.useState<'compact' | 'balanced' | 'spacious'>('balanced');
@@ -248,9 +251,15 @@ function AllTasksWorkspace({ initialView }: { initialView?: ViewId }) {
   const isOverdueView = ws.view === 'overdue';
   const pageTitle = isOverdueView ? 'Công việc quá hạn' : 'Tất cả công việc';
   const pageSubtitle = isOverdueView
-    ? 'Theo dõi các công việc đã vượt thời hạn hoàn thành.'
-    : 'Quản lý công việc của các nhóm trong cùng một workspace.';
+    ? 'Danh sách việc đã quá hạn cần xử lý ưu tiên.'
+    : 'Xem, tìm kiếm và cập nhật tiến độ công việc tại đây.';
   const overdueNum = Number(ws.statOverdue);
+  const activeFilterCount =
+    (ws.filters.status ? 1 : 0) +
+    (ws.filters.project ? 1 : 0) +
+    (ws.filters.assigneeId ? 1 : 0) +
+    (ws.filters.tagId ? 1 : 0) +
+    (ws.filters.blocked !== undefined ? 1 : 0);
 
   if (ws.initialLoading) {
     return (
@@ -282,14 +291,7 @@ function AllTasksWorkspace({ initialView }: { initialView?: ViewId }) {
                 icon={<ListTodo size={16} strokeWidth={1.6} aria-hidden="true" />}
                 onClick={() => ws.changeView('all')}
               />
-            ) : (
-              <Button
-                variant="secondary"
-                label="Xuất báo cáo"
-                icon={<Download size={16} strokeWidth={1.6} aria-hidden="true" />}
-                onClick={ws.exportReport}
-              />
-            )}
+            ) : null}
             {ws.canAssignTasks ? (
               <Button
                 variant="primary"
@@ -297,6 +299,7 @@ function AllTasksWorkspace({ initialView }: { initialView?: ViewId }) {
                 icon={<Plus size={16} strokeWidth={1.6} aria-hidden="true" />}
                 onClick={() => {
                   ws.setFilterOpen(false);
+                  setOptionsOpen(false);
                   ws.setCreating(true);
                 }}
               />
@@ -305,7 +308,7 @@ function AllTasksWorkspace({ initialView }: { initialView?: ViewId }) {
         }
       />
 
-      <KpiGrid
+      <TaskSummaryStrip
         ariaLabel="Chỉ số công việc"
         items={[
           {
@@ -358,9 +361,24 @@ function AllTasksWorkspace({ initialView }: { initialView?: ViewId }) {
         <div {...stylex.props(qtaskStyles.splitMain)}>
           <Card padding={0} xstyle={qtaskStyles.sectionCard}>
             <div {...stylex.props(qtaskStyles.cardHeadBar)}>
-              <HStack gap={2} vAlign="center">
-                <Heading level={2}>Công việc</Heading>
-                <Badge variant="neutral" label={`${ws.totalCount} mục`} />
+              <HStack gap={2} vAlign="center" wrap="wrap" xstyle={qtaskStyles.tabStripWrap}>
+                <TabList
+                  value={ws.view}
+                  onChange={(nextView) => ws.changeView(nextView as ViewId)}
+                  size="sm"
+                  role="tablist"
+                  aria-label="Phạm vi công việc"
+                >
+                  {VIEWS.map((tabItem) => (
+                    <Tab
+                      key={tabItem.id}
+                      value={tabItem.id}
+                      label={tabItem.label}
+                      panelId={ws.viewPanelId}
+                    />
+                  ))}
+                </TabList>
+                <Badge variant="neutral" label={`${ws.totalCount} việc`} />
               </HStack>
 
               <HStack gap={2} vAlign="center" wrap="wrap">
@@ -395,14 +413,41 @@ function AllTasksWorkspace({ initialView }: { initialView?: ViewId }) {
                     icon={<Tag size={15} strokeWidth={1.5} aria-hidden="true" />}
                     onClick={() => {
                       ws.setFilterOpen(false);
+                      setOptionsOpen(false);
                       ws.setTagDialogOpen(true);
                     }}
                   />
                 ) : null}
+              </HStack>
+            </div>
 
+            <div {...stylex.props(qtaskStyles.cardToolbar)}>
+              <div {...stylex.props(qtaskStyles.toolbarSearch)}>
+                <TextInput
+                  type="search"
+                  label="Tìm theo tên hoặc mã công việc"
+                  isLabelHidden
+                  placeholder="Tìm tên hoặc mã việc..."
+                  startIcon={<Search size={15} strokeWidth={1.5} aria-hidden="true" />}
+                  hasClear
+                  size="sm"
+                  width="100%"
+                  value={ws.query}
+                  onChange={(nextQuery) => {
+                    ws.setPage(1);
+                    ws.setQuery(nextQuery);
+                    ws.syncUrl({ q: nextQuery, page: 1 });
+                  }}
+                />
+              </div>
+
+              <HStack gap={2} vAlign="center" wrap="wrap">
                 <Popover
                   isOpen={ws.filterOpen}
-                  onOpenChange={ws.setFilterOpen}
+                  onOpenChange={(next) => {
+                    if (next) setOptionsOpen(false);
+                    ws.setFilterOpen(next);
+                  }}
                   label="Bộ lọc bảng công việc"
                   placement="below"
                   alignment="end"
@@ -437,49 +482,115 @@ function AllTasksWorkspace({ initialView }: { initialView?: ViewId }) {
                     size="sm"
                     label="Lọc"
                     icon={<ListFilter size={15} strokeWidth={1.5} aria-hidden="true" />}
+                    endContent={
+                      activeFilterCount > 0 ? (
+                        <Badge variant="info" label={activeFilterCount} />
+                      ) : undefined
+                    }
+                  />
+                </Popover>
+
+                <Popover
+                  isOpen={optionsOpen}
+                  onOpenChange={(next) => {
+                    if (next) ws.setFilterOpen(false);
+                    setOptionsOpen(next);
+                  }}
+                  label="Tùy chọn hiển thị và báo cáo"
+                  placement="below"
+                  alignment="end"
+                  width={290}
+                  hasLightDismiss
+                  content={
+                    optionsOpen ? (
+                      <VStack gap={3} xstyle={qtaskStyles.filterPanel}>
+                        {ws.viewMode === 'table' ? (
+                          <VStack gap={1}>
+                            <Text size="sm" weight="semibold" color="secondary">
+                              Độ rộng dòng bảng
+                            </Text>
+                            <SegmentedControl
+                              label="Mật độ bảng công việc"
+                              size="sm"
+                              value={tableDensity}
+                              onChange={(next) =>
+                                handleDensityChange(next as 'compact' | 'balanced' | 'spacious')
+                              }
+                            >
+                              <SegmentedControlItem value="compact" label="Gọn" />
+                              <SegmentedControlItem value="balanced" label="Cân bằng" />
+                              <SegmentedControlItem value="spacious" label="Thoáng" />
+                            </SegmentedControl>
+                          </VStack>
+                        ) : null}
+
+                        <VStack gap={2}>
+                          <Text size="sm" weight="semibold" color="secondary">
+                            Bộ lọc đã lưu
+                          </Text>
+                          <Button
+                            variant="secondary"
+                            size="sm"
+                            label="Lưu bộ lọc hiện tại"
+                            icon={<Bookmark size={15} strokeWidth={1.5} aria-hidden="true" />}
+                            onClick={() => {
+                              setOptionsOpen(false);
+                              setFilterNameDraft('');
+                              setFilterNameError('');
+                              setSaveFilterOpen(true);
+                            }}
+                          />
+                          {ws.savedFilters.length > 0 ? (
+                            <VStack gap={1}>
+                              {ws.savedFilters.map((entry) => (
+                                <HStack key={entry.name} gap={1} vAlign="center" hAlign="between">
+                                  <Button
+                                    variant="ghost"
+                                    size="sm"
+                                    label={entry.name}
+                                    onClick={() => {
+                                      ws.applySavedFilter(entry);
+                                      setOptionsOpen(false);
+                                    }}
+                                  />
+                                  <Button
+                                    variant="ghost"
+                                    size="sm"
+                                    isIconOnly
+                                    icon={<X size={13} aria-hidden="true" />}
+                                    label={`Xóa bộ lọc ${entry.name}`}
+                                    onClick={() => ws.removeSavedFilter(entry.name)}
+                                  />
+                                </HStack>
+                              ))}
+                            </VStack>
+                          ) : null}
+                        </VStack>
+
+                        {!isOverdueView ? (
+                          <Button
+                            variant="secondary"
+                            size="sm"
+                            label="Xuất báo cáo"
+                            icon={<Download size={15} strokeWidth={1.5} aria-hidden="true" />}
+                            onClick={() => {
+                              setOptionsOpen(false);
+                              ws.exportReport();
+                            }}
+                          />
+                        ) : null}
+                      </VStack>
+                    ) : null
+                  }
+                >
+                  <Button
+                    variant="secondary"
+                    size="sm"
+                    label="Tùy chọn"
+                    icon={<SlidersHorizontal size={15} strokeWidth={1.5} aria-hidden="true" />}
                   />
                 </Popover>
               </HStack>
-            </div>
-
-            <div {...stylex.props(qtaskStyles.cardToolbar)}>
-              <div {...stylex.props(qtaskStyles.tabStripWrap)}>
-                <TabList
-                  value={ws.view}
-                  onChange={(nextView) => ws.changeView(nextView as ViewId)}
-                  size="sm"
-                  role="tablist"
-                  aria-label="Phạm vi công việc"
-                >
-                  {VIEWS.map((tabItem) => (
-                    <Tab
-                      key={tabItem.id}
-                      value={tabItem.id}
-                      label={tabItem.label}
-                      panelId={ws.viewPanelId}
-                    />
-                  ))}
-                </TabList>
-              </div>
-
-              <div {...stylex.props(qtaskStyles.toolbarSearch)}>
-                <TextInput
-                  type="search"
-                  label="Tìm theo tên hoặc mã công việc"
-                  isLabelHidden
-                  placeholder="Tìm theo tên hoặc mã công việc"
-                  startIcon={<Search size={15} strokeWidth={1.5} aria-hidden="true" />}
-                  hasClear
-                  size="sm"
-                  width="100%"
-                  value={ws.query}
-                  onChange={(nextQuery) => {
-                    ws.setPage(1);
-                    ws.setQuery(nextQuery);
-                    ws.syncUrl({ q: nextQuery, page: 1 });
-                  }}
-                />
-              </div>
             </div>
 
             {ws.selectedIds.size > 0 ? (
@@ -508,54 +619,6 @@ function AllTasksWorkspace({ initialView }: { initialView?: ViewId }) {
                 />
               </HStack>
             ) : null}
-
-            <HStack gap={2} vAlign="center" hAlign="between" wrap="wrap" xstyle={qtaskStyles.savedFilterToolbar}>
-              <HStack gap={2} vAlign="center" wrap="wrap">
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  label="Lưu bộ lọc hiện tại"
-                  icon={<Bookmark size={15} strokeWidth={1.5} aria-hidden="true" />}
-                  onClick={() => {
-                    setFilterNameDraft('');
-                    setFilterNameError('');
-                    setSaveFilterOpen(true);
-                  }}
-                />
-                {ws.savedFilters.map((entry) => (
-                  <HStack key={entry.name} gap={1} vAlign="center">
-                    <Button
-                      variant="secondary"
-                      size="sm"
-                      label={entry.name}
-                      onClick={() => ws.applySavedFilter(entry)}
-                    />
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      isIconOnly
-                      icon={<X size={13} aria-hidden="true" />}
-                      label={`Xóa bộ lọc ${entry.name}`}
-                      onClick={() => ws.removeSavedFilter(entry.name)}
-                    />
-                  </HStack>
-                ))}
-              </HStack>
-              {ws.viewMode === 'table' ? (
-                <SegmentedControl
-                  label="Mật độ bảng công việc"
-                  size="sm"
-                  value={tableDensity}
-                  onChange={(next) =>
-                    handleDensityChange(next as 'compact' | 'balanced' | 'spacious')
-                  }
-                >
-                  <SegmentedControlItem value="compact" label="Gọn" />
-                  <SegmentedControlItem value="balanced" label="Cân bằng" />
-                  <SegmentedControlItem value="spacious" label="Thoáng" />
-                </SegmentedControl>
-              ) : null}
-            </HStack>
 
             <TaskListCollection
               viewPanelId={ws.viewPanelId}

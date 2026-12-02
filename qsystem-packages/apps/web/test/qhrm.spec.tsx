@@ -5,6 +5,8 @@ import type { MeResponse } from '@qsystem/contracts';
 import { ToastRegion, dismissToast } from '../src/components/ui';
 import { CreateLeaveModal } from '../src/components/qhrm/CreateLeaveModal';
 import { CreateUserModal } from '../src/components/qhrm/CreateUserModal';
+import { QhrmAnalytics } from '../src/components/qhrm/QhrmAnalytics';
+import type { HrmAnalyticsDashboard } from '../src/lib/adapters/hrm.adapter';
 import { QhrmAttendance } from '../src/components/qhrm/QhrmAttendance';
 import { QhrmDirectory } from '../src/components/qhrm/QhrmDirectory';
 import { QhrmLeave } from '../src/components/qhrm/QhrmLeave';
@@ -680,6 +682,134 @@ describe('QHRM Astryx UI migration verification', () => {
     expect(screen.getByRole('heading', { name: 'Chấm công hôm nay' })).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: 'Đơn nghỉ phép chờ duyệt' })).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: 'Cơ cấu nhân sự theo phòng ban' })).toBeInTheDocument();
+    expect(screen.getByText('Tổng nhân sự')).toBeInTheDocument();
+    expect(screen.getAllByText(/\(\d+%\)/).length).toBeGreaterThanOrEqual(1);
     expect(container.querySelector('[class*="qx-"], [class*="qs-"], [class*="hr-"]')).toBeNull();
+  });
+
+  it('renders QhrmAnalytics with AccurateDonutChart for contracts, grade distribution, and chronological payroll chart', async () => {
+    const dashboardPayload: HrmAnalyticsDashboard = {
+      month: '2026-11',
+      generatedAt: '2026-11-17T08:00:00.000Z',
+      headcount: {
+        total: 10,
+        active: 9,
+        suspended: 1,
+        deactivated: 0,
+        pendingDeletion: 0,
+        legalHoldCount: 0,
+      },
+      byDepartment: [
+        { departmentId: 'd-1', departmentName: 'Phòng Kỹ thuật', count: 6, pct: 60 },
+        { departmentId: 'd-2', departmentName: 'Phòng Sản phẩm', count: 4, pct: 40 },
+      ],
+      contracts: {
+        activeTotal: 8,
+        byType: {
+          INDEFINITE: 4,
+          FIXED_TERM: 2,
+          PROBATION: 2,
+          SEASONAL: 0,
+        },
+        expiringSoon30Days: [],
+      },
+      attendanceAndLeave: {
+        month: '2026-11',
+        presentRecords: 180,
+        lateRecords: 5,
+        approvedOtHours: 24,
+        otWeightedHours: 36,
+        pendingLeaves: 2,
+        approvedLeaves: 4,
+      },
+      payroll: {
+        month: '2026-11',
+        current: {
+          month: '2026-11',
+          status: 'FINALIZED',
+          headcount: 10,
+          totalGrossVnd: 240_000_000,
+          totalNetVnd: 205_000_000,
+          totalEmployerIns: 40_000_000,
+          totalPitTaxVnd: 12_000_000,
+        },
+        history: [
+          {
+            month: '2026-11',
+            status: 'FINALIZED',
+            headcount: 10,
+            totalGrossVnd: 240_000_000,
+            totalNetVnd: 205_000_000,
+            totalEmployerIns: 40_000_000,
+            totalPitTaxVnd: 12_000_000,
+          },
+          {
+            month: '2026-10',
+            status: 'FINALIZED',
+            headcount: 10,
+            totalGrossVnd: 220_000_000,
+            totalNetVnd: 190_000_000,
+            totalEmployerIns: 38_000_000,
+            totalPitTaxVnd: 11_000_000,
+          },
+        ],
+      },
+      recruitment: {
+        openJobs: 2,
+        totalJobs: 3,
+        totalCandidates: 12,
+        hiredCount: 1,
+        stageCounts: {
+          APPLIED: 5,
+          SCREENING: 3,
+          INTERVIEW: 2,
+          OFFER: 1,
+          HIRED: 1,
+          REJECTED: 0,
+        },
+        activeOnboardingPlans: 1,
+        completedOnboardingPlans: 2,
+        avgOnboardingProgressPct: 80,
+      },
+      performanceAndTraining: {
+        latestCycleName: 'Đánh giá Q4/2026',
+        latestCyclePeriod: '2026-Q4',
+        totalReviews: 10,
+        finalizedReviews: 8,
+        avgFinalScore: 4.2,
+        gradeDistribution: { A: 3, B: 5, C: 2, D: 0 },
+        openCourses: 2,
+        totalCourses: 4,
+        totalEnrollments: 12,
+        certificatesIssued: 6,
+      },
+      retention: {
+        trashedPostsCount: 1,
+        expiredTrashCount: 0,
+        pendingAccountDeletions: 0,
+        legalHoldUsersCount: 0,
+      },
+    };
+
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () =>
+        new Response(JSON.stringify(dashboardPayload), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        }),
+      ),
+    );
+
+    renderWithTheme(<QhrmAnalytics me={me('DIRECTOR', 'u-0')} />);
+
+    expect(await screen.findByText('HĐ hiệu lực')).toBeInTheDocument();
+    expect(screen.getByText('4 (50%)')).toBeInTheDocument();
+    expect(screen.getAllByText('2 (25%)')).toHaveLength(2);
+    expect(screen.getByText('A')).toBeInTheDocument();
+    expect(screen.getByText('3 nhân sự (30%)')).toBeInTheDocument();
+    expect(screen.getByLabelText('Biểu đồ cột quỹ lương Gross theo kỳ')).toBeInTheDocument();
+    expect(screen.getByText('220tr')).toBeInTheDocument();
+    expect(screen.getByText('240tr')).toBeInTheDocument();
   });
 });

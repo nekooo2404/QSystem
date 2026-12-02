@@ -6,11 +6,16 @@ import { Badge } from '@astryxdesign/core/Badge';
 import { Button } from '@astryxdesign/core/Button';
 import { Card } from '@astryxdesign/core/Card';
 import { Heading } from '@astryxdesign/core/Heading';
+import { HStack } from '@astryxdesign/core/HStack';
+import { Selector, type SelectorProps } from '@astryxdesign/core/Selector';
 import { Tab, TabList } from '@astryxdesign/core/TabList';
 import { Text } from '@astryxdesign/core/Text';
 import { TextInput } from '@astryxdesign/core/TextInput';
+import { VStack } from '@astryxdesign/core/VStack';
+import * as stylex from '@stylexjs/stylex';
 import type { HrmContractType, MeResponse } from '@qsystem/contracts';
 import { DetailDrawer, EmptyState, LoadingSkeleton, toast } from '../ui';
+import { qhrmStyles } from './qhrm.styles';
 import {
   addHrmDocument,
   createHrmContract,
@@ -33,6 +38,13 @@ function errMsg(err: unknown): string {
     err instanceof ApiError ? err.status : undefined,
   );
 }
+
+const CONTRACT_TYPE_OPTIONS: SelectorProps['options'] = [
+  { value: 'PROBATION', label: 'Thử việc' },
+  { value: 'FIXED_TERM', label: 'Xác định thời hạn' },
+  { value: 'INDEFINITE', label: 'Không xác định thời hạn' },
+  { value: 'SEASONAL', label: 'Thời vụ / Cộng tác viên' },
+];
 
 export interface HrmEmployeeProfileDrawerProps {
   userId: string | null;
@@ -231,8 +243,8 @@ export function HrmEmployeeProfileDrawer({
           </TabList>
 
           {tab === 'info' ? (
-            <form onSubmit={handleSaveProfile} style={{ display: 'grid', gap: 10 }}>
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 180px), 1fr))', gap: 10 }}>
+            <form onSubmit={handleSaveProfile} {...stylex.props(qhrmStyles.stackMd)}>
+              <div {...stylex.props(qhrmStyles.responsiveFormGrid)}>
                 <TextInput
                   type="text"
                   size="sm"
@@ -344,40 +356,35 @@ export function HrmEmployeeProfileDrawer({
                 />
               </div>
 
-              <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: 6 }}>
+              <div {...stylex.props(qhrmStyles.rowEndWrap)}>
                 <Button
                   type="submit"
                   variant="primary"
                   size="sm"
                   label={saving ? 'Đang lưu...' : 'Lưu hồ sơ'}
-                  icon={<Save size={14} />}
+                  icon={<Save size={14} aria-hidden="true" />}
                   isDisabled={saving}
                 />
               </div>
             </form>
           ) : tab === 'contracts' ? (
-            <div style={{ display: 'grid', gap: 10 }}>
+            <VStack gap={3}>
               {canManage ? (
-                <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
+                <div {...stylex.props(qhrmStyles.rowEndWrap)}>
                   <Button
+                    type="button"
                     variant="primary"
                     size="sm"
                     label={showNewContract ? 'Đóng' : 'Thêm hợp đồng'}
-                    icon={<Plus size={14} />}
+                    icon={<Plus size={14} aria-hidden="true" />}
                     onClick={() => setShowNewContract((v) => !v)}
                   />
                 </div>
               ) : null}
 
               {showNewContract && canManage ? (
-                <div
-                  style={{
-                    padding: 12,
-                    borderRadius: 10,
-                    border: '1px solid var(--color-border)',
-                  }}
-                >
-                  <form onSubmit={handleCreateContract} style={{ display: 'grid', gap: 8 }}>
+                <div {...stylex.props(qhrmStyles.subBox)}>
+                  <form onSubmit={handleCreateContract} {...stylex.props(qhrmStyles.stackSm)}>
                     <TextInput
                       type="text"
                       size="sm"
@@ -386,22 +393,15 @@ export function HrmEmployeeProfileDrawer({
                       value={contractNo}
                       onChange={setContractNo}
                     />
-                    <label style={{ display: 'grid', gap: 4 }}>
-                      <Text as="span" size="sm" weight="medium">
-                        Loại hợp đồng (Luật LĐ VN)
-                      </Text>
-                      <select
-                        value={contractType}
-                        onChange={(e) => setContractType(e.target.value as HrmContractType)}
-                        className="qhrm-field-control"
-                      >
-                        <option value="PROBATION">Thử việc</option>
-                        <option value="FIXED_TERM">Xác định thời hạn</option>
-                        <option value="INDEFINITE">Không xác định thời hạn</option>
-                        <option value="SEASONAL">Thời vụ / Cộng tác viên</option>
-                      </select>
-                    </label>
-                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(140px, 100%), 1fr))', gap: 8 }}>
+                    <Selector
+                      label="Loại hợp đồng (Luật LĐ VN)"
+                      size="sm"
+                      width="100%"
+                      value={contractType}
+                      options={CONTRACT_TYPE_OPTIONS}
+                      onChange={(val) => setContractType(val as HrmContractType)}
+                    />
+                    <div {...stylex.props(qhrmStyles.responsiveFormGrid)}>
                       <TextInput
                         type="text"
                         size="sm"
@@ -442,69 +442,76 @@ export function HrmEmployeeProfileDrawer({
                 <EmptyState inline title="Chưa có hợp đồng lao động nào" />
               ) : (
                 detail.contracts.map((c) => (
-                  <div key={c.id} className="qhrm-drawer-section">
-                    <div style={{ display: 'grid', gap: 6 }}>
-                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
+                  <Card key={c.id} padding={3}>
+                    <VStack gap={1.5}>
+                      <HStack justify="between" align="center" gap={2}>
                         <Heading level={4}>{c.contractNo}</Heading>
                         <Badge
                           variant={c.status === 'ACTIVE' ? 'success' : 'neutral'}
                           label={HRM_CONTRACT_STATUS_LABELS[c.status]}
                         />
-                      </div>
+                      </HStack>
                       <Text as="p" size="sm" color="secondary">
                         {HRM_CONTRACT_TYPE_LABELS[c.type]} · Từ {c.startDate}
                         {c.endDate ? ` đến ${c.endDate}` : ' (Không thời hạn)'}
                       </Text>
-                      <Text as="p" size="sm" weight="medium">
+                      <Text as="p" size="sm" weight="medium" hasTabularNumbers>
                         Lương cơ bản: {formatVnd(c.baseSalaryVnd)} · Phụ cấp: {formatVnd(c.allowanceVnd)}
                       </Text>
                       {canManage && c.status === 'ACTIVE' ? (
-                        <div style={{ display: 'flex', gap: 8 }}>
+                        <HStack gap={2}>
                           <Button
+                            type="button"
                             variant="ghost"
                             size="sm"
                             label="Chấm dứt hợp đồng"
                             onClick={() => {
-                              void updateHrmContractStatus(c.id, 'TERMINATED').then((updated) => {
-                                setDetail((cur) =>
-                                  cur
-                                    ? {
-                                        ...cur,
-                                        contracts: cur.contracts.map((x) => (x.id === c.id ? updated : x)),
-                                      }
-                                    : cur,
-                                );
-                                toast.success('Đã cập nhật trạng thái hợp đồng');
-                              });
+                              void updateHrmContractStatus(c.id, 'TERMINATED')
+                                .then((updated) => {
+                                  setDetail((cur) =>
+                                    cur
+                                      ? {
+                                          ...cur,
+                                          contracts: cur.contracts.map((x) => (x.id === c.id ? updated : x)),
+                                        }
+                                      : cur,
+                                  );
+                                  toast.success('Đã cập nhật trạng thái hợp đồng');
+                                })
+                                .catch((err) => toast.error(errMsg(err)));
                             }}
                           />
-                        </div>
+                        </HStack>
                       ) : null}
-                    </div>
-                  </div>
+                    </VStack>
+                  </Card>
                 ))
               )}
-            </div>
+            </VStack>
           ) : (
-            <div style={{ display: 'grid', gap: 10 }}>
+            <VStack gap={3}>
               {canManage ? (
-                <div style={{ display: 'flex', gap: 8, alignItems: 'flex-end', flexWrap: 'wrap' }}>
-                  <TextInput
-                    type="text"
-                    size="sm"
-                    label="Tên tài liệu"
-                    placeholder="Ví dụ: Bản scan CCCD, Bằng đại học"
-                    value={docTitle}
-                    onChange={setDocTitle}
-                  />
+                <div {...stylex.props(qhrmStyles.rowWrapSm)}>
+                  <div {...stylex.props(qhrmStyles.flexGrowField)}>
+                    <TextInput
+                      type="text"
+                      size="sm"
+                      width="100%"
+                      label="Tên tài liệu"
+                      placeholder="Ví dụ: Bản scan CCCD, Bằng đại học"
+                      value={docTitle}
+                      onChange={setDocTitle}
+                    />
+                  </div>
                   <input
                     ref={fileInputRef}
                     type="file"
                     aria-label="Chọn tệp tài liệu nhân sự"
                     onChange={handleUploadDoc}
-                    style={{ display: 'none' }}
+                    hidden
                   />
                   <Button
+                    type="button"
                     variant="primary"
                     size="sm"
                     label={uploadingDoc ? 'Đang tải...' : 'Tải tài liệu'}
@@ -519,49 +526,45 @@ export function HrmEmployeeProfileDrawer({
                 <EmptyState inline title="Chưa có tài liệu đính kèm" />
               ) : (
                 detail.documents.map((doc) => (
-                  <div
-                    key={doc.id}
-                    style={{
-                      padding: '10px 12px',
-                      borderRadius: 8,
-                      border: '1px solid var(--color-border)',
-                    }}
-                  >
-                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
+                  <Card key={doc.id} padding={3}>
+                    <HStack justify="between" align="center" gap={2}>
                       <a
                         href={doc.fileUrl}
                         target="_blank"
                         rel="noopener noreferrer"
-                        style={{ display: 'inline-flex', alignItems: 'center', gap: 6, color: 'inherit', textDecoration: 'none' }}
+                        {...stylex.props(qhrmStyles.inlineTitleRow)}
                       >
                         <FileText size={15} aria-hidden="true" />
-                        <Text as="span" size="sm" weight="medium">
+                        <Text as="span" size="sm" weight="medium" color="primary">
                           {doc.title}
                         </Text>
                       </a>
                       {canManage ? (
                         <Button
+                          type="button"
                           variant="ghost"
                           size="sm"
                           label="Xóa"
                           icon={<Trash2 size={14} aria-hidden="true" />}
                           onClick={() => {
-                            void deleteHrmDocument(doc.id).then(() => {
-                              setDetail((cur) =>
-                                cur
-                                  ? { ...cur, documents: cur.documents.filter((d) => d.id !== doc.id) }
-                                  : cur,
-                              );
-                              toast.success('Đã xóa tài liệu');
-                            });
+                            void deleteHrmDocument(doc.id)
+                              .then(() => {
+                                setDetail((cur) =>
+                                  cur
+                                    ? { ...cur, documents: cur.documents.filter((d) => d.id !== doc.id) }
+                                    : cur,
+                                );
+                                toast.success('Đã xóa tài liệu');
+                              })
+                              .catch((err) => toast.error(errMsg(err)));
                           }}
                         />
                       ) : null}
-                    </div>
-                  </div>
+                    </HStack>
+                  </Card>
                 ))
               )}
-            </div>
+            </VStack>
           )}
         </div>
       )}

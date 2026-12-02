@@ -1253,35 +1253,35 @@
 .qsocial-story-preview-box[data-bg='blue'],
 .qsocial-story-viewer[data-bg='blue'],
 .qsocial-story-swatch[data-bg='blue'] {
-  background: linear-gradient(155deg, #2563eb 0%, #1d4ed8 55%, #1e1b4b 100%);
+  background: linear-gradient(155deg, #2c568f 0%, #1d3c66 100%);
 }
 
 .qsocial-story-card[data-bg='purple'],
 .qsocial-story-preview-box[data-bg='purple'],
 .qsocial-story-viewer[data-bg='purple'],
 .qsocial-story-swatch[data-bg='purple'] {
-  background: linear-gradient(155deg, #9333ea 0%, #6d28d9 55%, #3b0764 100%);
+  background: linear-gradient(155deg, #3b4b6b 0%, #222c42 100%);
 }
 
 .qsocial-story-card[data-bg='sunset'],
 .qsocial-story-preview-box[data-bg='sunset'],
 .qsocial-story-viewer[data-bg='sunset'],
 .qsocial-story-swatch[data-bg='sunset'] {
-  background: linear-gradient(155deg, #f97316 0%, #e11d48 55%, #4c0519 100%);
+  background: linear-gradient(155deg, #9a4a1e 0%, #5e2a11 100%);
 }
 
 .qsocial-story-card[data-bg='emerald'],
 .qsocial-story-preview-box[data-bg='emerald'],
 .qsocial-story-viewer[data-bg='emerald'],
 .qsocial-story-swatch[data-bg='emerald'] {
-  background: linear-gradient(155deg, #10b981 0%, #047857 55%, #064e3b 100%);
+  background: linear-gradient(155deg, #1b6b46 0%, #10422b 100%);
 }
 
 .qsocial-story-card[data-bg='dark'],
 .qsocial-story-preview-box[data-bg='dark'],
 .qsocial-story-viewer[data-bg='dark'],
 .qsocial-story-swatch[data-bg='dark'] {
-  background: linear-gradient(155deg, #3f3f46 0%, #18181b 100%);
+  background: linear-gradient(155deg, #334155 0%, #161e2b 100%);
 }
 
 .qsocial-story-create-card {

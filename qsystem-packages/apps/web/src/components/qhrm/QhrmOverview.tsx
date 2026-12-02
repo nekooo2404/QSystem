@@ -14,7 +14,7 @@ import { Text } from '@astryxdesign/core/Text';
 import { VStack } from '@astryxdesign/core/VStack';
 import * as stylex from '@stylexjs/stylex';
 import { formatDdMmYyyy, getLocalDateIso } from '../../lib/date';
-import { KpiGrid, PageHeader } from '../ui';
+import { AccurateDonutChart, KpiGrid, PageHeader } from '../ui';
 import { formatLeaveDateRange, formatWorkedHoursSum } from './qhrm.storage';
 import { qhrmStyles } from './qhrm.styles';
 import type { AttendanceRecord, Department, LeaveRequest, OrgUser } from './qhrm.types';
@@ -56,13 +56,42 @@ export function QhrmOverview({
   const pendingLeaves = leaves.filter((l) => l.status === 'Chờ duyệt');
   const approvedLeaves = leaves.filter((l) => l.status === 'Đã duyệt');
 
-  const totalAttBase = Math.max(1, todayRecords.length);
-  const attBreakdown = [
-    { label: 'Đúng giờ', count: onTimeToday, variant: 'accent' as const },
-    { label: 'Đi muộn', count: lateToday, variant: 'warning' as const },
-    { label: 'Về sớm', count: earlyToday, variant: 'warning' as const },
-    { label: 'Nghỉ phép', count: leaveToday, variant: 'neutral' as const },
-    { label: 'Chưa chấm công', count: unrecordedToday, variant: 'neutral' as const },
+  const attSegments = [
+    {
+      id: 'on-time',
+      label: 'Đúng giờ',
+      count: onTimeToday,
+      color: 'var(--color-icon-green)',
+      barVariant: 'success' as const,
+    },
+    {
+      id: 'late',
+      label: 'Đi muộn',
+      count: lateToday,
+      color: 'var(--color-icon-red)',
+      barVariant: 'error' as const,
+    },
+    {
+      id: 'early',
+      label: 'Về sớm',
+      count: earlyToday,
+      color: 'var(--color-icon-yellow)',
+      barVariant: 'warning' as const,
+    },
+    {
+      id: 'leave',
+      label: 'Nghỉ phép',
+      count: leaveToday,
+      color: 'var(--color-accent)',
+      barVariant: 'accent' as const,
+    },
+    {
+      id: 'unrecorded',
+      label: 'Chưa chấm công',
+      count: unrecordedToday,
+      color: 'var(--color-border-emphasized)',
+      barVariant: 'neutral' as const,
+    },
   ];
 
   const deptBreakdown = departments.map((dept) => {
@@ -72,7 +101,10 @@ export function QhrmOverview({
         : users.filter((u) => u.departmentId === dept.id).length;
     return { id: dept.id, name: dept.name, count };
   });
-  const maxDeptCount = Math.max(1, ...deptBreakdown.map((d) => d.count));
+  const totalDeptStaff = Math.max(
+    1,
+    deptBreakdown.reduce((sum, d) => sum + d.count, 0) || totalStaffStat,
+  );
 
   return (
     <section aria-label="Tổng quan nhân sự" {...stylex.props(qhrmStyles.page)}>
@@ -178,30 +210,12 @@ export function QhrmOverview({
               </Link>
             </div>
 
-            <VStack gap={3}>
-              {attBreakdown.map((item) => {
-                const pct = Math.round((item.count / totalAttBase) * 100);
-                return (
-                  <VStack key={item.label} gap={1.5}>
-                    <HStack gap={2} hAlign="between" vAlign="center">
-                      <Text size="sm" color="secondary">
-                        {item.label}
-                      </Text>
-                      <Text size="sm" color="secondary" hasTabularNumbers>
-                        {`${item.count} (${pct}%)`}
-                      </Text>
-                    </HStack>
-                    <ProgressBar
-                      label={item.label}
-                      isLabelHidden
-                      value={pct}
-                      max={100}
-                      variant={item.variant}
-                    />
-                  </VStack>
-                );
-              })}
-            </VStack>
+            <AccurateDonutChart
+              segments={attSegments}
+              centerValue={`${presentToday}/${todayRecords.length}`}
+              centerLabel="Có mặt"
+              emptyTitle="Chưa có dữ liệu chấm công hôm nay"
+            />
           </VStack>
         </Card>
 
@@ -266,7 +280,7 @@ export function QhrmOverview({
 
               <div {...stylex.props(qhrmStyles.overviewBarsGrid)}>
                 {deptBreakdown.map((dept) => {
-                  const pct = Math.round((dept.count / maxDeptCount) * 100);
+                  const pct = Math.round((dept.count / totalDeptStaff) * 100);
                   return (
                     <VStack key={dept.id} gap={1.5}>
                       <HStack gap={2} hAlign="between" vAlign="center">
@@ -274,11 +288,11 @@ export function QhrmOverview({
                           {dept.name}
                         </Text>
                         <Text size="sm" color="secondary" hasTabularNumbers>
-                          {`${dept.count} nhân sự`}
+                          {`${dept.count} nhân sự (${pct}%)`}
                         </Text>
                       </HStack>
                       <ProgressBar
-                        label={dept.name}
+                        label={`${dept.name}: ${dept.count} nhân sự (${pct}%)`}
                         isLabelHidden
                         value={pct}
                         max={100}

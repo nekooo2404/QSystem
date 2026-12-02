@@ -1,6 +1,7 @@
 'use client';
 
 import * as React from 'react';
+import Link from 'next/link';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { Avatar } from '@astryxdesign/core/Avatar';
 import { Badge } from '@astryxdesign/core/Badge';
@@ -36,6 +37,14 @@ import {
   Repeat,
 } from 'lucide-react';
 import {
+  buildWeeklyAgendaEntries,
+  CALENDAR_CHANGED_EVENT,
+  listCalendarEvents,
+  mapOrgEventToCalendarView,
+  type CalendarEventView,
+  type WeeklyAgendaEntry,
+} from '../../lib/adapters/calendar.adapter';
+import {
   computeTaskOverdue,
   formatRecurrenceLabel,
   getTagBadgeVariant,
@@ -56,12 +65,14 @@ import {
   getLocalIsoWeekday,
 } from '../../lib/date';
 import { humanizeApiError } from '../../lib/errors/humanize';
-import { ConfirmDialog, EmptyState, ErrorState, KpiGrid, PageHeader, toast } from '../ui';
+import { ConfirmDialog, EmptyState, ErrorState, PageHeader, toast } from '../ui';
+import { TaskSummaryStrip } from './TaskSummaryStrip';
 import { CreateTaskModal, type AssigneeOption } from './CreateTaskModal';
 import { QTaskKanbanBoard } from './QTaskKanbanBoard';
 import {
   applyStatusPatch,
   canUseDevPersistence,
+  loadStoredCalendarEvents,
   loadStoredTasks,
   recordCreatedTaskInStorage,
   saveStoredTasks,
@@ -336,36 +347,24 @@ const EXTRA_MY_TASK_IDS = new Set([
   'my-1016',
 ]);
 
-const WEEK_SCHEDULE_TEMPLATES = [
-  { label: 'T2', title: '09:30 · Họp giao ban đầu tuần', sub: 'Phòng họp B · 6 thành viên' },
-  { label: 'T3', title: '10:00 · Rà soát thiết kế QHRM', sub: 'Trực tuyến · 3 thành viên' },
-  { label: 'T4', title: '14:00 · Họp đánh giá sprint', sub: 'Phòng họp A · 4 thành viên' },
-  { label: 'T5', title: '15:30 · Đồng bộ tiến độ QCRM V2', sub: 'Phòng họp A · 5 thành viên' },
-  { label: 'T6', title: '16:00 · Tổng kết tuần và bàn giao', sub: 'Phòng họp C · 8 thành viên' },
-  { label: 'T7', title: 'Không có lịch họp cố định', sub: 'Thời gian tập trung xử lý đầu việc' },
-  { label: 'CN', title: 'Cuối tuần', sub: 'Chuẩn bị kế hoạch tuần tiếp theo' },
-] as const;
+const WEEKDAY_LABELS = ['T2', 'T3', 'T4', 'T5', 'T6', 'T7', 'CN'] as const;
 
 interface WeekDayItem {
   iso: string;
   label: string;
   day: number;
-  title: string;
-  sub: string;
 }
 
 function buildCurrentWeekSchedule(now = new Date()): { rangeLabel: string; days: WeekDayItem[] } {
   const isoWeekday = getLocalIsoWeekday(now);
   const mondayOffset = -(isoWeekday - 1);
-  const days = WEEK_SCHEDULE_TEMPLATES.map((tpl, index) => {
+  const days = WEEKDAY_LABELS.map((label, index) => {
     const iso = addLocalDaysIso(mondayOffset + index, now);
     const [, , dayStr] = iso.split('-');
     return {
       iso,
-      label: tpl.label,
+      label,
       day: Number(dayStr),
-      title: tpl.title,
-      sub: tpl.sub,
     };
   });
   const first = days[0]!;
@@ -427,6 +426,7 @@ export function MyTasksView() {
   const [people, setPeople] = React.useState<AssigneeOption[]>([]);
   const [departments, setDepartments] = React.useState<{ id: string; name: string }[]>([]);
   const [tags, setTags] = React.useState<CompanyTag[]>([]);
+  const [calendarEvents, setCalendarEvents] = React.useState<CalendarEventView[]>([]);
   const [softGuardPending, setSoftGuardPending] = React.useState<{
     task: TaskViewItem;
     nextStatus: TaskStatus;
@@ -504,6 +504,35 @@ export function MyTasksView() {
         if (active && Array.isArray(items)) setTags(items);
       })
       .catch(() => {});
+    const loadRealEvents = () => {
+      const localStored = canUseDevPersistence()
+        ? loadStoredCalendarEvents<
+            Omit<CalendarEventView, 'iso'> & { iso?: string }
+          >().map((ev) => ({
+            ...ev,
+            iso:
+              ev.iso ??
+              `${String(ev.year).padStart(4, '0')}-${String(ev.month).padStart(2, '0')}-${String(ev.day).padStart(2, '0')}`,
+          }))
+        : [];
+      void listCalendarEvents()
+        .then((rows) => {
+          if (!active) return;
+          const remote = rows
+            .map((row) => mapOrgEventToCalendarView(row))
+            .filter((item): item is CalendarEventView => item !== null);
+          const merged = [
+            ...localStored,
+            ...remote.filter((r) => !localStored.some((l) => l.id === r.id)),
+          ];
+          setCalendarEvents(merged);
+        })
+        .catch(() => {
+          if (active) setCalendarEvents(localStored);
+        });
+    };
+    loadRealEvents();
+    window.addEventListener(CALENDAR_CHANGED_EVENT, loadRealEvents);
     void listTasks()
       .then((rows) => {
         if (!active) return;
@@ -528,6 +557,7 @@ export function MyTasksView() {
       });
     return () => {
       active = false;
+      window.removeEventListener(CALENDAR_CHANGED_EVENT, loadRealEvents);
     };
   }, [reloadTick, sessionMe]);
 
@@ -724,10 +754,17 @@ export function MyTasksView() {
 
   const todayStr = getLocalDateIso();
   const weekSchedule = React.useMemo(() => buildCurrentWeekSchedule(), [todayStr]);
-  const activeDayEvent =
-    weekSchedule.days.find((d) => d.iso === selectedDayIso) ??
-    weekSchedule.days.find((d) => d.iso === todayStr) ??
-    weekSchedule.days[0]!;
+  const agendaByIso = React.useMemo(() => {
+    const entries = buildWeeklyAgendaEntries(calendarEvents, myTasks);
+    const map = new Map<string, WeeklyAgendaEntry[]>();
+    for (const entry of entries) {
+      const list = map.get(entry.iso) ?? [];
+      list.push(entry);
+      map.set(entry.iso, list);
+    }
+    return map;
+  }, [calendarEvents, myTasks]);
+  const selectedDayAgenda = agendaByIso.get(selectedDayIso) ?? [];
 
   const baseSample = React.useMemo(() => getBaseMySample(), [todayStr]);
   const baseSampleCount = baseSample.length;
@@ -828,7 +865,7 @@ export function MyTasksView() {
         }
       />
 
-      <KpiGrid
+      <TaskSummaryStrip
         ariaLabel="Thống kê công việc của tôi"
         items={[
           {
@@ -1195,10 +1232,13 @@ export function MyTasksView() {
                 >
                   <VStack gap={3}>
                     <HStack gap={2} hAlign="between" vAlign="center">
-                      <Heading level={2}>Lịch tuần này</Heading>
-                      <Text type="supporting" color="secondary" hasTabularNumbers>
-                        {weekSchedule.rangeLabel}
-                      </Text>
+                      <VStack gap={0}>
+                        <Heading level={2}>Lịch tuần này</Heading>
+                        <Text type="supporting" color="secondary" hasTabularNumbers>
+                          {weekSchedule.rangeLabel}
+                        </Text>
+                      </VStack>
+                      <Button as={Link} href="/calendar" variant="ghost" size="sm" label="Mở lịch" />
                     </HStack>
 
                     <div
@@ -1208,6 +1248,7 @@ export function MyTasksView() {
                     >
                       {weekSchedule.days.map((day) => {
                         const isSelectedDay = selectedDayIso === day.iso;
+                        const hasEntries = (agendaByIso.get(day.iso)?.length ?? 0) > 0;
                         return (
                           <button
                             key={day.iso}
@@ -1229,18 +1270,53 @@ export function MyTasksView() {
                             >
                               {day.day}
                             </span>
+                            <span
+                              aria-hidden="true"
+                              {...stylex.props(
+                                qtaskStyles.weekDayDot,
+                                !hasEntries && qtaskStyles.weekDayDotHidden,
+                              )}
+                            />
                           </button>
                         );
                       })}
                     </div>
 
-                    <VStack gap={0.5} xstyle={qtaskStyles.dividerTopBlock}>
-                      <Text size="sm" weight="semibold">
-                        {activeDayEvent.title}
-                      </Text>
-                      <Text type="supporting" color="secondary">
-                        {activeDayEvent.sub}
-                      </Text>
+                    <VStack gap={2} xstyle={qtaskStyles.dividerTopBlock}>
+                      {selectedDayAgenda.length === 0 ? (
+                        <Text type="supporting" color="secondary">
+                          Không có sự kiện hoặc hạn công việc trong ngày này.
+                        </Text>
+                      ) : (
+                        selectedDayAgenda.map((entry) =>
+                          entry.kind === 'task' && entry.taskId ? (
+                            <button
+                              key={entry.id}
+                              type="button"
+                              {...stylex.props(qtaskStyles.agendaItemBtn)}
+                              onClick={() => setSelectedId(entry.taskId!)}
+                            >
+                              <VStack gap={0.5}>
+                                <Text size="sm" weight="semibold">
+                                  {entry.title}
+                                </Text>
+                                <Text type="supporting" color="secondary">
+                                  {entry.subtitle}
+                                </Text>
+                              </VStack>
+                            </button>
+                          ) : (
+                            <VStack key={entry.id} gap={0.5}>
+                              <Text size="sm" weight="semibold">
+                                {entry.title}
+                              </Text>
+                              <Text type="supporting" color="secondary">
+                                {entry.subtitle}
+                              </Text>
+                            </VStack>
+                          ),
+                        )
+                      )}
                     </VStack>
                   </VStack>
                 </Card>

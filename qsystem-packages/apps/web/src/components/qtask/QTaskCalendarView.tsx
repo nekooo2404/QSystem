@@ -17,6 +17,15 @@ import { TextInput } from '@astryxdesign/core/TextInput';
 import { VStack } from '@astryxdesign/core/VStack';
 import * as stylex from '@stylexjs/stylex';
 import { CalendarDays, ChevronLeft, ChevronRight, Plus, Trash2, Video } from 'lucide-react';
+import {
+  createCalendarEvent,
+  deleteCalendarEvent,
+  listCalendarEvents,
+  mapOrgEventToCalendarView,
+  mapTaskDeadlineToCalendarView,
+  notifyCalendarChanged,
+  type CalendarEventView,
+} from '../../lib/adapters/calendar.adapter';
 import { apiFetch } from '../../lib/api/client';
 import { getLocalDateIso } from '../../lib/date';
 import { EmptyState, PageHeader, WorkspaceSkeleton, toast } from '../ui';
@@ -40,16 +49,7 @@ const VI_WEEKDAYS = [
   'Thứ Bảy',
 ] as const;
 
-interface CalendarEventItem {
-  id: string;
-  title: string;
-  time: string;
-  duration: string;
-  color: string;
-  day: number;
-  month: number;
-  year: number;
-}
+type CalendarEventItem = Omit<CalendarEventView, 'iso'> & { iso?: string };
 
 interface MonthGridCell {
   iso: ISODateString;
@@ -124,34 +124,32 @@ export function QTaskCalendarView() {
 
   React.useEffect(() => {
     const timer = window.setTimeout(() => setLoading(false), 180);
+    if (typeof window !== 'undefined') {
+      const params = new URLSearchParams(window.location.search);
+      if (params.get('them-su-kien') === '1') {
+        setEventOpen(true);
+      }
+    }
     return () => window.clearTimeout(timer);
   }, []);
 
   React.useEffect(() => {
     if (canUseDevPersistence()) setCustomEvents(loadStoredCalendarEvents());
     let active = true;
-    apiFetch<Array<{ id: string; title: string; startsAt: string; color: string }>>('/api/org/events')
+    listCalendarEvents()
       .then((rows) => {
-        if (!active || !Array.isArray(rows)) return;
-        const remote = rows.map((row) => {
-          const start = new Date(row.startsAt);
-          return {
-            id: row.id,
-            title: row.title,
-            time: `${pad2(start.getHours())}:${pad2(start.getMinutes())}`,
-            duration: 'Sự kiện',
-            color: row.color,
-            day: start.getDate(),
-            month: start.getMonth() + 1,
-            year: start.getFullYear(),
-          };
-        });
+        if (!active) return;
+        const remote = rows
+          .map((row) => mapOrgEventToCalendarView(row))
+          .filter((item): item is CalendarEventView => item !== null);
         setCustomEvents((current) => {
           const stored = current.filter((item) => item.id.startsWith('evt-'));
           return [...stored, ...remote.filter((item) => !stored.some((local) => local.id === item.id))];
         });
       })
-      .catch(() => {});
+      .catch(() => {
+        if (active) setLoadError('Không tải được danh sách sự kiện từ máy chủ.');
+      });
     return () => {
       active = false;
     };
@@ -167,22 +165,8 @@ export function QTaskCalendarView() {
         if (!active || !Array.isArray(rows.items)) return;
         setDeadlineEvents(
           rows.items
-            .filter((task) => task.status !== 'Hoàn thành')
-            .map((task) => {
-              const due = new Date(task.dueDate);
-              return {
-                id: `task-${task.id}`,
-                title: `Hạn chót · ${task.title}`,
-                time: !Number.isNaN(due.getTime())
-                  ? `${pad2(due.getHours())}:${pad2(due.getMinutes())}`
-                  : '23:59',
-                duration: task.code,
-                color: 'amber',
-                day: due.getDate(),
-                month: due.getMonth() + 1,
-                year: due.getFullYear(),
-              } satisfies CalendarEventItem;
-            }),
+            .map((task) => mapTaskDeadlineToCalendarView(task))
+            .filter((item): item is CalendarEventView => item !== null),
         );
         setLoadError(null);
       })
@@ -233,11 +217,12 @@ export function QTaskCalendarView() {
         saveStoredCalendarEvents(updated);
         return updated;
       });
+      notifyCalendarChanged();
       toast.success('Đã xóa sự kiện');
       return;
     }
     setCustomEvents((current) => current.filter((item) => item.id !== eventId));
-    void apiFetch(`/api/org/events/${encodeURIComponent(eventId)}`, { method: 'DELETE' })
+    void deleteCalendarEvent(eventId)
       .then(() => {
         toast.success('Đã xóa sự kiện');
       })
@@ -260,8 +245,10 @@ export function QTaskCalendarView() {
       eventNameRef.current?.focus();
       return;
     }
+    const iso = `${selectedYear}-${pad2(selectedMonth)}-${pad2(selectedDay)}`;
     const next: CalendarEventItem = {
       id: `evt-${Date.now()}`,
+      iso,
       title,
       time: eventTime,
       duration: '30 phút',
@@ -271,35 +258,16 @@ export function QTaskCalendarView() {
       year: selectedYear,
     };
     if (!canUseDevPersistence()) {
-      void apiFetch('/api/org/events', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          title: next.title,
-          startsAt: `${next.year}-${pad2(next.month)}-${pad2(next.day)}T${next.time}:00`,
-          color: next.color,
-        }),
+      void createCalendarEvent({
+        title: next.title,
+        startsAt: `${iso}T${next.time}:00`,
+        color: next.color,
       })
-        .then(() =>
-          apiFetch<Array<{ id: string; title: string; startsAt: string; color: string }>>(
-            '/api/org/events',
-          ),
-        )
+        .then(() => listCalendarEvents())
         .then((rows) => {
-          if (!Array.isArray(rows)) return;
-          const remote = rows.map((row) => {
-            const start = new Date(row.startsAt);
-            return {
-              id: row.id,
-              title: row.title,
-              time: `${pad2(start.getHours())}:${pad2(start.getMinutes())}`,
-              duration: 'Sự kiện',
-              color: row.color,
-              day: start.getDate(),
-              month: start.getMonth() + 1,
-              year: start.getFullYear(),
-            } satisfies CalendarEventItem;
-          });
+          const remote = rows
+            .map((row) => mapOrgEventToCalendarView(row))
+            .filter((item): item is CalendarEventView => item !== null);
           setCustomEvents((current) => {
             const stored = current.filter((item) => item.id.startsWith('evt-'));
             return [...stored, ...remote];
@@ -313,6 +281,7 @@ export function QTaskCalendarView() {
         saveStoredCalendarEvents(updated);
         return updated;
       });
+      notifyCalendarChanged();
       toast.success(`Đã thêm sự kiện "${title}"`);
     }
     closeEventModal();

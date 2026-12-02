@@ -6,10 +6,22 @@ import { Badge } from '@astryxdesign/core/Badge';
 import { Button } from '@astryxdesign/core/Button';
 import { Card } from '@astryxdesign/core/Card';
 import { Heading } from '@astryxdesign/core/Heading';
+import { HStack } from '@astryxdesign/core/HStack';
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHeader,
+  TableHeaderCell,
+  TableRow,
+} from '@astryxdesign/core/Table';
 import { Text } from '@astryxdesign/core/Text';
 import { TextInput } from '@astryxdesign/core/TextInput';
+import { VStack } from '@astryxdesign/core/VStack';
+import * as stylex from '@stylexjs/stylex';
 import type { MeResponse } from '@qsystem/contracts';
 import { EmptyState, KpiGrid, LoadingSkeleton, toast } from '../ui';
+import { qhrmStyles } from './qhrm.styles';
 import {
   createHrmHoliday,
   deleteHrmHoliday,
@@ -101,7 +113,7 @@ export function HrmAnnualLeaveBalancePanel({ me }: { me: MeResponse }) {
 
       <Card padding={0}>
         {loading ? (
-          <div style={{ padding: 16 }}>
+          <div {...stylex.props(qhrmStyles.paddedBox)}>
             <LoadingSkeleton rows={4} label="Đang tính số dư phép năm" />
           </div>
         ) : items.length === 0 ? (
@@ -110,101 +122,115 @@ export function HrmAnnualLeaveBalancePanel({ me }: { me: MeResponse }) {
           <div
             tabIndex={0}
             role="region"
-            aria-labelledby={captionId}
-            className="qhrm-responsive-table-wrap"
+            aria-label={`Bảng theo dõi số dư phép năm ${year}`}
+            {...stylex.props(qhrmStyles.tableScroll)}
           >
-            <table className="qhrm-data-table">
-              <caption id={captionId} className="qsocial-sr-only">
-                Bảng theo dõi số dư phép năm {year}
-              </caption>
-              <thead>
-                <tr>
-                  <th scope="col">Nhân sự</th>
-                  <th scope="col">Phòng ban</th>
-                  <th scope="col">Thâm niên</th>
-                  <th scope="col">Cơ bản</th>
-                  <th scope="col">+Thâm niên</th>
-                  <th scope="col">Phép tồn / ĐC</th>
-                  <th scope="col">Tổng hưởng</th>
-                  <th scope="col">Đã dùng</th>
-                  <th scope="col">Còn lại</th>
-                </tr>
-              </thead>
-              <tbody>
+            <Table density="balanced" dividers="rows" aria-label={`Bảng theo dõi số dư phép năm ${year}`}>
+              <TableHeader>
+                <TableRow isHeaderRow>
+                  <TableHeaderCell>Nhân sự</TableHeaderCell>
+                  <TableHeaderCell>Phòng ban</TableHeaderCell>
+                  <TableHeaderCell>Thâm niên</TableHeaderCell>
+                  <TableHeaderCell>Cơ bản</TableHeaderCell>
+                  <TableHeaderCell>+Thâm niên</TableHeaderCell>
+                  <TableHeaderCell>Phép tồn / ĐC</TableHeaderCell>
+                  <TableHeaderCell>Tổng hưởng</TableHeaderCell>
+                  <TableHeaderCell>Đã dùng</TableHeaderCell>
+                  <TableHeaderCell>Còn lại</TableHeaderCell>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
                 {items.map((item) => (
-                  <tr key={item.userId} className="qs-deferred-row">
-                    <th scope="row">
-                      <div>{item.name}</div>
-                      {canManage ? (
-                        editingId === item.userId ? (
-                          <div style={{ display: 'flex', gap: 4, marginTop: 6, flexWrap: 'wrap' }}>
-                            <input
-                              type="number"
-                              step="0.5"
-                              value={carryDraft}
-                              onChange={(e) => setCarryDraft(e.target.value)}
-                              aria-label="Phép tồn năm trước"
-                              className="qhrm-field-control"
-                              style={{ width: 68, minHeight: 30, padding: '2px 6px' }}
-                            />
-                            <input
-                              type="number"
-                              step="0.5"
-                              value={adjustDraft}
-                              onChange={(e) => setAdjustDraft(e.target.value)}
-                              aria-label="Điều chỉnh phép"
-                              className="qhrm-field-control"
-                              style={{ width: 68, minHeight: 30, padding: '2px 6px' }}
-                            />
+                  <TableRow key={item.userId}>
+                    <TableCell>
+                      <VStack gap={1}>
+                        <Text size="sm" weight="medium">{item.name}</Text>
+                        {canManage ? (
+                          editingId === item.userId ? (
+                            <HStack gap={1} align="center" wrap="wrap">
+                              <input
+                                type="number"
+                                step="0.5"
+                                value={carryDraft}
+                                onChange={(e) => setCarryDraft(e.target.value)}
+                                aria-label="Phép tồn năm trước"
+                                className="qhrm-field-control"
+                                style={{ width: 68, minHeight: 30, padding: '2px 6px' }}
+                              />
+                              <input
+                                type="number"
+                                step="0.5"
+                                value={adjustDraft}
+                                onChange={(e) => setAdjustDraft(e.target.value)}
+                                aria-label="Điều chỉnh phép"
+                                className="qhrm-field-control"
+                                style={{ width: 68, minHeight: 30, padding: '2px 6px' }}
+                              />
+                              <Button
+                                type="button"
+                                variant="primary"
+                                size="sm"
+                                label="Lưu"
+                                icon={<Save size={12} aria-hidden="true" />}
+                                onClick={() => void handleSaveAdjust(item.userId)}
+                              />
+                              <Button
+                                type="button"
+                                variant="ghost"
+                                size="sm"
+                                label="Hủy"
+                                icon={<X size={12} aria-hidden="true" />}
+                                onClick={() => setEditingId(null)}
+                              />
+                            </HStack>
+                          ) : (
                             <Button
-                              variant="primary"
-                              size="sm"
-                              label="Lưu"
-                              icon={<Save size={12} aria-hidden="true" />}
-                              onClick={() => void handleSaveAdjust(item.userId)}
-                            />
-                            <Button
+                              type="button"
                               variant="ghost"
                               size="sm"
-                              label="Hủy"
-                              icon={<X size={12} aria-hidden="true" />}
-                              onClick={() => setEditingId(null)}
+                              label="Điều chỉnh"
+                              icon={<Edit3 size={12} aria-hidden="true" />}
+                              onClick={() => {
+                                setEditingId(item.userId);
+                                setCarryDraft(String(item.carryOverDays));
+                                setAdjustDraft(String(item.adjustedDays));
+                              }}
                             />
-                          </div>
-                        ) : (
-                          <Button
-                            variant="ghost"
-                            size="sm"
-                            label="Điều chỉnh"
-                            icon={<Edit3 size={12} aria-hidden="true" />}
-                            onClick={() => {
-                              setEditingId(item.userId);
-                              setCarryDraft(String(item.carryOverDays));
-                              setAdjustDraft(String(item.adjustedDays));
-                            }}
-                          />
-                        )
-                      ) : null}
-                    </th>
-                    <td data-label="Phòng ban">{item.departmentName ?? '—'}</td>
-                    <td data-label="Thâm niên">{item.yearsOfService} năm</td>
-                    <td data-label="Cơ bản">{item.baseDays}</td>
-                    <td data-label="+Thâm niên">+{item.seniorityDays}</td>
-                    <td data-label="Phép tồn / ĐC">
-                      {item.carryOverDays} / {item.adjustedDays >= 0 ? `+${item.adjustedDays}` : item.adjustedDays}
-                    </td>
-                    <td data-label="Tổng hưởng">{item.totalEntitledDays} ngày</td>
-                    <td data-label="Đã dùng">{item.usedDays} ngày</td>
-                    <td data-label="Còn lại">
+                          )
+                        ) : null}
+                      </VStack>
+                    </TableCell>
+                    <TableCell><Text size="sm">{item.departmentName ?? '—'}</Text></TableCell>
+                    <TableCell xstyle={qhrmStyles.nowrapCell}>
+                      <Text size="sm" hasTabularNumbers>{item.yearsOfService} năm</Text>
+                    </TableCell>
+                    <TableCell xstyle={qhrmStyles.nowrapCell}>
+                      <Text size="sm" hasTabularNumbers>{item.baseDays}</Text>
+                    </TableCell>
+                    <TableCell xstyle={qhrmStyles.nowrapCell}>
+                      <Text size="sm" hasTabularNumbers>+{item.seniorityDays}</Text>
+                    </TableCell>
+                    <TableCell xstyle={qhrmStyles.nowrapCell}>
+                      <Text size="sm" hasTabularNumbers>
+                        {item.carryOverDays} / {item.adjustedDays >= 0 ? `+${item.adjustedDays}` : item.adjustedDays}
+                      </Text>
+                    </TableCell>
+                    <TableCell xstyle={qhrmStyles.nowrapCell}>
+                      <Text size="sm" hasTabularNumbers>{item.totalEntitledDays} ngày</Text>
+                    </TableCell>
+                    <TableCell xstyle={qhrmStyles.nowrapCell}>
+                      <Text size="sm" hasTabularNumbers>{item.usedDays} ngày</Text>
+                    </TableCell>
+                    <TableCell xstyle={qhrmStyles.nowrapCell}>
                       <Badge
                         variant={item.remainingDays > 3 ? 'success' : item.remainingDays > 0 ? 'warning' : 'error'}
                         label={`${item.remainingDays} ngày`}
                       />
-                    </td>
-                  </tr>
+                    </TableCell>
+                  </TableRow>
                 ))}
-              </tbody>
-            </table>
+              </TableBody>
+            </Table>
           </div>
         )}
       </Card>
@@ -255,26 +281,26 @@ export function HrmHolidaysPanel({ me }: { me: MeResponse }) {
   }
 
   return (
-    <div style={{ display: 'grid', gap: 14 }}>
+    <div {...stylex.props(qhrmStyles.stackLg)}>
       <Card padding={4}>
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
-          <div>
+        <div {...stylex.props(qhrmStyles.rowBetweenWrap)}>
+          <VStack gap={0.5}>
             <Heading level={2}>Lịch nghỉ lễ, Tết năm {year}</Heading>
             <Text as="p" size="sm" color="secondary">
               Áp dụng Điều 112 Bộ luật Lao động Việt Nam (nghỉ lễ hưởng nguyên lương & tính hệ số OT 300%).
             </Text>
-          </div>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-            <Button variant="ghost" size="sm" label={`${year - 1}`} onClick={() => setYear((y) => y - 1)} />
+          </VStack>
+          <HStack align="center" gap={1.5}>
+            <Button type="button" variant="ghost" size="sm" label={`${year - 1}`} onClick={() => setYear((y) => y - 1)} />
             <Badge variant="info" label={`Năm ${year}`} />
-            <Button variant="ghost" size="sm" label={`${year + 1}`} onClick={() => setYear((y) => y + 1)} />
-          </div>
+            <Button type="button" variant="ghost" size="sm" label={`${year + 1}`} onClick={() => setYear((y) => y + 1)} />
+          </HStack>
         </div>
 
         {canManage ? (
           <form
             onSubmit={handleAddHoliday}
-            style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 160px), 1fr))', gap: 8, alignItems: 'end', marginTop: 14 }}
+            {...stylex.props(qhrmStyles.responsiveFormGrid, qhrmStyles.sectionMarginTopMd)}
           >
             <TextInput
               type="text"
@@ -299,7 +325,7 @@ export function HrmHolidaysPanel({ me }: { me: MeResponse }) {
               value={paidDays}
               onChange={setPaidDays}
             />
-            <Button type="submit" variant="primary" size="sm" label="Thêm ngày lễ" icon={<Plus size={14} />} />
+            <Button type="submit" variant="primary" size="sm" label="Thêm ngày lễ" icon={<Plus size={14} aria-hidden="true" />} />
           </form>
         ) : null}
       </Card>
@@ -309,14 +335,14 @@ export function HrmHolidaysPanel({ me }: { me: MeResponse }) {
       ) : holidays.length === 0 ? (
         <EmptyState title="Chưa có ngày nghỉ lễ nào cho năm này" />
       ) : (
-        <div style={{ display: 'grid', gap: 8 }}>
+        <VStack gap={2}>
           {holidays.map((h) => (
             <Card key={h.id} padding={3}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10 }}>
-                <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+              <div {...stylex.props(qhrmStyles.rowBetweenWrap)}>
+                <HStack align="center" gap={3}>
                   <CalendarDays size={16} aria-hidden="true" />
-                  <div>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                  <VStack gap={0.5}>
+                    <HStack align="center" gap={2}>
                       <Text as="span" size="sm" weight="semibold">
                         {h.name}
                       </Text>
@@ -324,31 +350,34 @@ export function HrmHolidaysPanel({ me }: { me: MeResponse }) {
                         variant={h.isStatutory ? 'info' : 'neutral'}
                         label={h.isStatutory ? 'Luật LĐ VN' : 'Lịch công ty'}
                       />
-                    </div>
-                    <Text as="p" size="sm" color="secondary">
+                    </HStack>
+                    <Text as="p" size="sm" color="secondary" hasTabularNumbers>
                       Ngày {h.date} · {h.paidDays} ngày nghỉ hưởng nguyên lương
                     </Text>
-                  </div>
-                </div>
+                  </VStack>
+                </HStack>
 
                 {canManage ? (
                   <Button
+                    type="button"
                     variant="ghost"
                     size="sm"
                     label="Xóa"
-                    icon={<Trash2 size={14} />}
+                    icon={<Trash2 size={14} aria-hidden="true" />}
                     onClick={() => {
-                      void deleteHrmHoliday(h.id).then(() => {
-                        setHolidays((cur) => cur.filter((x) => x.id !== h.id));
-                        toast.success('Đã xóa ngày nghỉ lễ');
-                      });
+                      void deleteHrmHoliday(h.id)
+                        .then(() => {
+                          setHolidays((cur) => cur.filter((x) => x.id !== h.id));
+                          toast.success('Đã xóa ngày nghỉ lễ');
+                        })
+                        .catch((err) => toast.error(errMsg(err)));
                     }}
                   />
                 ) : null}
               </div>
             </Card>
           ))}
-        </div>
+        </VStack>
       )}
     </div>
   );

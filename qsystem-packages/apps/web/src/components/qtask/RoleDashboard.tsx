@@ -298,33 +298,6 @@ export function RoleDashboard({
 
   return (
     <section aria-label={`Bảng điều hành ${config.badge}`} {...stylex.props(roleDashboardStyles.page)}>
-      <Card padding={5} xstyle={roleDashboardStyles.hero}>
-        <div {...stylex.props(roleDashboardStyles.heroHeader)}>
-          <VStack gap={1} xstyle={roleDashboardStyles.heroCopy}>
-            <Text as="p" xstyle={roleDashboardStyles.heroKicker}>{config.label}</Text>
-            <Heading level={2} xstyle={roleDashboardStyles.heroTitle}>{config.title}</Heading>
-            <Text as="p" type="supporting" color="secondary" xstyle={roleDashboardStyles.heroSubtitle}>
-              {config.subtitle}
-            </Text>
-          </VStack>
-          <Badge variant="info" label={config.badge} xstyle={roleDashboardStyles.heroBadge} />
-        </div>
-        <div {...stylex.props(roleDashboardStyles.actionGrid)}>
-          {config.actions.map((action) => (
-            <Button
-              key={action.href}
-              as={Link}
-              href={action.href}
-              variant="secondary"
-              size="sm"
-              icon={action.icon}
-              label={action.label}
-              xstyle={roleDashboardStyles.actionButton}
-            />
-          ))}
-        </div>
-      </Card>
-
       <KpiGrid ariaLabel={`Chỉ số ${config.badge}`} items={kpis} />
 
       {failedWidgets.length > 0 ? (

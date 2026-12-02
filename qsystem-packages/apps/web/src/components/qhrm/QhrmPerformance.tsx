@@ -16,9 +16,21 @@ import { Badge, type BadgeVariant } from '@astryxdesign/core/Badge';
 import { Button } from '@astryxdesign/core/Button';
 import { Card } from '@astryxdesign/core/Card';
 import { Heading } from '@astryxdesign/core/Heading';
+import { HStack } from '@astryxdesign/core/HStack';
+import { Selector, type SelectorProps } from '@astryxdesign/core/Selector';
 import { Tab, TabList } from '@astryxdesign/core/TabList';
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHeader,
+  TableHeaderCell,
+  TableRow,
+} from '@astryxdesign/core/Table';
 import { Text } from '@astryxdesign/core/Text';
 import { TextInput } from '@astryxdesign/core/TextInput';
+import { VStack } from '@astryxdesign/core/VStack';
+import * as stylex from '@stylexjs/stylex';
 import type {
   HrmCourseStatus,
   HrmFeedbackRelationship,
@@ -34,6 +46,7 @@ import {
   PageHeader,
   toast,
 } from '../ui';
+import { qhrmStyles } from './qhrm.styles';
 import {
   addHrmGoal,
   createHrmReviewCycle,
@@ -429,7 +442,7 @@ export function QhrmPerformance({ me, users }: QhrmPerformanceProps) {
       setCourses((cur) => cur.map((c) => (c.id === updated.id ? updated : c)));
       toast.success(
         progressPct >= 100
-          ? 'Hoàn thành khóa học & đã cấp mã chứng nhận!'
+          ? 'Hoàn thành khóa học và đã cấp mã chứng nhận'
           : `Đã cập nhật tiến độ ${progressPct}%`,
       );
     } catch (err) {
@@ -545,28 +558,27 @@ export function QhrmPerformance({ me, users }: QhrmPerformanceProps) {
                 flexWrap: 'wrap',
               }}
             >
-              <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+              <div {...stylex.props(qhrmStyles.rowWrapSm)}>
                 <Heading level={2}>Kỳ đánh giá</Heading>
                 {cycles.length > 0 ? (
-                  <select
-                    aria-label="Chọn kỳ đánh giá"
+                  <Selector
+                    label="Chọn kỳ đánh giá"
+                    isLabelHidden
+                    size="sm"
                     value={selectedCycleId}
-                    onChange={(e) => {
-                      setSelectedCycleId(e.target.value);
-                      loadReviews(e.target.value);
+                    options={cycles.map((c) => ({
+                      value: c.id,
+                      label: `${c.periodLabel} · ${c.name} (${HRM_REVIEW_CYCLE_STATUS_LABELS[c.status]})`,
+                    }))}
+                    onChange={(val) => {
+                      setSelectedCycleId(val);
+                      loadReviews(val);
                     }}
-                    className="qhrm-field-control"
-                    style={{ width: 'auto' }}
-                  >
-                    {cycles.map((c) => (
-                      <option key={c.id} value={c.id}>
-                        {c.periodLabel} · {c.name} ({HRM_REVIEW_CYCLE_STATUS_LABELS[c.status]})
-                      </option>
-                    ))}
-                  </select>
+                  />
                 ) : null}
                 {isDirector && selectedCycleId ? (
                   <Button
+                    type="button"
                     variant="ghost"
                     size="sm"
                     icon={<Trash2 size={13} aria-hidden="true" />}
@@ -576,9 +588,10 @@ export function QhrmPerformance({ me, users }: QhrmPerformanceProps) {
                 ) : null}
               </div>
 
-              <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+              <div {...stylex.props(qhrmStyles.rowWrapSm)}>
                 {peerTargets.length > 0 ? (
                   <Button
+                    type="button"
                     variant="secondary"
                     size="sm"
                     icon={<MessageSquarePlus size={14} aria-hidden="true" />}
@@ -588,6 +601,7 @@ export function QhrmPerformance({ me, users }: QhrmPerformanceProps) {
                 ) : null}
                 {canManage ? (
                   <Button
+                    type="button"
                     variant="primary"
                     size="sm"
                     icon={<Plus size={14} aria-hidden="true" />}
@@ -601,15 +615,9 @@ export function QhrmPerformance({ me, users }: QhrmPerformanceProps) {
             {showCycleForm && canManage ? (
               <form
                 onSubmit={(e) => void handleCreateCycle(e)}
-                style={{
-                  marginTop: 14,
-                  paddingTop: 14,
-                  borderTop: '1px solid var(--color-border)',
-                  display: 'grid',
-                  gap: 10,
-                }}
+                {...stylex.props(qhrmStyles.stackSm, qhrmStyles.sectionMarginTopMd)}
               >
-                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(180px, 100%), 1fr))', gap: 10 }}>
+                <div {...stylex.props(qhrmStyles.responsiveFormGrid)}>
                   <TextInput
                     label="Tên kỳ đánh giá *"
                     value={cycleName}
@@ -622,8 +630,8 @@ export function QhrmPerformance({ me, users }: QhrmPerformanceProps) {
                     onChange={setCyclePeriod}
                     placeholder="Q4-2026"
                   />
-                  <label style={{ display: 'grid', gap: 4, fontSize: 13 }}>
-                    <span>Từ ngày *</span>
+                  <label {...stylex.props(qhrmStyles.stackXs)}>
+                    <Text as="span" size="sm" weight="medium">Từ ngày *</Text>
                     <input
                       type="date"
                       value={cycleStart}
@@ -631,8 +639,8 @@ export function QhrmPerformance({ me, users }: QhrmPerformanceProps) {
                       className="qhrm-field-control"
                     />
                   </label>
-                  <label style={{ display: 'grid', gap: 4, fontSize: 13 }}>
-                    <span>Đến ngày *</span>
+                  <label {...stylex.props(qhrmStyles.stackXs)}>
+                    <Text as="span" size="sm" weight="medium">Đến ngày *</Text>
                     <input
                       type="date"
                       value={cycleEnd}
@@ -647,8 +655,9 @@ export function QhrmPerformance({ me, users }: QhrmPerformanceProps) {
                   onChange={setCycleDesc}
                   placeholder="Tự động khởi tạo phiếu KPI/OKR cho toàn bộ nhân sự đang hoạt động"
                 />
-                <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
+                <div {...stylex.props(qhrmStyles.rowEndWrap)}>
                   <Button
+                    type="button"
                     variant="ghost"
                     size="sm"
                     label="Hủy"
@@ -669,47 +678,34 @@ export function QhrmPerformance({ me, users }: QhrmPerformanceProps) {
             {showPeerForm && peerTargets.length > 0 ? (
               <form
                 onSubmit={(e) => void handleSubmitPeerFeedback(e)}
-                style={{
-                  marginTop: 14,
-                  paddingTop: 14,
-                  borderTop: '1px solid var(--color-border)',
-                  display: 'grid',
-                  gap: 10,
-                }}
+                {...stylex.props(qhrmStyles.stackSm, qhrmStyles.sectionMarginTopMd)}
               >
                 <Heading level={3}>Góp ý 360° cho đồng nghiệp</Heading>
-                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(200px, 100%), 1fr))', gap: 10 }}>
-                  <label style={{ display: 'grid', gap: 4, fontSize: 13 }}>
-                    <span>Đồng nghiệp được đánh giá *</span>
-                    <select
-                      value={peerReviewId}
-                      onChange={(e) => setPeerReviewId(e.target.value)}
-                      className="qhrm-field-control"
-                    >
-                      {peerTargets.map((t) => (
-                        <option key={t.reviewId} value={t.reviewId}>
-                          {t.userName} {t.departmentName ? `(${t.departmentName})` : ''}
-                          {t.alreadySubmitted ? ' · Đã gửi' : ''}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
-                  <label style={{ display: 'grid', gap: 4, fontSize: 13 }}>
-                    <span>Mối quan hệ phối hợp</span>
-                    <select
-                      value={peerRel}
-                      onChange={(e) => setPeerRel(e.target.value as HrmFeedbackRelationship)}
-                      className="qhrm-field-control"
-                    >
-                      {(Object.keys(HRM_FEEDBACK_REL_LABELS) as HrmFeedbackRelationship[]).map(
-                        (rel) => (
-                          <option key={rel} value={rel}>
-                            {HRM_FEEDBACK_REL_LABELS[rel]}
-                          </option>
-                        ),
-                      )}
-                    </select>
-                  </label>
+                <div {...stylex.props(qhrmStyles.responsiveFormGrid)}>
+                  <Selector
+                    label="Đồng nghiệp được đánh giá *"
+                    size="sm"
+                    width="100%"
+                    value={peerReviewId}
+                    options={peerTargets.map((t) => ({
+                      value: t.reviewId,
+                      label: `${t.userName}${t.departmentName ? ` (${t.departmentName})` : ''}${t.alreadySubmitted ? ' · Đã gửi' : ''}`,
+                    }))}
+                    onChange={(val) => setPeerReviewId(val)}
+                  />
+                  <Selector
+                    label="Mối quan hệ phối hợp"
+                    size="sm"
+                    width="100%"
+                    value={peerRel}
+                    options={(Object.keys(HRM_FEEDBACK_REL_LABELS) as HrmFeedbackRelationship[]).map(
+                      (rel) => ({
+                        value: rel,
+                        label: HRM_FEEDBACK_REL_LABELS[rel],
+                      }),
+                    )}
+                    onChange={(val) => setPeerRel(val as HrmFeedbackRelationship)}
+                  />
                   <TextInput
                     label="Điểm đánh giá (1–100) *"
                     value={peerScore}
@@ -785,75 +781,89 @@ export function QhrmPerformance({ me, users }: QhrmPerformanceProps) {
               <div
                 tabIndex={0}
                 role="region"
-                aria-labelledby={reviewTableCaptionId}
-                className="qhrm-responsive-table-wrap"
+                aria-label="Bảng phiếu đánh giá hiệu suất KPI/OKR và 360 độ"
+                {...stylex.props(qhrmStyles.tableScroll)}
               >
-                <table className="qhrm-data-table">
-                  <caption id={reviewTableCaptionId} className="qsocial-sr-only">
-                    Bảng phiếu đánh giá hiệu suất KPI/OKR và 360 độ
-                  </caption>
-                  <thead>
-                    <tr>
-                      <th scope="col">Nhân sự</th>
-                      <th scope="col">Mục tiêu KPI/OKR</th>
-                      <th scope="col">Tự đánh giá</th>
-                      <th scope="col">Quản lý chấm</th>
-                      <th scope="col">Điểm 360°</th>
-                      <th scope="col">Tổng kết & Xếp loại</th>
-                      <th scope="col">Trạng thái</th>
-                      <th scope="col">Thao tác</th>
-                    </tr>
-                  </thead>
-                  <tbody>
+                <Table density="balanced" dividers="rows" aria-label="Bảng phiếu đánh giá hiệu suất KPI/OKR và 360 độ">
+                  <TableHeader>
+                    <TableRow isHeaderRow>
+                      <TableHeaderCell>Nhân sự</TableHeaderCell>
+                      <TableHeaderCell>Mục tiêu KPI/OKR</TableHeaderCell>
+                      <TableHeaderCell>Tự đánh giá</TableHeaderCell>
+                      <TableHeaderCell>Quản lý chấm</TableHeaderCell>
+                      <TableHeaderCell>Điểm 360°</TableHeaderCell>
+                      <TableHeaderCell>Tổng kết &amp; Xếp loại</TableHeaderCell>
+                      <TableHeaderCell>Trạng thái</TableHeaderCell>
+                      <TableHeaderCell aria-label="Thao tác" xstyle={qhrmStyles.alignRightCell}>
+                        Thao tác
+                      </TableHeaderCell>
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
                     {reviews.map((rev) => (
-                      <tr key={rev.id} className="qs-deferred-row">
-                        <th scope="row">
-                          <div style={{ fontWeight: 600 }}>{rev.userName}</div>
-                          <Text as="span" size="sm" color="secondary">
-                            {[rev.departmentName, rev.reviewerName ? `QL: ${rev.reviewerName}` : null]
-                              .filter(Boolean)
-                              .join(' · ') || rev.userEmail}
+                      <TableRow key={rev.id}>
+                        <TableCell>
+                          <VStack gap={0.5}>
+                            <Text size="sm" weight="semibold">{rev.userName}</Text>
+                            <Text type="supporting" color="secondary">
+                              {[rev.departmentName, rev.reviewerName ? `QL: ${rev.reviewerName}` : null]
+                                .filter(Boolean)
+                                .join(' · ') || rev.userEmail}
+                            </Text>
+                          </VStack>
+                        </TableCell>
+                        <TableCell xstyle={qhrmStyles.nowrapCell}>
+                          <Text size="sm" hasTabularNumbers>{rev.goals.length} mục tiêu</Text>
+                        </TableCell>
+                        <TableCell xstyle={qhrmStyles.nowrapCell}>
+                          <Text size="sm" hasTabularNumbers>
+                            {rev.selfScore !== null ? `${rev.selfScore}/100` : '—'}
                           </Text>
-                        </th>
-                        <td data-label="Mục tiêu KPI/OKR">{rev.goals.length} mục tiêu</td>
-                        <td data-label="Tự đánh giá">{rev.selfScore !== null ? `${rev.selfScore}/100` : '—'}</td>
-                        <td data-label="Quản lý chấm">{rev.managerScore !== null ? `${rev.managerScore}/100` : '—'}</td>
-                        <td data-label="Điểm 360°">
-                          {rev.peerAvgScore !== null
-                            ? `${rev.peerAvgScore}/100 (${rev.peerFeedbacks.length})`
-                            : `${rev.peerFeedbacks.length} góp ý`}
-                        </td>
-                        <td data-label="Tổng kết & Xếp loại">
+                        </TableCell>
+                        <TableCell xstyle={qhrmStyles.nowrapCell}>
+                          <Text size="sm" hasTabularNumbers>
+                            {rev.managerScore !== null ? `${rev.managerScore}/100` : '—'}
+                          </Text>
+                        </TableCell>
+                        <TableCell xstyle={qhrmStyles.nowrapCell}>
+                          <Text size="sm" hasTabularNumbers>
+                            {rev.peerAvgScore !== null
+                              ? `${rev.peerAvgScore}/100 (${rev.peerFeedbacks.length})`
+                              : `${rev.peerFeedbacks.length} góp ý`}
+                          </Text>
+                        </TableCell>
+                        <TableCell>
                           {rev.finalScore !== null ? (
-                            <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                              <strong>{rev.finalScore}</strong>
+                            <HStack align="center" gap={1.5}>
+                              <Text size="sm" weight="semibold" hasTabularNumbers>{rev.finalScore}</Text>
                               {rev.ratingGrade ? (
                                 <Badge variant={gradeVariant(rev.ratingGrade)} label={rev.ratingGrade} />
                               ) : null}
-                            </div>
+                            </HStack>
                           ) : (
-                            '—'
+                            <Text size="sm" color="secondary">—</Text>
                           )}
-                        </td>
-                        <td data-label="Trạng thái">
+                        </TableCell>
+                        <TableCell>
                           <Badge
                             variant={reviewStatusVariant(rev.status)}
                             label={HRM_REVIEW_STATUS_LABELS[rev.status]}
                           />
-                        </td>
-                        <td data-label="Thao tác">
+                        </TableCell>
+                        <TableCell xstyle={qhrmStyles.alignRightCell}>
                           <Button
+                            type="button"
                             variant="ghost"
                             size="sm"
                             icon={<Award size={14} aria-hidden="true" />}
                             label="KPI/OKR & Chấm"
                             onClick={() => setDetailReviewId(rev.id)}
                           />
-                        </td>
-                      </tr>
+                        </TableCell>
+                      </TableRow>
                     ))}
-                  </tbody>
-                </table>
+                  </TableBody>
+                </Table>
               </div>
             )}
           </Card>
@@ -929,39 +939,39 @@ export function QhrmPerformance({ me, users }: QhrmPerformanceProps) {
                   gap: 10,
                 }}
               >
-                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(200px, 100%), 1fr))', gap: 10 }}>
+                <div {...stylex.props(qhrmStyles.responsiveFormGrid)}>
                   <TextInput
                     label="Tên khóa đào tạo *"
                     value={courseTitle}
                     onChange={setCourseTitle}
                     placeholder="VD: An toàn thông tin & Bảo mật dữ liệu nhân sự"
                   />
-                  <label style={{ display: 'grid', gap: 4, fontSize: 13 }}>
-                    <span>Danh mục</span>
-                    <select
-                      value={courseCategory}
-                      onChange={(e) => setCourseCategory(e.target.value)}
-                      className="qhrm-field-control"
-                    >
-                      <option value="Chuyên môn">Chuyên môn</option>
-                      <option value="Kỹ năng mềm">Kỹ năng mềm</option>
-                      <option value="An toàn lao động">An toàn lao động</option>
-                      <option value="Hội nhập">Hội nhập</option>
-                      <option value="Lãnh đạo">Lãnh đạo</option>
-                    </select>
-                  </label>
-                  <label style={{ display: 'grid', gap: 4, fontSize: 13 }}>
-                    <span>Hình thức</span>
-                    <select
-                      value={courseFormat}
-                      onChange={(e) => setCourseFormat(e.target.value)}
-                      className="qhrm-field-control"
-                    >
-                      <option value="Trực tuyến">Trực tuyến</option>
-                      <option value="Trực tiếp">Trực tiếp</option>
-                      <option value="Kết hợp">Kết hợp</option>
-                    </select>
-                  </label>
+                  <Selector
+                    label="Danh mục"
+                    size="sm"
+                    width="100%"
+                    value={courseCategory}
+                    options={[
+                      { value: 'Chuyên môn', label: 'Chuyên môn' },
+                      { value: 'Kỹ năng mềm', label: 'Kỹ năng mềm' },
+                      { value: 'An toàn lao động', label: 'An toàn lao động' },
+                      { value: 'Hội nhập', label: 'Hội nhập' },
+                      { value: 'Lãnh đạo', label: 'Lãnh đạo' },
+                    ]}
+                    onChange={(val) => setCourseCategory(val)}
+                  />
+                  <Selector
+                    label="Hình thức"
+                    size="sm"
+                    width="100%"
+                    value={courseFormat}
+                    options={[
+                      { value: 'Trực tuyến', label: 'Trực tuyến' },
+                      { value: 'Trực tiếp', label: 'Trực tiếp' },
+                      { value: 'Kết hợp', label: 'Kết hợp' },
+                    ]}
+                    onChange={(val) => setCourseFormat(val)}
+                  />
                 </div>
 
                 <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(170px, 100%), 1fr))', gap: 10 }}>
@@ -1094,9 +1104,10 @@ export function QhrmPerformance({ me, users }: QhrmPerformanceProps) {
                         </Text>
                       </div>
 
-                      <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                      <div {...stylex.props(qhrmStyles.rowWrapSm)}>
                         {!course.myEnrollment && course.status !== 'ARCHIVED' ? (
                           <Button
+                            type="button"
                             variant="primary"
                             size="sm"
                             icon={<BookOpen size={14} aria-hidden="true" />}
@@ -1105,26 +1116,25 @@ export function QhrmPerformance({ me, users }: QhrmPerformanceProps) {
                           />
                         ) : null}
                         {canManage ? (
-                          <select
-                            aria-label={`Trạng thái khóa ${course.title}`}
+                          <Selector
+                            label={`Trạng thái khóa ${course.title}`}
+                            isLabelHidden
+                            size="sm"
                             value={course.status}
-                            onChange={(e) =>
-                              void handleChangeCourseStatus(
-                                course.id,
-                                e.target.value as HrmCourseStatus,
-                              )
+                            options={[
+                              { value: 'OPEN', label: 'Đang mở đăng ký' },
+                              { value: 'IN_PROGRESS', label: 'Đang diễn ra' },
+                              { value: 'COMPLETED', label: 'Đã kết thúc' },
+                              { value: 'ARCHIVED', label: 'Lưu trữ' },
+                            ]}
+                            onChange={(val) =>
+                              void handleChangeCourseStatus(course.id, val as HrmCourseStatus)
                             }
-                            className="qhrm-field-control"
-                            style={{ width: 'auto' }}
-                          >
-                            <option value="OPEN">Đang mở đăng ký</option>
-                            <option value="IN_PROGRESS">Đang diễn ra</option>
-                            <option value="COMPLETED">Đã kết thúc</option>
-                            <option value="ARCHIVED">Lưu trữ</option>
-                          </select>
+                          />
                         ) : null}
                         {isDirector ? (
                           <Button
+                            type="button"
                             variant="ghost"
                             size="sm"
                             icon={<Trash2 size={13} aria-hidden="true" />}
@@ -1140,26 +1150,25 @@ export function QhrmPerformance({ me, users }: QhrmPerformanceProps) {
                     </Text>
 
                     {canManage && users.length > 0 ? (
-                      <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-                        <select
-                          aria-label={`Ghi danh nhân sự vào ${course.title}`}
+                      <div {...stylex.props(qhrmStyles.rowWrapSm)}>
+                        <Selector
+                          label={`Ghi danh nhân sự vào ${course.title}`}
+                          isLabelHidden
+                          size="sm"
                           value={enrollUserByCourse[course.id] ?? users[0]?.id ?? ''}
-                          onChange={(e) =>
+                          options={users.map((u) => ({
+                            value: u.id,
+                            label: `${u.name} (${u.email})`,
+                          }))}
+                          onChange={(val) =>
                             setEnrollUserByCourse((cur) => ({
                               ...cur,
-                              [course.id]: e.target.value,
+                              [course.id]: val,
                             }))
                           }
-                          className="qhrm-field-control"
-                          style={{ width: 'auto' }}
-                        >
-                          {users.map((u) => (
-                            <option key={u.id} value={u.id}>
-                              {u.name} ({u.email})
-                            </option>
-                          ))}
-                        </select>
+                        />
                         <Button
+                          type="button"
                           variant="secondary"
                           size="sm"
                           icon={<UserPlus size={13} aria-hidden="true" />}
@@ -1371,18 +1380,18 @@ export function QhrmPerformance({ me, users }: QhrmPerformanceProps) {
                     gap: 8,
                   }}
                 >
-                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(130px, 100%), 1fr))', gap: 8 }}>
-                    <label style={{ display: 'grid', gap: 4, fontSize: 13 }}>
-                      <span>Loại</span>
-                      <select
-                        value={goalType}
-                        onChange={(e) => setGoalType(e.target.value as HrmGoalType)}
-                        className="qhrm-field-control"
-                      >
-                        <option value="KPI">KPI</option>
-                        <option value="OKR">OKR</option>
-                      </select>
-                    </label>
+                  <div {...stylex.props(qhrmStyles.responsiveFormGrid)}>
+                    <Selector
+                      label="Loại"
+                      size="sm"
+                      width="100%"
+                      value={goalType}
+                      options={[
+                        { value: 'KPI', label: 'KPI' },
+                        { value: 'OKR', label: 'OKR' },
+                      ]}
+                      onChange={(val) => setGoalType(val as HrmGoalType)}
+                    />
                     <TextInput
                       label="Tên mục tiêu *"
                       value={goalTitle}

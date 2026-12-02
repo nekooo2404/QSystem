@@ -6,10 +6,29 @@ import { Badge } from '@astryxdesign/core/Badge';
 import { Button } from '@astryxdesign/core/Button';
 import { Card } from '@astryxdesign/core/Card';
 import { Heading } from '@astryxdesign/core/Heading';
+import { HStack } from '@astryxdesign/core/HStack';
+import { Selector, type SelectorProps } from '@astryxdesign/core/Selector';
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHeader,
+  TableHeaderCell,
+  TableRow,
+} from '@astryxdesign/core/Table';
 import { Text } from '@astryxdesign/core/Text';
 import { TextInput } from '@astryxdesign/core/TextInput';
+import { VStack } from '@astryxdesign/core/VStack';
+import * as stylex from '@stylexjs/stylex';
 import type { HrmOvertimeDayType, MeResponse } from '@qsystem/contracts';
 import { EmptyState, KpiGrid, LoadingSkeleton, toast } from '../ui';
+import { qhrmStyles } from './qhrm.styles';
+
+const OT_DAY_TYPE_OPTIONS: SelectorProps['options'] = [
+  { value: 'WEEKDAY', label: 'Ngày thường (150%)' },
+  { value: 'WEEKEND', label: 'Ngày nghỉ tuần (200%)' },
+  { value: 'HOLIDAY', label: 'Ngày lễ, Tết (300%)' },
+];
 import {
   createHrmOvertime,
   createHrmShift,
@@ -112,17 +131,17 @@ export function HrmMonthlyTimesheetPanel() {
   }
 
   return (
-    <div style={{ display: 'grid', gap: 14 }}>
+    <div {...stylex.props(qhrmStyles.stackLg)}>
       <Card padding={4}>
-        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap' }}>
-          <div>
+        <div {...stylex.props(qhrmStyles.rowBetweenWrap)}>
+          <VStack gap={0.5}>
             <Heading level={2}>Bảng công tháng {month}</Heading>
             <Text as="p" size="sm" color="secondary">
               Công chuẩn tháng: {standardWorkDays} ngày · OT quy đổi theo hệ số Điều 98 Bộ luật Lao động VN (150% / 200% / 300%).
             </Text>
-          </div>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-            <label style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+          </VStack>
+          <HStack align="center" gap={2} wrap="wrap">
+            <label {...stylex.props(qhrmStyles.inlineTitleRow)}>
               <Text as="span" size="sm" weight="medium">
                 Tháng
               </Text>
@@ -131,17 +150,17 @@ export function HrmMonthlyTimesheetPanel() {
                 value={month}
                 onChange={(e) => setMonth(e.target.value)}
                 className="qhrm-field-control"
-                style={{ width: 'auto' }}
               />
             </label>
             <Button
+              type="button"
               variant="secondary"
               size="sm"
               label="Xuất bảng công CSV"
-              icon={<Download size={14} />}
+              icon={<Download size={14} aria-hidden="true" />}
               onClick={handleExportCsv}
             />
-          </div>
+          </HStack>
         </div>
       </Card>
 
@@ -157,7 +176,7 @@ export function HrmMonthlyTimesheetPanel() {
 
       <Card padding={0}>
         {loading ? (
-          <div style={{ padding: 16 }}>
+          <div {...stylex.props(qhrmStyles.paddedBox)}>
             <LoadingSkeleton rows={4} label="Đang tổng hợp bảng công tháng" />
           </div>
         ) : rows.length === 0 ? (
@@ -166,61 +185,70 @@ export function HrmMonthlyTimesheetPanel() {
           <div
             tabIndex={0}
             role="region"
-            aria-labelledby={captionId}
-            className="qhrm-responsive-table-wrap"
+            aria-label={`Bảng công tổng hợp tháng ${month}`}
+            {...stylex.props(qhrmStyles.tableScroll)}
           >
-            <table className="qhrm-timesheet-table">
-              <caption id={captionId} className="qsocial-sr-only">
-                Bảng công tổng hợp tháng {month}
-              </caption>
-              <thead>
-                <tr>
-                  <th scope="col">Nhân sự</th>
-                  <th scope="col">Phòng ban</th>
-                  <th scope="col">Ca làm việc</th>
-                  <th scope="col">Ngày công</th>
-                  <th scope="col">Đi muộn</th>
-                  <th scope="col">Về sớm</th>
-                  <th scope="col">Giờ làm</th>
-                  <th scope="col">Tăng ca (OT)</th>
-                  <th scope="col">Nghỉ phép</th>
-                </tr>
-              </thead>
-              <tbody>
+            <Table density="balanced" dividers="rows" aria-label={`Bảng công tổng hợp tháng ${month}`}>
+              <TableHeader>
+                <TableRow isHeaderRow>
+                  <TableHeaderCell>Nhân sự</TableHeaderCell>
+                  <TableHeaderCell>Phòng ban</TableHeaderCell>
+                  <TableHeaderCell>Ca làm việc</TableHeaderCell>
+                  <TableHeaderCell>Ngày công</TableHeaderCell>
+                  <TableHeaderCell>Đi muộn</TableHeaderCell>
+                  <TableHeaderCell>Về sớm</TableHeaderCell>
+                  <TableHeaderCell>Giờ làm</TableHeaderCell>
+                  <TableHeaderCell>Tăng ca (OT)</TableHeaderCell>
+                  <TableHeaderCell>Nghỉ phép</TableHeaderCell>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
                 {rows.map((r) => (
-                  <tr key={r.userId} className="qs-deferred-row">
-                    <th scope="row">
-                      <div>{r.name}</div>
-                      {r.employeeCode ? (
-                        <Text as="span" size="sm" color="secondary">
-                          {r.employeeCode}
-                        </Text>
-                      ) : null}
-                    </th>
-                    <td>{r.departmentName ?? '—'}</td>
-                    <td>{r.shiftName}</td>
-                    <td>
-                      {r.presentDays}/{r.standardWorkDays}
-                    </td>
-                    <td>
-                      {r.lateCount > 0 ? `${r.lateCount} lần (${r.totalLateMinutes}p)` : '0'}
-                    </td>
-                    <td>
-                      {r.earlyLeaveCount > 0
-                        ? `${r.earlyLeaveCount} lần (${r.totalEarlyLeaveMinutes}p)`
-                        : '0'}
-                    </td>
-                    <td>{r.totalWorkedHours}h</td>
-                    <td>
-                      {r.approvedOtHours > 0
-                        ? `${r.approvedOtHours}h (quy đổi ${r.otWeightedHours}h)`
-                        : '0h'}
-                    </td>
-                    <td>{r.leaveDays} ngày</td>
-                  </tr>
+                  <TableRow key={r.userId}>
+                    <TableCell>
+                      <VStack gap={0.5}>
+                        <Text size="sm" weight="medium">{r.name}</Text>
+                        {r.employeeCode ? (
+                          <Text type="supporting" color="secondary" hasTabularNumbers>
+                            {r.employeeCode}
+                          </Text>
+                        ) : null}
+                      </VStack>
+                    </TableCell>
+                    <TableCell><Text size="sm">{r.departmentName ?? '—'}</Text></TableCell>
+                    <TableCell><Text size="sm">{r.shiftName}</Text></TableCell>
+                    <TableCell xstyle={qhrmStyles.nowrapCell}>
+                      <Text size="sm" hasTabularNumbers>{r.presentDays}/{r.standardWorkDays}</Text>
+                    </TableCell>
+                    <TableCell xstyle={qhrmStyles.nowrapCell}>
+                      <Text size="sm" hasTabularNumbers>
+                        {r.lateCount > 0 ? `${r.lateCount} lần (${r.totalLateMinutes}p)` : '0'}
+                      </Text>
+                    </TableCell>
+                    <TableCell xstyle={qhrmStyles.nowrapCell}>
+                      <Text size="sm" hasTabularNumbers>
+                        {r.earlyLeaveCount > 0
+                          ? `${r.earlyLeaveCount} lần (${r.totalEarlyLeaveMinutes}p)`
+                          : '0'}
+                      </Text>
+                    </TableCell>
+                    <TableCell xstyle={qhrmStyles.nowrapCell}>
+                      <Text size="sm" hasTabularNumbers>{r.totalWorkedHours}h</Text>
+                    </TableCell>
+                    <TableCell xstyle={qhrmStyles.nowrapCell}>
+                      <Text size="sm" hasTabularNumbers>
+                        {r.approvedOtHours > 0
+                          ? `${r.approvedOtHours}h (quy đổi ${r.otWeightedHours}h)`
+                          : '0h'}
+                      </Text>
+                    </TableCell>
+                    <TableCell xstyle={qhrmStyles.nowrapCell}>
+                      <Text size="sm" hasTabularNumbers>{r.leaveDays} ngày</Text>
+                    </TableCell>
+                  </TableRow>
                 ))}
-              </tbody>
-            </table>
+              </TableBody>
+            </Table>
           </div>
         )}
       </Card>
@@ -315,46 +343,41 @@ export function HrmShiftsAndOvertimePanel({ me }: { me: MeResponse }) {
   }
 
   return (
-    <div style={{ display: 'grid', gap: 16 }}>
+    <div {...stylex.props(qhrmStyles.stackLg)}>
       <Card padding={4}>
-        <div style={{ display: 'grid', gap: 12 }}>
+        <VStack gap={3}>
           <Heading level={2}>Ca làm việc áp dụng</Heading>
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(240px, 100%), 1fr))', gap: 10 }}>
+          <div {...stylex.props(qhrmStyles.responsiveCardGrid)}>
             {shifts.map((s) => (
-              <div
-                key={s.id}
-                style={{
-                  padding: 12,
-                  borderRadius: 10,
-                  border: '1px solid var(--color-border)',
-                  background: 'var(--color-background-muted)',
-                }}
-              >
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 8 }}>
-                  <div>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+              <div key={s.id} {...stylex.props(qhrmStyles.subBoxMuted)}>
+                <div {...stylex.props(qhrmStyles.rowBetweenStartWrap)}>
+                  <VStack gap={0.5}>
+                    <div {...stylex.props(qhrmStyles.inlineTitleRow)}>
                       <Clock size={14} aria-hidden="true" />
                       <Text as="span" size="sm" weight="semibold">
                         {s.name}
                       </Text>
                     </div>
-                    <Text as="p" size="sm" color="secondary">
+                    <Text as="p" size="sm" color="secondary" hasTabularNumbers>
                       {s.startTime} – {s.endTime} · Nghỉ giữa ca {s.breakMinutes}p · Ân hạn muộn {s.graceLateMinutes}p
                     </Text>
-                  </div>
+                  </VStack>
                   {s.isDefault ? (
                     <Badge variant="info" label="Mặc định" />
                   ) : canManage ? (
                     <Button
+                      type="button"
                       variant="ghost"
                       size="sm"
                       label="Xóa"
                       icon={<Trash2 size={13} aria-hidden="true" />}
                       onClick={() => {
-                        void deleteHrmShift(s.id).then(() => {
-                          setShifts((cur) => cur.filter((x) => x.id !== s.id));
-                          toast.success('Đã xóa ca làm việc');
-                        });
+                        void deleteHrmShift(s.id)
+                          .then(() => {
+                            setShifts((cur) => cur.filter((x) => x.id !== s.id));
+                            toast.success('Đã xóa ca làm việc');
+                          })
+                          .catch((err) => toast.error(errMsg(err)));
                       }}
                     />
                   ) : null}
@@ -364,10 +387,7 @@ export function HrmShiftsAndOvertimePanel({ me }: { me: MeResponse }) {
           </div>
 
           {canManage ? (
-            <form
-              onSubmit={handleAddShift}
-              style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 160px), 1fr))', gap: 8, alignItems: 'end' }}
-            >
+            <form onSubmit={handleAddShift} {...stylex.props(qhrmStyles.responsiveFormGrid)}>
               <TextInput
                 type="text"
                 size="sm"
@@ -397,42 +417,33 @@ export function HrmShiftsAndOvertimePanel({ me }: { me: MeResponse }) {
                 value={graceLate}
                 onChange={setGraceLate}
               />
-              <Button type="submit" variant="primary" size="sm" label="Thêm ca" icon={<Plus size={14} />} />
+              <Button type="submit" variant="primary" size="sm" label="Thêm ca" icon={<Plus size={14} aria-hidden="true" />} />
             </form>
           ) : null}
-        </div>
+        </VStack>
       </Card>
 
       <Card padding={4}>
-        <div style={{ display: 'grid', gap: 12 }}>
-          <div>
+        <VStack gap={3}>
+          <VStack gap={0.5}>
             <Heading level={2}>Đăng ký & Duyệt làm thêm giờ (OT)</Heading>
             <Text as="p" size="sm" color="secondary">
               Hệ số tính lương làm thêm giờ theo Điều 98 Bộ luật Lao động Việt Nam: Ngày thường 150%, Ngày nghỉ hằng tuần 200%, Ngày lễ/Tết 300%.
             </Text>
-          </div>
+          </VStack>
 
-          <form
-            onSubmit={handleSubmitOt}
-            style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 160px), 1fr))', gap: 8, alignItems: 'end' }}
-          >
+          <form onSubmit={handleSubmitOt} {...stylex.props(qhrmStyles.responsiveFormGrid)}>
             <TextInput type="text" size="sm" label="Ngày OT (YYYY-MM-DD)" value={otDate} onChange={setOtDate} />
             <TextInput type="text" size="sm" label="Từ giờ (HH:MM)" value={otStart} onChange={setOtStart} />
             <TextInput type="text" size="sm" label="Đến giờ (HH:MM)" value={otEnd} onChange={setOtEnd} />
-            <label style={{ display: 'grid', gap: 4 }}>
-              <Text as="span" size="sm" weight="medium">
-                Loại ngày OT
-              </Text>
-              <select
-                value={otDayType}
-                onChange={(e) => setOtDayType(e.target.value as HrmOvertimeDayType)}
-                className="qhrm-field-control"
-              >
-                <option value="WEEKDAY">Ngày thường (150%)</option>
-                <option value="WEEKEND">Ngày nghỉ tuần (200%)</option>
-                <option value="HOLIDAY">Ngày lễ, Tết (300%)</option>
-              </select>
-            </label>
+            <Selector
+              label="Loại ngày OT"
+              size="sm"
+              width="100%"
+              value={otDayType}
+              options={OT_DAY_TYPE_OPTIONS}
+              onChange={(val) => setOtDayType(val as HrmOvertimeDayType)}
+            />
             <TextInput
               type="text"
               size="sm"
@@ -447,20 +458,13 @@ export function HrmShiftsAndOvertimePanel({ me }: { me: MeResponse }) {
           {otList.length === 0 ? (
             <EmptyState inline title="Chưa có yêu cầu làm thêm giờ nào" />
           ) : (
-            <div style={{ display: 'grid', gap: 8 }}>
+            <VStack gap={2}>
               {otList.map((ot) => (
-                <div
-                  key={ot.id}
-                  style={{
-                    padding: 12,
-                    borderRadius: 10,
-                    border: '1px solid var(--color-border)',
-                  }}
-                >
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
-                    <div>
-                      <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-                        <Text as="span" size="sm" weight="semibold">
+                <div key={ot.id} {...stylex.props(qhrmStyles.subBox)}>
+                  <div {...stylex.props(qhrmStyles.rowBetweenWrap)}>
+                    <VStack gap={0.5}>
+                      <div {...stylex.props(qhrmStyles.rowWrapSm)}>
+                        <Text as="span" size="sm" weight="semibold" hasTabularNumbers>
                           {ot.userName} · {ot.date} ({ot.startTime}–{ot.endTime}, {(ot.minutes / 60).toFixed(1)}h)
                         </Text>
                         <Badge variant="neutral" label={HRM_OT_DAY_LABELS[ot.dayType]} />
@@ -478,11 +482,12 @@ export function HrmShiftsAndOvertimePanel({ me }: { me: MeResponse }) {
                       <Text as="p" size="sm" color="secondary">
                         Lý do: {ot.reason}
                       </Text>
-                    </div>
+                    </VStack>
 
                     {canManage && ot.status === 'PENDING' ? (
-                      <div style={{ display: 'flex', gap: 6 }}>
+                      <HStack gap={1.5}>
                         <Button
+                          type="button"
                           variant="primary"
                           size="sm"
                           label="Duyệt"
@@ -490,20 +495,21 @@ export function HrmShiftsAndOvertimePanel({ me }: { me: MeResponse }) {
                           onClick={() => void handleReviewOt(ot.id, 'APPROVE')}
                         />
                         <Button
+                          type="button"
                           variant="ghost"
                           size="sm"
                           label="Từ chối"
                           icon={<X size={13} aria-hidden="true" />}
                           onClick={() => void handleReviewOt(ot.id, 'REJECT')}
                         />
-                      </div>
+                      </HStack>
                     ) : null}
                   </div>
                 </div>
               ))}
-            </div>
+            </VStack>
           )}
-        </div>
+        </VStack>
       </Card>
     </div>
   );

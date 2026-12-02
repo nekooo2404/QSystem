@@ -141,7 +141,7 @@ export function parseCalendarDateDdMmYyyy(raw: string): string | null {
   return `${match[3]}-${match[2]}-${match[1]}`;
 }
 
-function resolveCalendarIso(isoOrDate: string | Date, timeZone: string): string | null {
+export function resolveCalendarIso(isoOrDate: string | Date, timeZone: string = getUserTimeZone()): string | null {
   if (isoOrDate instanceof Date) {
     if (Number.isNaN(isoOrDate.getTime())) return null;
     return getLocalDateIso(isoOrDate, timeZone);

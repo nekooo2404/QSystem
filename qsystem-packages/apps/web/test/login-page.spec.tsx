@@ -59,11 +59,13 @@ describe('/login', () => {
     expect(password).toHaveAttribute('name', 'password');
   });
 
-  it('renders the single primary action labelled Đăng nhập', () => {
+  it('renders the single primary action labelled Đăng nhập without unconfigured SSO traps', () => {
     renderPage();
     const submit = screen.getByRole('button', { name: 'Đăng nhập' });
     expect(submit).toHaveAttribute('data-variant', 'primary');
     expect(screen.getAllByRole('button', { name: 'Đăng nhập' })).toHaveLength(1);
+    expect(screen.queryByRole('button', { name: 'Google Workspace' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Microsoft 365' })).toBeNull();
   });
 
   it('validates empty fields and moves focus to the first invalid field', async () => {

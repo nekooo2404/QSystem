@@ -394,6 +394,9 @@ describe('QTask workspace', () => {
     expect(await screen.findByRole('heading', { level: 1, name: 'Phân tích hiệu suất' })).toBeInTheDocument();
     expect(await screen.findByText('Hoàn thành theo tháng')).toBeInTheDocument();
     expect(screen.getByText('Phân bổ trạng thái')).toBeInTheDocument();
+    expect(screen.getByText('11 (46%)')).toBeInTheDocument();
+    expect(screen.getByText('10 (42%)')).toBeInTheDocument();
+    expect(screen.getByText('2 (8%)')).toBeInTheDocument();
     expect(screen.getAllByText('24').length).toBeGreaterThanOrEqual(1);
     expect(container.querySelector('[class*="qx-"], [class*="qs-"], [class*="qtk-"]')).toBeNull();
   });
@@ -701,5 +704,65 @@ describe('QTask workspace', () => {
     expect(within(yesterdayRow).getByText('Hôm qua')).toBeInTheDocument();
     expect(within(unknownRow).queryByText('Hôm nay')).toBeNull();
     expect(within(unknownRow).getByText('—')).toBeInTheDocument();
+  });
+
+  it('syncs MyTasksView weekly schedule with real /api/org/events and task deadlines without fake templates', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-12-02T09:00:00+07:00'));
+
+    const user = userEvent.setup();
+    vi.mocked(tasksAdapter.listTasks).mockResolvedValue([
+      {
+        id: 't-cal-1',
+        code: 'CV-9001',
+        title: 'Nộp báo cáo tài chính',
+        assigneeId: 'u-1',
+        assigneeName: 'Nguyễn Minh Tuấn',
+        dueDate: '2026-12-02',
+        departmentId: 'd-1',
+        status: 'Đang làm',
+      },
+    ]);
+    const prevFetch = globalThis.fetch;
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL) => {
+        const url = String(input);
+        if (url === '/api/org/events') {
+          return json([
+            {
+              id: 'evt-real-1',
+              title: 'Họp duyệt ngân sách quý',
+              startsAt: '2026-12-02T14:30:00+07:00',
+              color: 'blue',
+            },
+          ]);
+        }
+        if (url === '/api/me') {
+          return json({
+            id: 'u-1',
+            email: 'minhtuan@qsystem.vn',
+            name: 'Nguyễn Minh Tuấn',
+            role: 'DIRECTOR',
+            departmentId: 'd-1',
+            managedDepartmentIds: ['d-1'],
+          });
+        }
+        if (url === '/api/org/departments') return json([{ id: 'd-1', name: 'Phòng Kỹ thuật' }]);
+        if (url === '/api/org/users') return json([{ id: 'u-1', name: 'Nguyễn Minh Tuấn' }]);
+        return json([]);
+      }),
+    );
+
+    renderWithTheme(<MyTasksView />);
+    expect(await screen.findByText(/Họp duyệt ngân sách quý/)).toBeInTheDocument();
+    expect(screen.getByText('Hạn chót · Nộp báo cáo tài chính')).toBeInTheDocument();
+    expect(screen.queryByText(/Đồng bộ tiến độ QCRM V2/)).toBeNull();
+
+    // Selecting a day with no events/deadlines displays an honest empty message.
+    await user.click(screen.getByRole('button', { name: /T5\s*3/ }));
+    expect(screen.getByText('Không có sự kiện hoặc hạn công việc trong ngày này.')).toBeInTheDocument();
+
+    globalThis.fetch = prevFetch;
   });
 });

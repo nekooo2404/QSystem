@@ -38,6 +38,9 @@ export type { KpiGridProps, KpiItem, KpiTone } from './KpiGrid';
 export { ConfirmDialog } from './ConfirmDialog';
 export type { ConfirmDialogProps } from './ConfirmDialog';
 
+export { AccurateDonutChart } from './AccurateDonutChart';
+export type { AccurateDonutChartProps, DonutBarVariant, DonutSegment } from './AccurateDonutChart';
+
 export { DetailDrawer, useDesktopViewport } from './DetailDrawer';
 export type { DetailDrawerProps } from './DetailDrawer';
 

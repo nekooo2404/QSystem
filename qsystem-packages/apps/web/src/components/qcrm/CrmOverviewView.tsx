@@ -76,11 +76,13 @@ export function CrmOverviewView({
   const openPipelineVnd = openDeals.reduce((sum, o) => sum + o.amountVnd, 0);
   const wonRevenueVnd = wonDeals.reduce((sum, o) => sum + o.amountVnd, 0);
   const lostValueVnd = lostDeals.reduce((sum, o) => sum + o.amountVnd, 0);
-  const totalValueVnd = Math.max(1, openPipelineVnd + wonRevenueVnd + lostValueVnd);
-
-  const openSharePct = Math.round((openPipelineVnd / totalValueVnd) * 100);
-  const wonSharePct = Math.round((wonRevenueVnd / totalValueVnd) * 100);
-  const lostSharePct = Math.max(0, 100 - openSharePct - wonSharePct);
+  const rawTotalValueVnd = openPipelineVnd + wonRevenueVnd + lostValueVnd;
+  const openSharePct =
+    rawTotalValueVnd > 0 ? Math.round((openPipelineVnd / rawTotalValueVnd) * 100) : 0;
+  const wonSharePct =
+    rawTotalValueVnd > 0 ? Math.round((wonRevenueVnd / rawTotalValueVnd) * 100) : 0;
+  const lostSharePct =
+    rawTotalValueVnd > 0 ? Math.max(0, 100 - openSharePct - wonSharePct) : 0;
 
   const enterpriseCount = customers.filter((c) => c.segment === 'enterprise').length;
   const primaryContactCount = contacts.filter((c) => c.contactRole === 'Đầu mối chính').length;
@@ -99,15 +101,6 @@ export function CrmOverviewView({
         .toSorted((a, b) => b.lastInteractionIso.localeCompare(a.lastInteractionIso))
         .slice(0, 5),
     [contacts],
-  );
-
-  const maxStageValue = Math.max(
-    1,
-    ...OPPORTUNITY_STAGES.map((stage) =>
-      opportunities
-        .filter((o) => o.stage === stage)
-        .reduce((acc, o) => acc + o.amountVnd, 0),
-    ),
   );
 
   return (
@@ -271,7 +264,12 @@ export function CrmOverviewView({
               {OPPORTUNITY_STAGES.map((stage) => {
                 const matched = opportunities.filter((o) => o.stage === stage);
                 const sumVnd = matched.reduce((acc, o) => acc + o.amountVnd, 0);
-                const pct = sumVnd === 0 ? 0 : Math.max(8, Math.round((sumVnd / maxStageValue) * 100));
+                const pct =
+                  rawTotalValueVnd > 0
+                    ? Math.round((sumVnd / rawTotalValueVnd) * 100)
+                    : opportunities.length > 0
+                      ? Math.round((matched.length / opportunities.length) * 100)
+                      : 0;
                 return (
                   <li key={stage}>
                     <VStack gap={1.5}>
@@ -280,7 +278,7 @@ export function CrmOverviewView({
                           {stage}
                         </Text>
                         <Text size="sm" weight="semibold" hasTabularNumbers>
-                          {`${formatViCount(matched.length)} cơ hội · ${formatVndCompact(sumVnd)}`}
+                          {`${formatViCount(matched.length)} cơ hội · ${formatVndCompact(sumVnd)} (${pct}%)`}
                         </Text>
                       </HStack>
                       <ProgressBar

@@ -727,4 +727,22 @@ describe('QSocial Astryx UI migration verification', () => {
     expect(await screen.findByText('Ban Dự án Lõi')).toBeInTheDocument();
     expect(screen.getByText('Riêng tư')).toBeInTheDocument();
   });
+
+  it('renders real highlighted notices from pinned/announcement posts and opens composer on ?dang-bai=1', async () => {
+    currentSearchParams = new URLSearchParams('dang-bai=1');
+    renderWithTheme(<QSocialWorkspace me={me('DIRECTOR')} />);
+
+    await screen.findAllByRole('article');
+
+    // Hardcoded fake notices must never appear
+    expect(screen.queryByText('Lịch họp toàn công ty')).toBeNull();
+    expect(screen.queryByText('Cập nhật chính sách nghỉ phép')).toBeNull();
+
+    // Real pinned/announcement post appears in Thông báo nổi bật
+    const noticesSection = screen.getByRole('heading', { level: 2, name: 'Thông báo nổi bật' }).closest('section')!;
+    expect(within(noticesSection).getByText(/Phạm Bảo Châu/)).toBeInTheDocument();
+
+    // ?dang-bai=1 automatically opens the post composer
+    expect(screen.getByRole('textbox', { name: /Nội dung bài viết/i })).toBeInTheDocument();
+  });
 });

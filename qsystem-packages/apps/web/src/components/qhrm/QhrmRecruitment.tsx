@@ -4,8 +4,10 @@ import * as React from 'react';
 import {
   Briefcase,
   CalendarPlus,
+  Check,
   CheckSquare,
   Plus,
+  Star,
   Trash2,
   UserCheck,
   UserPlus,
@@ -15,9 +17,21 @@ import { Badge, type BadgeVariant } from '@astryxdesign/core/Badge';
 import { Button } from '@astryxdesign/core/Button';
 import { Card } from '@astryxdesign/core/Card';
 import { Heading } from '@astryxdesign/core/Heading';
+import { HStack } from '@astryxdesign/core/HStack';
+import { Selector } from '@astryxdesign/core/Selector';
 import { Tab, TabList } from '@astryxdesign/core/TabList';
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHeader,
+  TableHeaderCell,
+  TableRow,
+} from '@astryxdesign/core/Table';
 import { Text } from '@astryxdesign/core/Text';
 import { TextInput } from '@astryxdesign/core/TextInput';
+import { VStack } from '@astryxdesign/core/VStack';
+import * as stylex from '@stylexjs/stylex';
 import type {
   HrmCandidateStage,
   HrmContractType,
@@ -34,6 +48,7 @@ import {
   PageHeader,
   toast,
 } from '../ui';
+import { qhrmStyles } from './qhrm.styles';
 import {
   addHrmOnboardingTask,
   createHrmCandidate,
@@ -563,44 +578,34 @@ export function QhrmRecruitment({ me, users, departments }: QhrmRecruitmentProps
                   gap: 10,
                 }}
               >
-                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(200px, 100%), 1fr))', gap: 10 }}>
+                <div {...stylex.props(qhrmStyles.responsiveFormGrid)}>
                   <TextInput
                     label="Tiêu đề vị trí *"
                     value={jobTitle}
                     onChange={setJobTitle}
                     placeholder="VD: Kỹ sư Fullstack NestJS / Next.js"
                   />
-                  <label style={{ display: 'grid', gap: 4, fontSize: 13 }}>
-                    <span>Phòng ban</span>
-                    <select
-                      value={jobDeptId}
-                      onChange={(e) => setJobDeptId(e.target.value)}
-                      className="qhrm-field-control"
-                    >
-                      <option value="">Toàn công ty</option>
-                      {departments.map((d) => (
-                        <option key={d.id} value={d.id}>
-                          {d.name}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
-                  <label style={{ display: 'grid', gap: 4, fontSize: 13 }}>
-                    <span>Loại hợp đồng</span>
-                    <select
-                      value={jobType}
-                      onChange={(e) => setJobType(e.target.value as HrmContractType)}
-                      className="qhrm-field-control"
-                    >
-                      {(['FIXED_TERM', 'INDEFINITE', 'PROBATION', 'SEASONAL'] as HrmContractType[]).map(
-                        (t) => (
-                          <option key={t} value={t}>
-                            {HRM_CONTRACT_TYPE_LABELS[t]}
-                          </option>
-                        ),
-                      )}
-                    </select>
-                  </label>
+                  <Selector
+                    label="Phòng ban"
+                    size="sm"
+                    width="100%"
+                    value={jobDeptId || '__ALL__'}
+                    options={[
+                      { value: '__ALL__', label: 'Toàn công ty' },
+                      ...departments.map((d) => ({ value: d.id, label: d.name })),
+                    ]}
+                    onChange={(val) => setJobDeptId(val === '__ALL__' ? '' : val)}
+                  />
+                  <Selector
+                    label="Loại hợp đồng"
+                    size="sm"
+                    width="100%"
+                    value={jobType}
+                    options={(['FIXED_TERM', 'INDEFINITE', 'PROBATION', 'SEASONAL'] as HrmContractType[]).map(
+                      (t) => ({ value: t, label: HRM_CONTRACT_TYPE_LABELS[t] }),
+                    )}
+                    onChange={(val) => setJobType(val as HrmContractType)}
+                  />
                 </div>
 
                 <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(170px, 100%), 1fr))', gap: 10 }}>
@@ -719,8 +724,9 @@ export function QhrmRecruitment({ me, users, departments }: QhrmRecruitmentProps
                             .join(' · ')}
                         </Text>
                       </div>
-                      <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                      <div {...stylex.props(qhrmStyles.rowWrapSm)}>
                         <Button
+                          type="button"
                           variant={selectedJobId === job.id ? 'primary' : 'secondary'}
                           size="sm"
                           icon={<Users size={13} aria-hidden="true" />}
@@ -730,22 +736,22 @@ export function QhrmRecruitment({ me, users, departments }: QhrmRecruitmentProps
                           }
                         />
                         {canManage ? (
-                          <select
-                            aria-label={`Trạng thái tin ${job.title}`}
+                          <Selector
+                            label={`Trạng thái tin ${job.title}`}
+                            isLabelHidden
+                            size="sm"
                             value={job.status}
-                            onChange={(e) =>
-                              void handleChangeJobStatus(job.id, e.target.value as HrmJobStatus)
-                            }
-                            className="qhrm-field-control"
-                            style={{ width: 'auto' }}
-                          >
-                            <option value="OPEN">Đang tuyển</option>
-                            <option value="PAUSED">Tạm dừng</option>
-                            <option value="CLOSED">Đã đóng</option>
-                          </select>
+                            options={[
+                              { value: 'OPEN', label: 'Đang tuyển' },
+                              { value: 'PAUSED', label: 'Tạm dừng' },
+                              { value: 'CLOSED', label: 'Đã đóng' },
+                            ]}
+                            onChange={(val) => void handleChangeJobStatus(job.id, val as HrmJobStatus)}
+                          />
                         ) : null}
                         {isDirector ? (
                           <Button
+                            type="button"
                             variant="ghost"
                             size="sm"
                             icon={<Trash2 size={13} aria-hidden="true" />}
@@ -766,52 +772,41 @@ export function QhrmRecruitment({ me, users, departments }: QhrmRecruitmentProps
 
           {/* Candidate Pipeline Section */}
           <Card padding={4}>
-            <div
-              style={{
-                display: 'flex',
-                justifyContent: 'space-between',
-                alignItems: 'center',
-                gap: 12,
-                flexWrap: 'wrap',
-              }}
-            >
-              <div>
-                <Heading level={2}>Quy trình ứng viên & Phỏng vấn</Heading>
+            <div {...stylex.props(qhrmStyles.rowBetweenWrap)}>
+              <VStack gap={0.5}>
+                <Heading level={2}>Quy trình ứng viên &amp; Phỏng vấn</Heading>
                 <Text as="p" size="sm" color="secondary">
                   Theo dõi hồ sơ ứng viên qua 6 vòng: Ứng tuyển → Sàng lọc → Phỏng vấn → Đề nghị nhận việc → Đã tuyển.
                 </Text>
-              </div>
-              <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-                <select
-                  aria-label="Lọc theo tin tuyển dụng"
-                  value={selectedJobId}
-                  onChange={(e) => setSelectedJobId(e.target.value)}
-                  className="qhrm-field-control"
-                  style={{ width: 'auto' }}
-                >
-                  <option value="">Tất cả vị trí</option>
-                  {jobs.map((j) => (
-                    <option key={j.id} value={j.id}>
-                      {j.title}
-                    </option>
-                  ))}
-                </select>
-                <select
-                  aria-label="Lọc theo vòng tuyển dụng"
-                  value={selectedStage}
-                  onChange={(e) => setSelectedStage(e.target.value)}
-                  className="qhrm-field-control"
-                  style={{ width: 'auto' }}
-                >
-                  <option value="">Tất cả vòng</option>
-                  {(Object.keys(HRM_CANDIDATE_STAGE_LABELS) as HrmCandidateStage[]).map((st) => (
-                    <option key={st} value={st}>
-                      {HRM_CANDIDATE_STAGE_LABELS[st]}
-                    </option>
-                  ))}
-                </select>
+              </VStack>
+              <div {...stylex.props(qhrmStyles.rowWrapSm)}>
+                <Selector
+                  label="Lọc theo tin tuyển dụng"
+                  isLabelHidden
+                  size="sm"
+                  value={selectedJobId || '__ALL__'}
+                  options={[
+                    { value: '__ALL__', label: 'Tất cả vị trí' },
+                    ...jobs.map((j) => ({ value: j.id, label: j.title })),
+                  ]}
+                  onChange={(val) => setSelectedJobId(val === '__ALL__' ? '' : val)}
+                />
+                <Selector
+                  label="Lọc theo vòng tuyển dụng"
+                  isLabelHidden
+                  size="sm"
+                  value={selectedStage || '__ALL__'}
+                  options={[
+                    { value: '__ALL__', label: 'Tất cả vòng' },
+                    ...(Object.keys(HRM_CANDIDATE_STAGE_LABELS) as HrmCandidateStage[]).map(
+                      (st) => ({ value: st, label: HRM_CANDIDATE_STAGE_LABELS[st] }),
+                    ),
+                  ]}
+                  onChange={(val) => setSelectedStage(val === '__ALL__' ? '' : val)}
+                />
                 {canManage && jobs.length > 0 ? (
                   <Button
+                    type="button"
                     variant="primary"
                     size="sm"
                     icon={<UserPlus size={14} aria-hidden="true" />}
@@ -825,29 +820,20 @@ export function QhrmRecruitment({ me, users, departments }: QhrmRecruitmentProps
             {showCandForm && canManage ? (
               <form
                 onSubmit={(e) => void handleCreateCandidate(e)}
-                style={{
-                  marginTop: 14,
-                  paddingTop: 14,
-                  borderTop: '1px solid var(--color-border)',
-                  display: 'grid',
-                  gap: 10,
-                }}
+                {...stylex.props(qhrmStyles.stackSm, qhrmStyles.sectionMarginTopMd)}
               >
-                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(200px, 100%), 1fr))', gap: 10 }}>
-                  <label style={{ display: 'grid', gap: 4, fontSize: 13 }}>
-                    <span>Vị trí ứng tuyển *</span>
-                    <select
-                      value={candJobId}
-                      onChange={(e) => setCandJobId(e.target.value)}
-                      className="qhrm-field-control"
-                    >
-                      {jobs.map((j) => (
-                        <option key={j.id} value={j.id}>
-                          {j.code} · {j.title}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
+                <div {...stylex.props(qhrmStyles.responsiveFormGrid)}>
+                  <Selector
+                    label="Vị trí ứng tuyển *"
+                    size="sm"
+                    width="100%"
+                    value={candJobId}
+                    options={jobs.map((j) => ({
+                      value: j.id,
+                      label: `${j.code} · ${j.title}`,
+                    }))}
+                    onChange={(val) => setCandJobId(val)}
+                  />
                   <TextInput
                     label="Họ tên ứng viên *"
                     value={candName}
@@ -895,7 +881,7 @@ export function QhrmRecruitment({ me, users, departments }: QhrmRecruitmentProps
               </form>
             ) : null}
 
-            <div style={{ marginTop: 14 }}>
+            <div {...stylex.props(qhrmStyles.sectionMarginTopMd)}>
               {filteredCandidates.length === 0 ? (
                 <EmptyState
                   inline
@@ -906,84 +892,85 @@ export function QhrmRecruitment({ me, users, departments }: QhrmRecruitmentProps
                 <div
                   tabIndex={0}
                   role="region"
-                  aria-labelledby={candTableCaptionId}
-                  className="qhrm-responsive-table-wrap"
+                  aria-label="Danh sách ứng viên tuyển dụng"
+                  {...stylex.props(qhrmStyles.tableScroll)}
                 >
-                  <table className="qhrm-data-table">
-                    <caption id={candTableCaptionId} className="qsocial-sr-only">
-                      Danh sách ứng viên tuyển dụng
-                    </caption>
-                    <thead>
-                      <tr>
-                        <th scope="col">Ứng viên</th>
-                        <th scope="col">Vị trí</th>
-                        <th scope="col">Nguồn & Lương đề xuất</th>
-                        <th scope="col">Vòng hiện tại</th>
-                        <th scope="col">Phỏng vấn</th>
-                        <th scope="col">Thao tác</th>
-                      </tr>
-                    </thead>
-                    <tbody>
+                  <Table density="balanced" dividers="rows" aria-label="Danh sách ứng viên tuyển dụng">
+                    <TableHeader>
+                      <TableRow isHeaderRow>
+                        <TableHeaderCell>Ứng viên</TableHeaderCell>
+                        <TableHeaderCell>Vị trí</TableHeaderCell>
+                        <TableHeaderCell>Nguồn &amp; Lương đề xuất</TableHeaderCell>
+                        <TableHeaderCell>Vòng hiện tại</TableHeaderCell>
+                        <TableHeaderCell>Phỏng vấn</TableHeaderCell>
+                        <TableHeaderCell aria-label="Thao tác" xstyle={qhrmStyles.alignRightCell}>
+                          Thao tác
+                        </TableHeaderCell>
+                      </TableRow>
+                    </TableHeader>
+                    <TableBody>
                       {filteredCandidates.map((cand) => (
-                        <tr key={cand.id} className="qs-deferred-row">
-                          <th scope="row">
-                            <div style={{ fontWeight: 600 }}>{cand.fullName}</div>
-                            <Text as="span" size="sm" color="secondary">
-                              {[cand.email, cand.phone].filter(Boolean).join(' · ')}
-                            </Text>
-                          </th>
-                          <td data-label="Vị trí">
-                            <div>{cand.jobTitle}</div>
-                            <Text as="span" size="sm" color="secondary">
-                              {cand.jobCode}
-                            </Text>
-                          </td>
-                          <td data-label="Nguồn & Lương đề xuất">
-                            <div>{cand.source ?? 'Trực tiếp'}</div>
-                            <Text as="span" size="sm" color="secondary">
-                              {cand.expectedSalaryVnd
-                                ? formatVnd(cand.expectedSalaryVnd)
-                                : 'Thỏa thuận'}
-                            </Text>
-                          </td>
-                          <td data-label="Vòng hiện tại">
+                        <TableRow key={cand.id}>
+                          <TableCell>
+                            <VStack gap={0.5}>
+                              <Text size="sm" weight="semibold">{cand.fullName}</Text>
+                              <Text type="supporting" color="secondary" hasTabularNumbers>
+                                {[cand.email, cand.phone].filter(Boolean).join(' · ')}
+                              </Text>
+                            </VStack>
+                          </TableCell>
+                          <TableCell>
+                            <VStack gap={0.5}>
+                              <Text size="sm">{cand.jobTitle}</Text>
+                              <Text type="supporting" color="secondary" hasTabularNumbers>
+                                {cand.jobCode}
+                              </Text>
+                            </VStack>
+                          </TableCell>
+                          <TableCell>
+                            <VStack gap={0.5}>
+                              <Text size="sm">{cand.source ?? 'Trực tiếp'}</Text>
+                              <Text type="supporting" color="secondary" hasTabularNumbers>
+                                {cand.expectedSalaryVnd
+                                  ? formatVnd(cand.expectedSalaryVnd)
+                                  : 'Thỏa thuận'}
+                              </Text>
+                            </VStack>
+                          </TableCell>
+                          <TableCell>
                             {canManage ? (
-                              <select
-                                aria-label={`Vòng tuyển dụng ${cand.fullName}`}
+                              <Selector
+                                label={`Vòng tuyển dụng ${cand.fullName}`}
+                                isLabelHidden
+                                size="sm"
                                 value={cand.stage}
-                                onChange={(e) =>
-                                  void handleUpdateCandidateStage(
-                                    cand.id,
-                                    e.target.value as HrmCandidateStage,
-                                  )
-                                }
-                                className="qhrm-field-control"
-                                style={{ width: 'auto', minHeight: 30, padding: '2px 8px' }}
-                              >
-                                {(Object.keys(HRM_CANDIDATE_STAGE_LABELS) as HrmCandidateStage[]).map(
-                                  (st) => (
-                                    <option key={st} value={st}>
-                                      {HRM_CANDIDATE_STAGE_LABELS[st]}
-                                    </option>
-                                  ),
+                                options={(Object.keys(HRM_CANDIDATE_STAGE_LABELS) as HrmCandidateStage[]).map(
+                                  (st) => ({
+                                    value: st,
+                                    label: HRM_CANDIDATE_STAGE_LABELS[st],
+                                  }),
                                 )}
-                              </select>
+                                onChange={(val) =>
+                                  void handleUpdateCandidateStage(cand.id, val as HrmCandidateStage)
+                                }
+                              />
                             ) : (
                               <Badge
                                 variant={stageVariant(cand.stage)}
                                 label={HRM_CANDIDATE_STAGE_LABELS[cand.stage]}
                               />
                             )}
-                          </td>
-                          <td data-label="Phỏng vấn">
+                          </TableCell>
+                          <TableCell>
                             <Badge
                               variant={cand.interviews.length > 0 ? 'info' : 'neutral'}
                               label={`${cand.interviews.length} lịch`}
                             />
-                          </td>
-                          <td data-label="Thao tác">
-                            <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                          </TableCell>
+                          <TableCell xstyle={qhrmStyles.alignRightCell}>
+                            <HStack gap={1.5} justify="end">
                               <Button
+                                type="button"
                                 variant="ghost"
                                 size="sm"
                                 icon={<CalendarPlus size={13} aria-hidden="true" />}
@@ -992,6 +979,7 @@ export function QhrmRecruitment({ me, users, departments }: QhrmRecruitmentProps
                               />
                               {canManage ? (
                                 <Button
+                                  type="button"
                                   variant="ghost"
                                   size="sm"
                                   icon={<Trash2 size={13} aria-hidden="true" />}
@@ -999,12 +987,12 @@ export function QhrmRecruitment({ me, users, departments }: QhrmRecruitmentProps
                                   onClick={() => void handleDeleteCandidate(cand.id)}
                                 />
                               ) : null}
-                            </div>
-                          </td>
-                        </tr>
+                            </HStack>
+                          </TableCell>
+                        </TableRow>
                       ))}
-                    </tbody>
-                  </table>
+                    </TableBody>
+                  </Table>
                 </div>
               )}
             </div>
@@ -1095,47 +1083,40 @@ export function QhrmRecruitment({ me, users, departments }: QhrmRecruitmentProps
                   gap: 10,
                 }}
               >
-                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(200px, 100%), 1fr))', gap: 10 }}>
-                  <label style={{ display: 'grid', gap: 4, fontSize: 13 }}>
-                    <span>Nhân sự *</span>
-                    <select
-                      value={planUserId}
-                      onChange={(e) => setPlanUserId(e.target.value)}
-                      className="qhrm-field-control"
-                    >
-                      {users.map((u) => (
-                        <option key={u.id} value={u.id}>
-                          {u.name} ({u.email})
-                        </option>
-                      ))}
-                    </select>
-                  </label>
-                  <label style={{ display: 'grid', gap: 4, fontSize: 13 }}>
-                    <span>Quy trình *</span>
-                    <select
-                      value={planType}
-                      onChange={(e) => setPlanType(e.target.value as HrmLifecycleType)}
-                      className="qhrm-field-control"
-                    >
-                      <option value="ONBOARDING">Hội nhập nhân sự mới</option>
-                      <option value="OFFBOARDING">Bàn giao & nghỉ việc</option>
-                    </select>
-                  </label>
-                  <label style={{ display: 'grid', gap: 4, fontSize: 13 }}>
-                    <span>Người hướng dẫn / Phụ trách</span>
-                    <select
-                      value={planMentorId}
-                      onChange={(e) => setPlanMentorId(e.target.value)}
-                      className="qhrm-field-control"
-                    >
-                      <option value="">Chưa chỉ định</option>
-                      {users.map((u) => (
-                        <option key={u.id} value={u.id}>
-                          {u.name}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
+                <div {...stylex.props(qhrmStyles.responsiveFormGrid)}>
+                  <Selector
+                    label="Nhân sự *"
+                    size="sm"
+                    width="100%"
+                    value={planUserId}
+                    options={users.map((u) => ({
+                      value: u.id,
+                      label: `${u.name} (${u.email})`,
+                    }))}
+                    onChange={(val) => setPlanUserId(val)}
+                  />
+                  <Selector
+                    label="Quy trình *"
+                    size="sm"
+                    width="100%"
+                    value={planType}
+                    options={[
+                      { value: 'ONBOARDING', label: 'Hội nhập nhân sự mới' },
+                      { value: 'OFFBOARDING', label: 'Bàn giao & nghỉ việc' },
+                    ]}
+                    onChange={(val) => setPlanType(val as HrmLifecycleType)}
+                  />
+                  <Selector
+                    label="Người hướng dẫn / Phụ trách"
+                    size="sm"
+                    width="100%"
+                    value={planMentorId || '__NONE__'}
+                    options={[
+                      { value: '__NONE__', label: 'Chưa chỉ định' },
+                      ...users.map((u) => ({ value: u.id, label: u.name })),
+                    ]}
+                    onChange={(val) => setPlanMentorId(val === '__NONE__' ? '' : val)}
+                  />
                 </div>
                 <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(200px, 100%), 1fr))', gap: 10 }}>
                   <label style={{ display: 'grid', gap: 4, fontSize: 13 }}>
@@ -1306,8 +1287,9 @@ export function QhrmRecruitment({ me, users, departments }: QhrmRecruitmentProps
                               label={HRM_ONBOARDING_CATEGORY_LABELS[t.category] ?? t.category}
                             />
                             {t.completedByName ? (
-                              <Text as="span" size="sm" color="secondary">
-                                ✓ {t.completedByName}
+                              <Text as="span" size="sm" color="secondary" style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                                <Check size={13} strokeWidth={1.7} aria-hidden="true" />
+                                {t.completedByName}
                               </Text>
                             ) : null}
                             {canManage ? (
@@ -1325,8 +1307,8 @@ export function QhrmRecruitment({ me, users, departments }: QhrmRecruitmentProps
                     </div>
 
                     {canManage ? (
-                      <div style={{ display: 'flex', gap: 8, alignItems: 'flex-end', flexWrap: 'wrap' }}>
-                        <div style={{ flex: 1, minWidth: 200 }}>
+                      <div {...stylex.props(qhrmStyles.rowWrapSm)}>
+                        <div {...stylex.props(qhrmStyles.flexGrowField)}>
                           <TextInput
                             label="Đầu việc mới"
                             placeholder="Thêm đầu việc mới vào danh mục..."
@@ -1336,22 +1318,24 @@ export function QhrmRecruitment({ me, users, departments }: QhrmRecruitmentProps
                             }
                           />
                         </div>
-                        <select
-                          aria-label="Nhóm đầu việc"
+                        <Selector
+                          label="Nhóm đầu việc"
+                          isLabelHidden
+                          size="sm"
                           value={newTaskCatByPlan[plan.id] ?? 'HR'}
-                          onChange={(e) =>
-                            setNewTaskCatByPlan((cur) => ({ ...cur, [plan.id]: e.target.value }))
+                          options={[
+                            { value: 'HR', label: 'Nhân sự' },
+                            { value: 'IT', label: 'CNTT / Kỹ thuật' },
+                            { value: 'MANAGER', label: 'Quản lý' },
+                            { value: 'FINANCE', label: 'Kế toán' },
+                            { value: 'EMPLOYEE', label: 'Nhân viên' },
+                          ]}
+                          onChange={(val) =>
+                            setNewTaskCatByPlan((cur) => ({ ...cur, [plan.id]: val }))
                           }
-                          className="qhrm-field-control"
-                          style={{ width: 'auto' }}
-                        >
-                          <option value="HR">Nhân sự</option>
-                          <option value="IT">CNTT / Kỹ thuật</option>
-                          <option value="MANAGER">Quản lý</option>
-                          <option value="FINANCE">Kế toán</option>
-                          <option value="EMPLOYEE">Nhân viên</option>
-                        </select>
+                        />
                         <Button
+                          type="button"
                           variant="secondary"
                           size="sm"
                           icon={<Plus size={14} aria-hidden="true" />}
@@ -1410,7 +1394,9 @@ export function QhrmRecruitment({ me, users, departments }: QhrmRecruitmentProps
                       key={star}
                       variant={detailCand.rating === star ? 'primary' : 'ghost'}
                       size="sm"
-                      label={`${star}★`}
+                      icon={<Star size={13} strokeWidth={1.6} aria-hidden="true" />}
+                      label={String(star)}
+                      aria-label={`Đánh giá ${star} sao`}
                       onClick={() => void handleUpdateCandidateRating(detailCand.id, star)}
                     />
                   ))}
@@ -1430,20 +1416,17 @@ export function QhrmRecruitment({ me, users, departments }: QhrmRecruitmentProps
                     value={ivRoundName}
                     onChange={setIvRoundName}
                   />
-                  <label style={{ display: 'grid', gap: 4, fontSize: 13 }}>
-                    <span>Người phỏng vấn *</span>
-                    <select
-                      value={ivInterviewerId}
-                      onChange={(e) => setIvInterviewerId(e.target.value)}
-                      className="qhrm-field-control"
-                    >
-                      {users.map((u) => (
-                        <option key={u.id} value={u.id}>
-                          {u.name}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
+                  <Selector
+                    label="Người phỏng vấn *"
+                    size="sm"
+                    width="100%"
+                    value={ivInterviewerId}
+                    options={users.map((u) => ({
+                      value: u.id,
+                      label: u.name,
+                    }))}
+                    onChange={(val) => setIvInterviewerId(val)}
+                  />
                   <label style={{ display: 'grid', gap: 4, fontSize: 13 }}>
                     <span>Thời gian phỏng vấn *</span>
                     <input

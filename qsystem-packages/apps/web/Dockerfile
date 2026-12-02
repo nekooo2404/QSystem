@@ -13,6 +13,9 @@ RUN pnpm install --frozen-lockfile --filter @qsystem/contracts... --filter web..
 COPY packages/contracts ./packages/contracts
 COPY apps/web ./apps/web
 
+ARG QSYSTEM_API_URL
+ENV QSYSTEM_API_URL=${QSYSTEM_API_URL}
+
 RUN pnpm --filter @qsystem/contracts build && pnpm --filter web build
 
 FROM node:22-alpine AS runner

@@ -306,7 +306,7 @@ describe('AppWorkspaceShell', () => {
     expect(within(accountNav).queryByRole('link', { name: 'Phiên làm việc' })).toBeNull();
 
     const shortcutsNav = within(sidebar).getByRole('group', { name: 'Lối tắt' });
-    expect(within(shortcutsNav).getByRole('button', { name: 'Tìm kiếm' })).toBeInTheDocument();
+    expect(within(shortcutsNav).queryByRole('button', { name: 'Tìm kiếm' })).toBeNull();
     expect(within(shortcutsNav).getByRole('link', { name: 'Tài liệu' })).toBeInTheDocument();
     expect(within(shortcutsNav).queryByRole('link', { name: 'Thông báo' })).toBeNull();
 

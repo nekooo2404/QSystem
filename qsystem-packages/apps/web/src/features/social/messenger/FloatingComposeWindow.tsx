@@ -85,7 +85,14 @@ export function FloatingComposeWindow() {
           flex: 1,
         }}
       >
-        <div style={{ padding: 10, borderBottom: '1px solid var(--color-border, #e4e4e7)', display: 'grid', gap: 8 }}>
+        <div
+          style={{
+            padding: 'var(--spacing-3)',
+            borderBottom: '1px solid var(--color-border)',
+            display: 'grid',
+            gap: 'var(--spacing-2)',
+          }}
+        >
           <div style={{ display: 'flex', gap: 6 }}>
             <Button
               type="button"
@@ -175,7 +182,7 @@ export function FloatingComposeWindow() {
         </div>
 
         {mode === 'GROUP' ? (
-          <div style={{ padding: 10, borderTop: '1px solid var(--color-border, #e4e4e7)' }}>
+          <div style={{ padding: 'var(--spacing-3)', borderTop: '1px solid var(--color-border)' }}>
             <Button
               type="submit"
               variant="primary"

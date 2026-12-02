@@ -620,6 +620,15 @@ export function CrmCustomersView({
   const [detailCustomerId, setDetailCustomerId] = React.useState<string | null>(null);
   const [deleteTarget, setDeleteTarget] = React.useState<CustomerRow | null>(null);
 
+  React.useEffect(() => {
+    if (typeof window !== 'undefined') {
+      const params = new URLSearchParams(window.location.search);
+      if (params.get('tao-khach-hang') === '1') {
+        setCreating(true);
+      }
+    }
+  }, []);
+
   const importInputRef = React.useRef<HTMLInputElement>(null);
   const tabIdPrefix = React.useId();
   const panelId = React.useId();
@@ -876,14 +885,14 @@ export function CrmCustomersView({
             <input
               ref={importInputRef}
               type="file"
-              accept=".csv,.xlsx,.json"
+              accept=".csv,.json,text/csv,application/json"
               hidden
-              aria-label="Chọn tệp dữ liệu khách hàng"
+              aria-label="Chọn tệp CSV hoặc JSON khách hàng"
               onChange={handleImportFile}
             />
             <Button
               variant="secondary"
-              label="Nhập dữ liệu"
+              label="Nhập CSV/JSON"
               icon={<Upload size={16} strokeWidth={1.5} aria-hidden="true" />}
               onClick={() => importInputRef.current?.click()}
             />

@@ -1,7 +1,7 @@
 'use client';
 
 import * as React from 'react';
-import { Banknote, CheckCircle2, Plus, Search, Target, TrendingUp } from 'lucide-react';
+import { ArrowRight, Banknote, CheckCircle2, Columns3, List, Plus, Search, Target, TrendingUp } from 'lucide-react';
 import { Avatar } from '@astryxdesign/core/Avatar';
 import { Badge, type BadgeVariant } from '@astryxdesign/core/Badge';
 import { Button } from '@astryxdesign/core/Button';
@@ -14,6 +14,10 @@ import { Heading } from '@astryxdesign/core/Heading';
 import { HStack } from '@astryxdesign/core/HStack';
 import { Layout, LayoutContent, LayoutFooter } from '@astryxdesign/core/Layout';
 import { MetadataList, MetadataListItem } from '@astryxdesign/core/MetadataList';
+import {
+  SegmentedControl,
+  SegmentedControlItem,
+} from '@astryxdesign/core/SegmentedControl';
 import { Selector, type SelectorProps } from '@astryxdesign/core/Selector';
 import { Tab, TabList } from '@astryxdesign/core/TabList';
 import {
@@ -626,6 +630,7 @@ export function CrmOpportunitiesView({
   onUpdateOpportunities,
 }: CrmOpportunitiesViewProps) {
   const [stageTab, setStageTab] = React.useState<StageTabFilter>('all');
+  const [viewMode, setViewMode] = React.useState<'table' | 'kanban'>('table');
   const [ownerFilter, setOwnerFilter] = React.useState<string>('all');
   const [search, setSearch] = React.useState('');
   const [creating, setCreating] = React.useState(false);
@@ -818,6 +823,23 @@ export function CrmOpportunitiesView({
                 <Badge variant="neutral" label={formatViCount(visibleOpportunities.length)} />
               </div>
               <div {...stylex.props(qcrmStyles.filterControls)}>
+                <SegmentedControl
+                  value={viewMode}
+                  onChange={(next) => setViewMode(next as 'table' | 'kanban')}
+                  label="Chế độ xem cơ hội"
+                  size="sm"
+                >
+                  <SegmentedControlItem
+                    value="table"
+                    label="Bảng"
+                    icon={<List size={15} strokeWidth={1.5} aria-hidden="true" />}
+                  />
+                  <SegmentedControlItem
+                    value="kanban"
+                    label="Kanban"
+                    icon={<Columns3 size={15} strokeWidth={1.5} aria-hidden="true" />}
+                  />
+                </SegmentedControl>
                 <div {...stylex.props(qcrmStyles.headerSearchItem)}>
                   <TextInput
                     type="search"
@@ -910,6 +932,70 @@ export function CrmOpportunitiesView({
                       )
                     }
                   />
+                </div>
+              ) : viewMode === 'kanban' ? (
+                <div {...stylex.props(qcrmStyles.kanbanBoard)} aria-label="Phễu bán hàng Kanban">
+                  {OPPORTUNITY_STAGES.map((stageName) => {
+                    const colDeals = visibleOpportunities.filter((o) => o.stage === stageName);
+                    const colSum = colDeals.reduce((sum, o) => sum + o.amountVnd, 0);
+                    return (
+                      <section
+                        key={stageName}
+                        aria-label={`Cột ${stageName}`}
+                        {...stylex.props(qcrmStyles.kanbanCol)}
+                      >
+                        <div {...stylex.props(qcrmStyles.kanbanColHead)}>
+                          <Badge
+                            variant={OPPORTUNITY_STAGE_BADGE_VARIANT[stageName]}
+                            label={stageName}
+                          />
+                          <Text type="supporting" color="secondary" hasTabularNumbers>
+                            {`${colDeals.length} · ${formatVndCompact(colSum)}`}
+                          </Text>
+                        </div>
+                        <div {...stylex.props(qcrmStyles.kanbanColBody)}>
+                          {colDeals.length === 0 ? (
+                            <Text type="supporting" color="secondary">
+                              Chưa có cơ hội
+                            </Text>
+                          ) : (
+                            colDeals.map((opp) => {
+                              const nextStage = NEXT_OPEN_STAGE[opp.stage];
+                              return (
+                                <div key={opp.id} {...stylex.props(qcrmStyles.kanbanCard)}>
+                                  <button
+                                    type="button"
+                                    {...stylex.props(qcrmStyles.kanbanCardBtn)}
+                                    onClick={() => setDetailOppId(opp.id)}
+                                  >
+                                    {opp.name}
+                                  </button>
+                                  <Text type="supporting" color="secondary">
+                                    {`${opp.code} · ${opp.customerName}`}
+                                  </Text>
+                                  <HStack gap={2} hAlign="between" vAlign="center">
+                                    <Text size="sm" weight="semibold" hasTabularNumbers>
+                                      {formatVndCompact(opp.amountVnd)}
+                                    </Text>
+                                    <Badge variant="neutral" label={`${opp.probability}%`} />
+                                  </HStack>
+                                  {nextStage ? (
+                                    <Button
+                                      variant="ghost"
+                                      size="sm"
+                                      label={`Sang ${nextStage}`}
+                                      endContent={<ArrowRight size={13} aria-hidden="true" />}
+                                      onClick={() => advanceOpportunityStage(opp)}
+                                    />
+                                  ) : null}
+                                </div>
+                              );
+                            })
+                          )}
+                        </div>
+                      </section>
+                    );
+                  })}
                 </div>
               ) : (
                 <div tabIndex={0} {...stylex.props(qcrmStyles.tableScroll)}>

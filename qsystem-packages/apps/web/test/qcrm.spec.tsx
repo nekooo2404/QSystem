@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ToastRegion, dismissToast } from '../src/components/ui';
 import { CrmWorkspace } from '../src/components/qcrm/CrmCustomers';
+import { CrmOverviewView } from '../src/components/qcrm/CrmOverviewView';
 import { formatDdMmYyyy, getLocalDateIso } from '../src/lib/date';
 import { ThemeProvider } from '../src/lib/theme';
 
@@ -599,5 +600,34 @@ describe('QCRM Astryx UI migration verification', () => {
     expect(within(drawer).queryByText('Giá trị dự kiến phải lớn hơn 0 VNĐ.')).toBeNull();
     expect(within(drawer).getByText('Ngày dự kiến chốt chưa hợp lệ.')).toBeInTheDocument();
     expect(closeInput).toHaveFocus();
+  });
+
+  it('reports 0% across empty CRM pipeline without computing 100% lost share', () => {
+    const { container } = render(
+      <ThemeProvider>
+        <CrmOverviewView customers={[]} opportunities={[]} contacts={[]} />
+        <ToastRegion position="bottom-right" />
+      </ThemeProvider>,
+    );
+
+    expect(screen.getByRole('heading', { name: 'Giá trị cơ hội theo giai đoạn' })).toBeInTheDocument();
+    expect(within(container).queryByText(/100%/)).toBeNull();
+    expect(within(container).getAllByText(/\b0%/).length).toBeGreaterThanOrEqual(3);
+  });
+
+  it('switches Cơ hội bán hàng to Kanban pipeline view and advances deal stage in 1 click', async () => {
+    const user = userEvent.setup();
+    renderCrm('co-hoi');
+
+    await screen.findByRole('table', { name: 'Danh sách cơ hội bán hàng' });
+    const modeGroup = screen.getByRole('radiogroup', { name: 'Chế độ xem cơ hội' });
+    await user.click(within(modeGroup).getByRole('radio', { name: 'Kanban' }));
+
+    const board = await screen.findByLabelText('Phễu bán hàng Kanban');
+    expect(board).toBeInTheDocument();
+
+    const firstAdvanceBtn = within(board).getAllByRole('button', { name: /Sang / })[0]!;
+    await user.click(firstAdvanceBtn);
+    expect((await screen.findAllByText(/Đã chuyển .* sang /)).length).toBeGreaterThanOrEqual(1);
   });
 });

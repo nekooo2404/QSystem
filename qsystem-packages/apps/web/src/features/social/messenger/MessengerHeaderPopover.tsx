@@ -1,17 +1,69 @@
 'use client';
 
 import * as React from 'react';
-import { Archive, MessageCircle, SquarePen, Users } from 'lucide-react';
+import { Archive, MessageCircle, SquarePen } from 'lucide-react';
 import { Avatar } from '@astryxdesign/core/Avatar';
 import { Badge } from '@astryxdesign/core/Badge';
 import { Button } from '@astryxdesign/core/Button';
+import { HStack } from '@astryxdesign/core/HStack';
 import { IconButton } from '@astryxdesign/core/IconButton';
 import { Popover } from '@astryxdesign/core/Popover';
 import { Text } from '@astryxdesign/core/Text';
 import { TextInput } from '@astryxdesign/core/TextInput';
-import { EmptyState, LoadingSkeleton } from '../../../components/ui';
+import { VStack } from '@astryxdesign/core/VStack';
+import { borderVars, colorVars, spacingVars } from '@astryxdesign/core/theme/tokens.stylex';
+import * as stylex from '@stylexjs/stylex';
+import { EmptyState, LoadingSkeleton, toast } from '../../../components/ui';
 import { useMessenger } from './messenger-context.store';
-import { formatShortTime } from './messenger.utils';
+
+const popoverStyles = stylex.create({
+  triggerWrap: {
+    position: 'relative',
+    display: 'inline-flex',
+  },
+  body: {
+    display: 'grid',
+    gridTemplateRows: 'auto auto minmax(0, 1fr) auto',
+    maxHeight: '440px',
+  },
+  header: {
+    display: 'flex',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: spacingVars['--spacing-2'],
+    paddingBlockStart: spacingVars['--spacing-3'],
+    paddingInline: spacingVars['--spacing-3'],
+    paddingBlockEnd: spacingVars['--spacing-2'],
+  },
+  filterBox: {
+    paddingBlockStart: spacingVars['--spacing-0'],
+    paddingInline: spacingVars['--spacing-3'],
+    paddingBlockEnd: spacingVars['--spacing-3'],
+    display: 'grid',
+    gap: spacingVars['--spacing-2'],
+    borderBottomWidth: borderVars['--border-width'],
+    borderBottomStyle: 'solid',
+    borderBottomColor: colorVars['--color-border'],
+  },
+  scroller: {
+    maxHeight: '280px',
+    overflowY: 'auto',
+  },
+  paddedState: {
+    padding: spacingVars['--spacing-4'],
+  },
+  convMeta: {
+    minWidth: 0,
+    flex: 1,
+    display: 'flex',
+    flexDirection: 'column',
+  },
+  ellipsisText: {
+    overflow: 'hidden',
+    textOverflow: 'ellipsis',
+    whiteSpace: 'nowrap',
+  },
+});
 
 export function MessengerHeaderPopover() {
   const ctx = useMessenger();
@@ -27,22 +79,14 @@ export function MessengerHeaderPopover() {
     : list;
 
   const popoverBody = (
-    <div style={{ display: 'grid', gridTemplateRows: 'auto auto minmax(0, 1fr) auto', maxHeight: 440 }}>
-      <div
-        style={{
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'space-between',
-          gap: 8,
-          padding: '12px 14px 8px',
-        }}
-      >
-        <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+    <div {...stylex.props(popoverStyles.body)}>
+      <div {...stylex.props(popoverStyles.header)}>
+        <HStack align="center" gap={2}>
           <Text size="base" weight="semibold">
             Đoạn chat
           </Text>
           {ctx.totalUnread > 0 ? <Badge variant="info" label={ctx.totalUnread} /> : null}
-        </div>
+        </HStack>
         <Button
           type="button"
           variant="ghost"
@@ -56,8 +100,8 @@ export function MessengerHeaderPopover() {
         />
       </div>
 
-      <div style={{ padding: '0 14px 10px', display: 'grid', gap: 8, borderBottom: '1px solid var(--color-border, #e4e4e7)' }}>
-        <div style={{ display: 'flex', gap: 6 }}>
+      <div {...stylex.props(popoverStyles.filterBox)}>
+        <HStack gap={1.5}>
           <Button
             type="button"
             variant={!showArchived ? 'primary' : 'ghost'}
@@ -73,26 +117,26 @@ export function MessengerHeaderPopover() {
             icon={<Archive size={13} strokeWidth={1.6} aria-hidden="true" />}
             onClick={() => setShowArchived(true)}
           />
-        </div>
+        </HStack>
         <TextInput
           type="text"
           size="sm"
           width="100%"
           label="Tìm đoạn chat"
           isLabelHidden
-          placeholder="Tìm trên Messenger"
+          placeholder="Tìm đoạn chat"
           value={search}
           onChange={setSearch}
         />
       </div>
 
-      <div className="qsocial-chat-scroller" style={{ maxHeight: 280 }}>
+      <div {...stylex.props(popoverStyles.scroller)}>
         {ctx.loading ? (
-          <div style={{ padding: 12 }}>
+          <div {...stylex.props(popoverStyles.paddedState)}>
             <LoadingSkeleton rows={3} label="Đang tải đoạn chat" />
           </div>
         ) : filtered.length === 0 ? (
-          <div style={{ padding: 18 }}>
+          <div {...stylex.props(popoverStyles.paddedState)}>
             <EmptyState
               title={showArchived ? 'Chưa có đoạn chat lưu trữ' : 'Chưa có đoạn chat nào'}
               description="Bấm Tin nhắn mới để bắt đầu trò chuyện."
@@ -114,35 +158,33 @@ export function MessengerHeaderPopover() {
                 onClick={() => {
                   setOpen(false);
                   if (conv.archived) {
-                    void ctx.setArchivedState(conv.id, false).then(() => ctx.openConversation(conv.id));
+                    void ctx
+                      .setArchivedState(conv.id, false)
+                      .then(() => ctx.openConversation(conv.id))
+                      .catch(() => toast.error('Không khôi phục được đoạn chat'));
                   } else {
                     ctx.openConversation(conv.id);
                   }
                 }}
               >
                 <Avatar name={conv.displayName} src={conv.avatarUrl ?? undefined} size="md" tooltip={false} />
-                <div style={{ minWidth: 0, flex: 1 }}>
-                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6 }}>
+                <div {...stylex.props(popoverStyles.convMeta)}>
+                  <HStack align="center" justify="between" gap={1.5}>
                     <Text
                       as="span"
                       size="sm"
                       weight={conv.unreadCount > 0 ? 'semibold' : 'medium'}
-                      style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}
+                      xstyle={popoverStyles.ellipsisText}
                     >
                       {conv.displayName}
                     </Text>
                     {conv.unreadCount > 0 ? <Badge variant="info" label={String(conv.unreadCount)} /> : null}
-                  </div>
+                  </HStack>
                   <Text
                     as="span"
                     size="sm"
                     color="secondary"
-                    style={{
-                      display: 'block',
-                      overflow: 'hidden',
-                      textOverflow: 'ellipsis',
-                      whiteSpace: 'nowrap',
-                    }}
+                    xstyle={popoverStyles.ellipsisText}
                   >
                     {conv.type === 'GROUP' ? 'Nhóm · ' : ''}
                     {preview}
@@ -157,7 +199,7 @@ export function MessengerHeaderPopover() {
   );
 
   return (
-    <div style={{ position: 'relative', display: 'inline-flex' }}>
+    <VStack xstyle={popoverStyles.triggerWrap}>
       <Popover
         isOpen={open}
         onOpenChange={setOpen}
@@ -177,7 +219,7 @@ export function MessengerHeaderPopover() {
         />
       </Popover>
       {ctx.totalUnread > 0 ? <span className="qsocial-messenger-top-dot" aria-hidden="true" /> : null}
-    </div>
+    </VStack>
   );
 }
 

@@ -150,7 +150,6 @@ export const SETTING_NAV: ModuleDef = {
 };
 
 export const SHORTCUTS: NavItem[] = [
-  { label: 'Tìm kiếm', href: '#search', icon: Search },
   { label: 'Tài liệu', href: '/files', icon: FileText, match: '/files' },
   { label: 'Thông báo', href: '/notifications', icon: Bell, match: '/notifications' },
 ];

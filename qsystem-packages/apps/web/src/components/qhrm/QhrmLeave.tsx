@@ -124,6 +124,15 @@ export function QhrmLeave({
   const rejectReasonRef = React.useRef<HTMLTextAreaElement>(null);
   const leavePanelId = React.useId();
 
+  React.useEffect(() => {
+    if (typeof window !== 'undefined') {
+      const params = new URLSearchParams(window.location.search);
+      if (params.get('tao-don') === '1') {
+        setCreateOpen(true);
+      }
+    }
+  }, []);
+
   const isNaturalApprover = me.role === 'DIRECTOR' || me.role === 'MANAGER';
   const canSwitchDemoView =
     !isNaturalApprover && isSampleMode && process.env.NODE_ENV !== 'test';

@@ -77,8 +77,6 @@ export const loginStyles = stylex.create({
   brandEyebrow: {
     fontSize: textSizeVars['--font-size-xs'],
     fontWeight: fontWeightVars['--font-weight-semibold'],
-    letterSpacing: '0.08em',
-    textTransform: 'uppercase',
     color: colorVars['--color-text-accent'],
   },
   brandHeadline: {

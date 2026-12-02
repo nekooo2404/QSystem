@@ -1,8 +1,34 @@
 'use client';
 
 import * as React from 'react';
-import { Button } from '@astryxdesign/core';
+import { Button } from '@astryxdesign/core/Button';
+import { HStack } from '@astryxdesign/core/HStack';
+import { Text } from '@astryxdesign/core/Text';
+import {
+  borderVars,
+  colorVars,
+  radiusVars,
+  spacingVars,
+} from '@astryxdesign/core/theme/tokens.stylex';
+import * as stylex from '@stylexjs/stylex';
 import type { CrmPageInfo } from '../types/crm.types';
+
+const footerStyles = stylex.create({
+  root: {
+    display: 'flex',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: spacingVars['--spacing-3'],
+    padding: `${spacingVars['--spacing-3']} ${spacingVars['--spacing-4']}`,
+    marginTop: spacingVars['--spacing-3'],
+    borderRadius: radiusVars['--radius-container'],
+    borderWidth: borderVars['--border-width'],
+    borderStyle: 'solid',
+    borderColor: colorVars['--color-border'],
+    backgroundColor: colorVars['--color-background-surface'],
+  },
+});
 
 export interface CrmPaginationFooterProps {
   loadedCount: number;
@@ -24,33 +50,22 @@ export function CrmPaginationFooter({
   }
 
   return (
-    <div
-      style={{
-        display: 'flex',
-        flexWrap: 'wrap',
-        alignItems: 'center',
-        justifyContent: 'space-between',
-        gap: '12px',
-        padding: '12px 16px',
-        marginTop: '12px',
-        borderRadius: '10px',
-        border: '1px solid var(--ax-border-subtle, rgba(148, 163, 184, 0.25))',
-        background: 'var(--ax-bg-surface, transparent)',
-        fontSize: 'var(--font-size-sm, 0.875rem)',
-      }}
-    >
-      <span style={{ color: 'var(--ax-text-secondary, #64748b)' }}>
-        Đã tải <strong>{loadedCount}</strong>
-        {typeof pageInfo.total === 'number' ? (
-          <>
-            {' '}
-            / <strong>{pageInfo.total}</strong>
-          </>
-        ) : null}{' '}
-        {entityLabel}
-      </span>
+    <div {...stylex.props(footerStyles.root)}>
+      <HStack gap={1} align="center" wrap="wrap">
+        <Text as="span" size="sm" color="secondary" hasTabularNumbers>
+          Đã tải <Text as="span" size="sm" weight="semibold" color="primary">{loadedCount}</Text>
+          {typeof pageInfo.total === 'number' ? (
+            <>
+              {' '}
+              / <Text as="span" size="sm" weight="semibold" color="primary">{pageInfo.total}</Text>
+            </>
+          ) : null}{' '}
+          {entityLabel}
+        </Text>
+      </HStack>
       {pageInfo.hasNextPage ? (
         <Button
+          type="button"
           variant="secondary"
           size="sm"
           isDisabled={isLoadingMore}

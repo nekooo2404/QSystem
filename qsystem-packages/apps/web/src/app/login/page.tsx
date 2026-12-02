@@ -11,8 +11,6 @@ import { Banner } from '@astryxdesign/core/Banner';
 import { Button } from '@astryxdesign/core/Button';
 import { Card } from '@astryxdesign/core/Card';
 import { CheckboxInput } from '@astryxdesign/core/CheckboxInput';
-import { Divider } from '@astryxdesign/core/Divider';
-import { Grid } from '@astryxdesign/core/Grid';
 import { Heading } from '@astryxdesign/core/Heading';
 import { Link } from '@astryxdesign/core/Link';
 import { Text } from '@astryxdesign/core/Text';
@@ -28,6 +26,10 @@ import { loginStyles } from './login.styles';
 
 function isDemoModeEnabled(): boolean {
   return false;
+}
+
+function isSsoConfigured(): boolean {
+  return process.env.NEXT_PUBLIC_SSO_ENABLED === 'true';
 }
 
 export default function LoginPage() {
@@ -73,16 +75,6 @@ export default function LoginPage() {
     document.cookie = cookieParts.join('; ');
     setAccessToken('dev-session');
     redirectAfterLogin();
-  }
-
-  function handleSsoLogin(provider: string) {
-    if (!isDemoModeEnabled()) {
-      setError(
-        `Đăng nhập bằng ${provider} yêu cầu cấu hình nhà cung cấp định danh (IdP) cho không gian làm việc.`,
-      );
-      return;
-    }
-    completeDevSessionRedirect();
   }
 
   async function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
@@ -238,26 +230,11 @@ export default function LoginPage() {
                 />
               </form>
 
-              <Divider label="Hoặc đăng nhập bằng" />
-
-              <Grid gap={3} columns={2} width="100%">
-                <Button
-                  type="button"
-                  variant="secondary"
-                  width="100%"
-                  icon={<GoogleLogo />}
-                  label="Google Workspace"
-                  onClick={() => handleSsoLogin('Google Workspace')}
-                />
-                <Button
-                  type="button"
-                  variant="secondary"
-                  width="100%"
-                  icon={<MicrosoftLogo />}
-                  label="Microsoft 365"
-                  onClick={() => handleSsoLogin('Microsoft 365')}
-                />
-              </Grid>
+              {isSsoConfigured() ? (
+                <Text as="p" type="supporting" color="secondary" justify="center">
+                  Đăng nhập nhanh qua IdP doanh nghiệp đã được kích hoạt bởi quản trị viên.
+                </Text>
+              ) : null}
 
               <Text as="p" type="supporting" color="secondary" justify="center">
                 Cần hỗ trợ đăng nhập? Liên hệ{' '}
@@ -267,27 +244,5 @@ export default function LoginPage() {
           </Card>
       </AuthShell>
     </>
-  );
-}
-
-function GoogleLogo() {
-  return (
-    <svg width="18" height="18" viewBox="0 0 48 48" aria-hidden="true">
-      <path fill="#FFC107" d="M43.6 20.5H42V20H24v8h11.3C33.7 32.7 29.2 36 24 36c-6.6 0-12-5.4-12-12s5.4-12 12-12c3.1 0 5.8 1.2 7.9 3l5.7-5.7C34 6.1 29.3 4 24 4 12.9 4 4 12.9 4 24s8.9 20 20 20 20-8.9 20-20c0-1.3-.1-2.4-.4-3.5z" />
-      <path fill="#FF3D00" d="m6.3 14.7 6.6 4.8C14.7 15.1 19 12 24 12c3.1 0 5.8 1.2 7.9 3l5.7-5.7C34 6.1 29.3 4 24 4 16.3 4 9.7 8.3 6.3 14.7z" />
-      <path fill="#4CAF50" d="M24 44c5.2 0 9.9-2 13.4-5.2l-6.2-5.2C29.2 35.1 26.7 36 24 36c-5.2 0-9.6-3.3-11.3-8l-6.5 5C9.5 39.6 16.2 44 24 44z" />
-      <path fill="#1976D2" d="M43.6 20.5H42V20H24v8h11.3c-.8 2.2-2.2 4.2-4.1 5.6l6.2 5.2C37 39.2 44 34 44 24c0-1.3-.1-2.4-.4-3.5z" />
-    </svg>
-  );
-}
-
-function MicrosoftLogo() {
-  return (
-    <svg width="18" height="18" viewBox="0 0 22 22" aria-hidden="true">
-      <rect x="0" y="0" width="10.5" height="10.5" fill="#F25022" />
-      <rect x="11.5" y="0" width="10.5" height="10.5" fill="#7FBA00" />
-      <rect x="0" y="11.5" width="10.5" height="10.5" fill="#00A4EF" />
-      <rect x="11.5" y="11.5" width="10.5" height="10.5" fill="#FFB900" />
-    </svg>
   );
 }

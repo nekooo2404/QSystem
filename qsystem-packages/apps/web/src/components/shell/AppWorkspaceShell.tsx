@@ -28,6 +28,7 @@ import {
   Newspaper,
   Palette,
   Phone,
+  Plus,
   Search,
   Settings,
   SquareCheck,
@@ -43,7 +44,6 @@ import { BreadcrumbItem, Breadcrumbs } from '@astryxdesign/core/Breadcrumbs';
 import { Button } from '@astryxdesign/core/Button';
 import {
   DropdownMenu,
-  DropdownMenuDivider,
   DropdownMenuGroup,
   DropdownMenuItem,
   DropdownMenuRadioGroup,
@@ -425,21 +425,6 @@ export function AppWorkspaceShell({ children, me: propMe, allowedModuleIds }: Ap
           />
         ))}
       </DropdownMenuRadioGroup>
-      <DropdownMenuDivider />
-      <DropdownMenuItem
-        label="Tìm nhanh (Ctrl K)"
-        icon={<Search size={16} strokeWidth={1.5} aria-hidden="true" />}
-        onClick={() => {
-          setNavOpen(false);
-          setPaletteOpen(true);
-        }}
-      />
-      <DropdownMenuItem
-        label="Cài đặt không gian"
-        href="/setting"
-        icon={<Settings size={16} strokeWidth={1.5} aria-hidden="true" />}
-        onClick={() => setNavOpen(false)}
-      />
     </DropdownMenu>
   );
 
@@ -482,6 +467,58 @@ export function AppWorkspaceShell({ children, me: propMe, allowedModuleIds }: Ap
       }
       endContent={
         <div {...stylex.props(shellStyles.topEndCluster)}>
+          <DropdownMenu
+            placement="below"
+            alignment="end"
+            aria-label="Tạo nhanh"
+            renderTrigger={(triggerProps) => (
+              <Button
+                {...triggerProps}
+                variant="primary"
+                size="sm"
+                isIconOnly={isCompactTopBar}
+                label="Tạo nhanh"
+                icon={<Plus size={16} strokeWidth={1.8} aria-hidden="true" />}
+                xstyle={shellStyles.coarseTouchTarget}
+              >
+                {isCompactTopBar ? null : 'Tạo nhanh'}
+              </Button>
+            )}
+          >
+            <DropdownMenuGroup title="Tạo nhanh">
+              {me?.role === 'DIRECTOR' || me?.role === 'MANAGER' ? (
+                <DropdownMenuItem
+                  href="/?giao-viec=1"
+                  label="Giao việc mới"
+                  icon={<SquareCheck size={16} strokeWidth={1.5} aria-hidden="true" />}
+                />
+              ) : null}
+              <DropdownMenuItem
+                href="/org?muc=nghi-phep&tao-don=1"
+                label="Gửi đơn nghỉ phép"
+                icon={<CalendarCheck size={16} strokeWidth={1.5} aria-hidden="true" />}
+              />
+              <DropdownMenuItem
+                href="/calendar?them-su-kien=1"
+                label="Thêm sự kiện lịch"
+                icon={<CalendarDays size={16} strokeWidth={1.5} aria-hidden="true" />}
+              />
+              {canAccessModule('qcrm', me?.role, allowedModuleIds) ? (
+                <DropdownMenuItem
+                  href="/crm?tao-khach-hang=1"
+                  label="Thêm khách hàng"
+                  icon={<Building2 size={16} strokeWidth={1.5} aria-hidden="true" />}
+                />
+              ) : null}
+              {canAccessModule('qsocial', me?.role, allowedModuleIds) ? (
+                <DropdownMenuItem
+                  href="/social?dang-bai=1"
+                  label="Đăng bài bảng tin"
+                  icon={<Newspaper size={16} strokeWidth={1.5} aria-hidden="true" />}
+                />
+              ) : null}
+            </DropdownMenuGroup>
+          </DropdownMenu>
           <Button
             variant="secondary"
             size="sm"
@@ -498,7 +535,7 @@ export function AppWorkspaceShell({ children, me: propMe, allowedModuleIds }: Ap
             }
             onClick={() => setPaletteOpen(true)}
           >
-            <span {...stylex.props(shellStyles.searchTriggerLabel)}>Tìm trong QSystem</span>
+            <span {...stylex.props(shellStyles.searchTriggerLabel)}>Tìm nhanh</span>
           </Button>
           <MessengerHeaderPopover />
           <NotificationPopover

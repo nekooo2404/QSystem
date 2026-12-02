@@ -17,10 +17,31 @@ import { Badge } from '@astryxdesign/core/Badge';
 import { Button } from '@astryxdesign/core/Button';
 import { Card } from '@astryxdesign/core/Card';
 import { Heading } from '@astryxdesign/core/Heading';
+import { HStack } from '@astryxdesign/core/HStack';
 import { Tab, TabList } from '@astryxdesign/core/TabList';
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHeader,
+  TableHeaderCell,
+  TableRow,
+} from '@astryxdesign/core/Table';
 import { Text } from '@astryxdesign/core/Text';
+import { VStack } from '@astryxdesign/core/VStack';
+import * as stylex from '@stylexjs/stylex';
 import type { HrmCandidateStage, HrmContractType, MeResponse } from '@qsystem/contracts';
-import { EmptyState, ErrorState, KpiGrid, LoadingSkeleton, PageHeader, WorkspaceSkeleton, toast } from '../ui';
+import {
+  AccurateDonutChart,
+  EmptyState,
+  ErrorState,
+  KpiGrid,
+  LoadingSkeleton,
+  PageHeader,
+  WorkspaceSkeleton,
+  toast,
+} from '../ui';
+import { qhrmStyles } from './qhrm.styles';
 import {
   formatVnd,
   getHrmAnalyticsDashboard,
@@ -356,24 +377,42 @@ export function QhrmAnalytics({ me }: QhrmAnalyticsProps) {
                 <Text as="p" size="sm" color="secondary">
                   Phân loại HĐLĐ đang hiệu lực theo Bộ luật Lao động VN.
                 </Text>
-                <div style={{ display: 'grid', gap: 8, marginTop: 12 }}>
-                  {(Object.keys(data.contracts.byType) as HrmContractType[]).map((t) => (
-                    <div
-                      key={t}
-                      style={{
-                        display: 'flex',
-                        justifyContent: 'space-between',
-                        fontSize: 13,
-                        padding: '6px 0',
-                        borderBottom: '1px solid var(--color-border)',
-                      }}
-                    >
-                      <span>{HRM_CONTRACT_TYPE_LABELS[t]}</span>
-                      <strong style={{ fontVariantNumeric: 'tabular-nums' }}>
-                        {data.contracts.byType[t]} hợp đồng
-                      </strong>
-                    </div>
-                  ))}
+                <div style={{ marginTop: 12 }}>
+                  <AccurateDonutChart
+                    segments={[
+                      {
+                        id: 'INDEFINITE',
+                        label: HRM_CONTRACT_TYPE_LABELS.INDEFINITE,
+                        count: data.contracts.byType.INDEFINITE ?? 0,
+                        color: 'var(--color-icon-green)',
+                        barVariant: 'success',
+                      },
+                      {
+                        id: 'FIXED_TERM',
+                        label: HRM_CONTRACT_TYPE_LABELS.FIXED_TERM,
+                        count: data.contracts.byType.FIXED_TERM ?? 0,
+                        color: 'var(--color-accent)',
+                        barVariant: 'accent',
+                      },
+                      {
+                        id: 'PROBATION',
+                        label: HRM_CONTRACT_TYPE_LABELS.PROBATION,
+                        count: data.contracts.byType.PROBATION ?? 0,
+                        color: 'var(--color-icon-yellow)',
+                        barVariant: 'warning',
+                      },
+                      {
+                        id: 'SEASONAL',
+                        label: HRM_CONTRACT_TYPE_LABELS.SEASONAL,
+                        count: data.contracts.byType.SEASONAL ?? 0,
+                        color: 'var(--color-border-emphasized)',
+                        barVariant: 'neutral',
+                      },
+                    ]}
+                    centerValue={data.contracts.activeTotal}
+                    centerLabel="HĐ hiệu lực"
+                    emptyTitle="Chưa có hợp đồng hiệu lực"
+                  />
                 </div>
                 {data.contracts.expiringSoon30Days.length > 0 ? (
                   <div style={{ marginTop: 12, display: 'grid', gap: 6 }}>
@@ -453,12 +492,33 @@ export function QhrmAnalytics({ me }: QhrmAnalyticsProps) {
                     ? `Kỳ gần nhất: ${data.performanceAndTraining.latestCycleName} (${data.performanceAndTraining.finalizedReviews}/${data.performanceAndTraining.totalReviews} phiếu đã chốt)`
                     : 'Chưa có kỳ đánh giá hiệu suất nào.'}
                 </Text>
-                <div style={{ display: 'grid', gap: 8, marginTop: 12, fontSize: 13 }}>
-                  {Object.entries(data.performanceAndTraining.gradeDistribution).map(
-                    ([grade, count]) => (
-                      <MetricRow key={grade} label={grade} value={`${count} nhân sự`} />
-                    ),
-                  )}
+                <div style={{ display: 'grid', gap: 10, marginTop: 12, fontSize: 13 }}>
+                  {(() => {
+                    const gradeEntries = Object.entries(data.performanceAndTraining.gradeDistribution);
+                    const totalGrades = Math.max(
+                      1,
+                      gradeEntries.reduce((sum, [, c]) => sum + c, 0),
+                    );
+                    return gradeEntries.map(([grade, count]) => {
+                      const pct = Math.round((count / totalGrades) * 100);
+                      return (
+                        <div key={grade} style={{ display: 'grid', gap: 4 }}>
+                          <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 13 }}>
+                            <span>{grade}</span>
+                            <strong style={{ fontVariantNumeric: 'tabular-nums' }}>
+                              {count} nhân sự ({pct}%)
+                            </strong>
+                          </div>
+                          <progress
+                            value={pct}
+                            max={100}
+                            aria-label={`Xếp loại ${grade}: ${pct}%`}
+                            className="qhrm-progress"
+                          />
+                        </div>
+                      );
+                    });
+                  })()}
                   <MetricRow
                     label="Tổng lượt ghi danh đào tạo"
                     value={`${data.performanceAndTraining.totalEnrollments} lượt`}
@@ -475,44 +535,95 @@ export function QhrmAnalytics({ me }: QhrmAnalyticsProps) {
                 {data.payroll.history.length === 0 ? (
                   <EmptyState inline title="Chưa có kỳ lương nào được tạo" />
                 ) : (
+                  <>
+                    {(() => {
+                      const chronological = [...data.payroll.history].reverse();
+                      const maxGross = Math.max(1, ...chronological.map((h) => Number(h.totalGrossVnd) || 0));
+                      return (
+                        <div
+                          {...stylex.props(qhrmStyles.payrollChartGrid)}
+                          style={{
+                            gridTemplateColumns: `repeat(${chronological.length}, minmax(0, 1fr))`,
+                            marginTop: 8,
+                          }}
+                          aria-label="Biểu đồ cột quỹ lương Gross theo kỳ"
+                        >
+                          {chronological.map((h) => {
+                            const gross = Number(h.totalGrossVnd) || 0;
+                            const pct =
+                              gross > 0
+                                ? Math.max(6, Math.round((gross / maxGross) * 100))
+                                : 0;
+                            return (
+                              <div key={h.month} {...stylex.props(qhrmStyles.payrollChartCol)}>
+                                <Text type="supporting" color="secondary" hasTabularNumbers>
+                                  {gross > 0
+                                    ? `${Math.round(gross / 1_000_000)}tr`
+                                    : '0'}
+                                </Text>
+                                <div {...stylex.props(qhrmStyles.payrollChartTrack)}>
+                                  {gross > 0 ? (
+                                    <div
+                                      {...stylex.props(qhrmStyles.payrollChartFill)}
+                                      style={{ height: `${pct}%` }}
+                                      title={`${h.month}: Gross ${formatVnd(gross)}`}
+                                    />
+                                  ) : (
+                                    <div {...stylex.props(qhrmStyles.payrollChartFillZero)} />
+                                  )}
+                                </div>
+                                <Text type="supporting" color="secondary" hasTabularNumbers>
+                                  {h.month}
+                                </Text>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      );
+                    })()}
                   <div
                     tabIndex={0}
                     role="region"
-                    aria-labelledby={payrollCaptionId}
-                    className="qhrm-responsive-table-wrap"
-                    style={{ marginTop: 12 }}
+                    aria-label="Xu hướng quỹ lương 6 kỳ gần nhất"
+                    {...stylex.props(qhrmStyles.tableScroll, qhrmStyles.sectionMarginTopMd)}
                   >
-                    <table className="qhrm-data-table">
-                      <caption id={payrollCaptionId} className="qsocial-sr-only">
-                        Xu hướng quỹ lương 6 kỳ gần nhất
-                      </caption>
-                      <thead>
-                        <tr>
-                          <th scope="col">Kỳ lương</th>
-                          <th scope="col">Nhân sự</th>
-                          <th scope="col">Tổng Gross</th>
-                          <th scope="col">Tổng Net</th>
-                          <th scope="col">Trạng thái</th>
-                        </tr>
-                      </thead>
-                      <tbody>
+                    <Table density="balanced" dividers="rows" aria-label="Xu hướng quỹ lương 6 kỳ gần nhất">
+                      <TableHeader>
+                        <TableRow isHeaderRow>
+                          <TableHeaderCell>Kỳ lương</TableHeaderCell>
+                          <TableHeaderCell>Nhân sự</TableHeaderCell>
+                          <TableHeaderCell>Tổng Gross</TableHeaderCell>
+                          <TableHeaderCell>Tổng Net</TableHeaderCell>
+                          <TableHeaderCell>Trạng thái</TableHeaderCell>
+                        </TableRow>
+                      </TableHeader>
+                      <TableBody>
                         {data.payroll.history.map((h) => (
-                          <tr key={h.month} className="qs-deferred-row">
-                            <th scope="row"><strong>{h.month}</strong></th>
-                            <td data-label="Nhân sự">{h.headcount}</td>
-                            <td data-label="Tổng Gross">{formatVnd(h.totalGrossVnd)}</td>
-                            <td data-label="Tổng Net">{formatVnd(h.totalNetVnd)}</td>
-                            <td data-label="Trạng thái">
+                          <TableRow key={h.month}>
+                            <TableCell xstyle={qhrmStyles.nowrapCell}>
+                              <Text size="sm" weight="semibold" hasTabularNumbers>{h.month}</Text>
+                            </TableCell>
+                            <TableCell xstyle={qhrmStyles.nowrapCell}>
+                              <Text size="sm" hasTabularNumbers>{h.headcount}</Text>
+                            </TableCell>
+                            <TableCell xstyle={qhrmStyles.nowrapCell}>
+                              <Text size="sm" hasTabularNumbers>{formatVnd(h.totalGrossVnd)}</Text>
+                            </TableCell>
+                            <TableCell xstyle={qhrmStyles.nowrapCell}>
+                              <Text size="sm" hasTabularNumbers>{formatVnd(h.totalNetVnd)}</Text>
+                            </TableCell>
+                            <TableCell>
                               <Badge
                                 variant={h.status === 'PAID' ? 'success' : h.status === 'FINALIZED' ? 'info' : 'warning'}
                                 label={HRM_PAYROLL_STATUS_LABELS[h.status]}
                               />
-                            </td>
-                          </tr>
+                            </TableCell>
+                          </TableRow>
                         ))}
-                      </tbody>
-                    </table>
+                      </TableBody>
+                    </Table>
                   </div>
+                  </>
                 )}
               </Card>
             </div>
@@ -520,7 +631,7 @@ export function QhrmAnalytics({ me }: QhrmAnalyticsProps) {
         )
       ) : (
         /* ==================== TAB 2: DATA RETENTION GOVERNANCE (DIRECTOR) ==================== */
-        <div style={{ display: 'grid', gap: 16 }}>
+        <div {...stylex.props(qhrmStyles.stackLg)}>
           <KpiGrid
             ariaLabel="Thống kê lưu trữ và xóa dữ liệu"
             items={[
@@ -558,22 +669,15 @@ export function QhrmAnalytics({ me }: QhrmAnalyticsProps) {
           />
 
           <Card padding={4}>
-            <div
-              style={{
-                display: 'flex',
-                justifyContent: 'space-between',
-                alignItems: 'center',
-                gap: 12,
-                flexWrap: 'wrap',
-              }}
-            >
-              <div>
+            <div {...stylex.props(qhrmStyles.rowBetweenWrap)}>
+              <VStack gap={0.5}>
                 <Heading level={2}>Tự động dọn dữ liệu hết hạn & Cờ lưu giữ pháp lý</Heading>
                 <Text as="p" size="sm" color="secondary">
                   Chính sách: Thùng rác 30 ngày · Xóa hệ thống chính tối đa 90 ngày · Chờ xóa tài khoản 30 ngày · Tự động bỏ qua tài khoản đang bật cờ lưu giữ pháp lý.
                 </Text>
-              </div>
+              </VStack>
               <Button
+                type="button"
                 variant="primary"
                 size="sm"
                 icon={<Trash2 size={14} aria-hidden="true" />}
@@ -583,63 +687,61 @@ export function QhrmAnalytics({ me }: QhrmAnalyticsProps) {
               />
             </div>
 
-            <div style={{ marginTop: 14 }}>
+            <div {...stylex.props(qhrmStyles.sectionMarginTopMd)}>
               {loadingGov || !gov ? (
                 <LoadingSkeleton rows={4} label="Đang tải danh sách quản trị dữ liệu" />
               ) : (
                 <div
                   tabIndex={0}
                   role="region"
-                  aria-labelledby={govCaptionId}
-                  className="qhrm-responsive-table-wrap"
+                  aria-label="Quản trị lưu giữ pháp lý và yêu cầu xóa tài khoản"
+                  {...stylex.props(qhrmStyles.tableScroll)}
                 >
-                  <table className="qhrm-data-table">
-                    <caption id={govCaptionId} className="qsocial-sr-only">
-                      Quản trị lưu giữ pháp lý và yêu cầu xóa tài khoản
-                    </caption>
-                    <thead>
-                      <tr>
-                        <th scope="col">Nhân sự</th>
-                        <th scope="col">Trạng thái tài khoản</th>
-                        <th scope="col">Yêu cầu xóa (30 ngày)</th>
-                        <th scope="col">Lưu giữ pháp lý</th>
-                        <th scope="col">Thao tác</th>
-                      </tr>
-                    </thead>
-                    <tbody>
+                  <Table density="balanced" dividers="rows" aria-label="Quản trị lưu giữ pháp lý và yêu cầu xóa tài khoản">
+                    <TableHeader>
+                      <TableRow isHeaderRow>
+                        <TableHeaderCell>Nhân sự</TableHeaderCell>
+                        <TableHeaderCell>Trạng thái tài khoản</TableHeaderCell>
+                        <TableHeaderCell>Yêu cầu xóa (30 ngày)</TableHeaderCell>
+                        <TableHeaderCell>Lưu giữ pháp lý</TableHeaderCell>
+                        <TableHeaderCell>Thao tác</TableHeaderCell>
+                      </TableRow>
+                    </TableHeader>
+                    <TableBody>
                       {gov.users.map((u) => (
-                        <tr key={u.id} className="qs-deferred-row">
-                          <th scope="row">
-                            <div style={{ fontWeight: 600 }}>{u.name}</div>
-                            <Text as="span" size="sm" color="secondary">
-                              {u.email}
-                            </Text>
-                          </th>
-                          <td data-label="Trạng thái tài khoản">
+                        <TableRow key={u.id}>
+                          <TableCell>
+                            <VStack gap={0.5}>
+                              <Text size="sm" weight="semibold">{u.name}</Text>
+                              <Text size="sm" color="secondary">{u.email}</Text>
+                            </VStack>
+                          </TableCell>
+                          <TableCell>
                             <Badge
                               variant={u.status === 'ACTIVE' ? 'success' : 'neutral'}
                               label={USER_STATUS_LABELS[u.status] ?? u.status}
                             />
-                          </td>
-                          <td data-label="Yêu cầu xóa (30 ngày)">
+                          </TableCell>
+                          <TableCell>
                             {u.deletionScheduledFor ? (
                               <Badge
                                 variant="warning"
                                 label={`Dự kiến xóa: ${u.deletionScheduledFor.slice(0, 10)}`}
                               />
                             ) : (
-                              'Không'
+                              <Text size="sm" color="secondary">Không</Text>
                             )}
-                          </td>
-                          <td data-label="Lưu giữ pháp lý">
+                          </TableCell>
+                          <TableCell>
                             {u.legalHold ? (
                               <Badge variant="error" label="Đang lưu giữ pháp lý" />
                             ) : (
                               <Badge variant="neutral" label="Bình thường" />
                             )}
-                          </td>
-                          <td data-label="Thao tác">
+                          </TableCell>
+                          <TableCell>
                             <Button
+                              type="button"
                               variant={u.legalHold ? 'secondary' : 'ghost'}
                               size="sm"
                               icon={
@@ -652,11 +754,11 @@ export function QhrmAnalytics({ me }: QhrmAnalyticsProps) {
                               label={u.legalHold ? 'Gỡ lưu giữ pháp lý' : 'Bật lưu giữ pháp lý'}
                               onClick={() => void handleToggleLegalHold(u.id, !u.legalHold)}
                             />
-                          </td>
-                        </tr>
+                          </TableCell>
+                        </TableRow>
                       ))}
-                    </tbody>
-                  </table>
+                    </TableBody>
+                  </Table>
                 </div>
               )}
             </div>

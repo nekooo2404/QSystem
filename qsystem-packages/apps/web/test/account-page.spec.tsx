@@ -152,3 +152,25 @@ it('displays real departmentName and persists profile name edits via PATCH /api/
     }),
   );
 });
+
+it('shows Tải lại trạng thái in PersonalDataPrivacyCard when privacy status fetch fails and recovers on click', async () => {
+  apiFetch
+    .mockResolvedValueOnce({ name: 'Nguyễn Minh Tuấn', email: 'tuan@qsystem.vn', role: 'EMPLOYEE' })
+    .mockRejectedValueOnce(new Error('network'))
+    .mockResolvedValueOnce({
+      userId: 'u-1',
+      status: 'ACTIVE',
+      deletionScheduledFor: null,
+      deletionReason: null,
+      daysRemaining: null,
+      legalHold: false,
+      legalHoldReason: null,
+      retentionPolicy: { trashedPostsDays: 30, mediaPurgeMaxDays: 90, accountDeletionGraceDays: 30 },
+    });
+
+  const user = userEvent.setup();
+  renderAccountPage();
+  const reloadBtn = await screen.findByRole('button', { name: 'Tải lại trạng thái' });
+  await user.click(reloadBtn);
+  expect(await screen.findByRole('button', { name: /Gửi yêu cầu xóa tài khoản/ })).toBeInTheDocument();
+});

@@ -29,7 +29,6 @@ import {
   Bell,
   Bookmark,
   Building2,
-  CalendarDays,
   Check,
   ChevronDown,
   EyeOff,
@@ -146,11 +145,11 @@ const isTestEnv = process.env.NODE_ENV === 'test';
 const isDemoMode = process.env.NODE_ENV === 'test' || process.env.NEXT_PUBLIC_DEMO_MODE === 'true';
 
 const CHANNELS = [
-  { id: 'all', label: 'Toàn công ty', count: 36, icon: Users },
-  { id: 'ANNOUNCEMENT', label: 'Thông báo chung', count: 8, icon: Bell },
-  { id: 'SHARING', label: 'Chia sẻ kinh nghiệm', count: 12, icon: MessageCircle },
-  { id: 'KUDOS', label: 'Khen thưởng', count: 4, icon: Bookmark },
-  { id: 'QUESTION', label: 'Hỏi đáp công việc', count: 9, icon: Info },
+  { id: 'all', label: 'Toàn công ty', icon: Users },
+  { id: 'ANNOUNCEMENT', label: 'Thông báo chung', icon: Bell },
+  { id: 'SHARING', label: 'Chia sẻ kinh nghiệm', icon: MessageCircle },
+  { id: 'KUDOS', label: 'Khen thưởng', icon: Bookmark },
+  { id: 'QUESTION', label: 'Hỏi đáp công việc', icon: Info },
 ] as const;
 
 const TABS = [
@@ -169,23 +168,6 @@ const AUDIENCES = [
   'Khối Công nghệ',
   'Khối Nhân sự',
   'Ban điều hành',
-] as const;
-
-const NOTICES = [
-  {
-    id: 'notice-1',
-    title: 'Lịch họp toàn công ty',
-    sub: 'Thứ Sáu · 15:00',
-    icon: Bell,
-    category: 'ANNOUNCEMENT' as SocialCategory,
-  },
-  {
-    id: 'notice-2',
-    title: 'Cập nhật chính sách nghỉ phép',
-    sub: 'Áp dụng từ tháng 12',
-    icon: CalendarDays,
-    category: 'ANNOUNCEMENT' as SocialCategory,
-  },
 ] as const;
 
 const COLLEAGUES = [
@@ -329,6 +311,7 @@ export function QSocialWorkspace({ me }: { me: MeResponse }) {
   const router = useSafeRouter();
   const searchParams = useSearchParams();
   const muc = searchParams?.get('muc') ?? null;
+  const dangBai = searchParams?.get('dang-bai') === '1';
 
   const [persistedFeed] = React.useState<FeedPost[]>(() =>
     readStorageJson<FeedPost[]>(STORAGE_POSTS_KEY, []),
@@ -347,7 +330,7 @@ export function QSocialWorkspace({ me }: { me: MeResponse }) {
   const [attachment, setAttachment] = React.useState<{ name: string; sizeLabel: string } | null>(null);
   const [submitting, setSubmitting] = React.useState(false);
   const [composerError, setComposerError] = React.useState(false);
-  const [composerOpen, setComposerOpen] = React.useState(false);
+  const [composerOpen, setComposerOpen] = React.useState(dangBai);
 
   const [likeOverrides, setLikeOverrides] = React.useState<
     Record<
@@ -421,6 +404,16 @@ export function QSocialWorkspace({ me }: { me: MeResponse }) {
     setChannel(next.channel);
     setTab(next.tab);
   }, [muc]);
+
+  React.useEffect(() => {
+    if (!dangBai) return;
+    setTab('feed');
+    setComposerOpen(true);
+    const id = window.setTimeout(() => {
+      composerRef.current?.focus();
+    }, 0);
+    return () => window.clearTimeout(id);
+  }, [dangBai]);
 
   const navigateSection = React.useCallback(
     (nextTab: SocialTabId, nextChannel?: string) => {
@@ -1124,16 +1117,35 @@ export function QSocialWorkspace({ me }: { me: MeResponse }) {
     });
   }
 
-  function handleSelectNotice(notice: (typeof NOTICES)[number]) {
-    if (activeNoticeId === notice.id) {
+  const highlightedNotices = React.useMemo(
+    () =>
+      baseFeed
+        .filter((post) => !hiddenIds.has(post.id) && (post.pinned || post.category === 'ANNOUNCEMENT'))
+        .toSorted(
+          (a, b) => Number(Boolean(b.pinned)) - Number(Boolean(a.pinned)) || b.createdAtMs - a.createdAtMs,
+        )
+        .slice(0, 4),
+    [baseFeed, hiddenIds],
+  );
+
+  function handleSelectNotice(post: FeedPost) {
+    if (activeNoticeId === post.id) {
       setActiveNoticeId(null);
-      navigateSection('feed', 'all');
       return;
     }
-    setActiveNoticeId(notice.id);
-    navigateSection('feed', notice.category);
+    setActiveNoticeId(post.id);
     setAuthorFilter(null);
-    toast.info(`${notice.title} — ${notice.sub}`);
+    setHashtagFilter(null);
+    navigateSection('feed', 'all');
+    if (typeof document !== 'undefined') {
+      const reduced = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+      window.setTimeout(() => {
+        document.getElementById(post.id)?.scrollIntoView?.({
+          behavior: reduced ? 'auto' : 'smooth',
+          block: 'center',
+        });
+      }, 40);
+    }
   }
 
   function handleSelectColleague(name: string) {
@@ -2544,40 +2556,51 @@ export function QSocialWorkspace({ me }: { me: MeResponse }) {
                   Xem
                 </button>
               </div>
-              <ul {...stylex.props(qsocialStyles.sideList)}>
-                {NOTICES.map((notice) => {
-                  const Icon = notice.icon;
-                  const isSelected = activeNoticeId === notice.id;
-                  return (
-                    <li key={notice.id}>
-                      <button
-                        type="button"
-                        aria-pressed={isSelected}
-                        {...stylex.props(
-                          qsocialStyles.sideBtn,
-                          isSelected && qsocialStyles.sideBtnSelected,
-                        )}
-                        onClick={() => handleSelectNotice(notice)}
-                      >
-                        <Icon
-                          size={16}
-                          strokeWidth={1.5}
-                          aria-hidden="true"
-                          {...stylex.props(qsocialStyles.sideNoticeIcon)}
-                        />
-                        <span {...stylex.props(qsocialStyles.sideBtnText)}>
-                          <Text as="span" size="sm" weight="medium" color="primary">
-                            {notice.title}
-                          </Text>
-                          <Text as="span" size="sm" color="secondary" hasTabularNumbers>
-                            {notice.sub}
-                          </Text>
-                        </span>
-                      </button>
-                    </li>
-                  );
-                })}
-              </ul>
+              {highlightedNotices.length === 0 ? (
+                <EmptyState
+                  inline
+                  title="Chưa có thông báo nổi bật"
+                  description="Bài viết được ghim hoặc thông báo chung sẽ hiển thị tại đây."
+                />
+              ) : (
+                <ul {...stylex.props(qsocialStyles.sideList)}>
+                  {highlightedNotices.map((notice) => {
+                    const Icon = notice.pinned ? Pin : Bell;
+                    const isSelected = activeNoticeId === notice.id;
+                    const previewTitle =
+                      notice.title?.trim() ||
+                      (notice.body.length > 56 ? `${notice.body.slice(0, 56).trimEnd()}…` : notice.body);
+                    return (
+                      <li key={notice.id}>
+                        <button
+                          type="button"
+                          aria-pressed={isSelected}
+                          {...stylex.props(
+                            qsocialStyles.sideBtn,
+                            isSelected && qsocialStyles.sideBtnSelected,
+                          )}
+                          onClick={() => handleSelectNotice(notice)}
+                        >
+                          <Icon
+                            size={16}
+                            strokeWidth={1.5}
+                            aria-hidden="true"
+                            {...stylex.props(qsocialStyles.sideNoticeIcon)}
+                          />
+                          <span {...stylex.props(qsocialStyles.sideBtnText)}>
+                            <Text as="span" size="sm" weight="medium" color="primary">
+                              {previewTitle}
+                            </Text>
+                            <Text as="span" size="sm" color="secondary" hasTabularNumbers>
+                              {notice.author} · {notice.meta}
+                            </Text>
+                          </span>
+                        </button>
+                      </li>
+                    );
+                  })}
+                </ul>
+              )}
             </section>
           </Card>
 

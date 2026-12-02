@@ -36,8 +36,6 @@ export const roleDashboardStyles = stylex.create({
     color: colorVars['--color-text-accent'],
     fontSize: textSizeVars['--font-size-xs'],
     fontWeight: fontWeightVars['--font-weight-semibold'],
-    letterSpacing: '0',
-    textTransform: 'uppercase',
   },
   heroTitle: {
     margin: 0,

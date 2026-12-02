@@ -24,8 +24,19 @@ import { Banner } from '@astryxdesign/core/Banner';
 import { Button } from '@astryxdesign/core/Button';
 import { Card } from '@astryxdesign/core/Card';
 import { Heading } from '@astryxdesign/core/Heading';
+import { HStack } from '@astryxdesign/core/HStack';
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHeader,
+  TableHeaderCell,
+  TableRow,
+} from '@astryxdesign/core/Table';
 import { Text } from '@astryxdesign/core/Text';
 import { TextInput } from '@astryxdesign/core/TextInput';
+import { VStack } from '@astryxdesign/core/VStack';
+import * as stylex from '@stylexjs/stylex';
 import type { HrmPayrollStatus, MeResponse } from '@qsystem/contracts';
 import {
   DetailDrawer,
@@ -35,6 +46,7 @@ import {
   WorkspaceSkeleton,
   toast,
 } from '../ui';
+import { qhrmStyles } from './qhrm.styles';
 import {
   formatVnd,
   generateHrmPayroll,
@@ -589,24 +601,23 @@ export function QhrmPayroll({ me }: QhrmPayrollProps) {
             <div
               tabIndex={0}
               role="region"
-              aria-labelledby={tableCaptionId}
-              style={{ overflowX: 'auto', maxInlineSize: '100%' }}
+              aria-label={`Bảng lương tháng ${month}`}
+              {...stylex.props(qhrmStyles.tableScroll)}
             >
-              <table className="qhrm-data-table" style={{ width: '100%' }}>
-                <caption id={tableCaptionId} className="qsocial-sr-only">
-                  Bảng lương tháng {month}
-                </caption>
-                <thead>
-                  <tr>
-                    <th scope="col">Nhân sự</th>
-                    <th scope="col">Công &amp; OT</th>
-                    <th scope="col">Thu nhập (Gross)</th>
-                    <th scope="col">Khấu trừ</th>
-                    <th scope="col">Thực lĩnh (Net)</th>
-                    <th scope="col" style={{ textAlign: 'right' }}>Thao tác</th>
-                  </tr>
-                </thead>
-                <tbody>
+              <Table density="balanced" dividers="rows" aria-label={`Bảng lương tháng ${month}`}>
+                <TableHeader>
+                  <TableRow isHeaderRow>
+                    <TableHeaderCell>Nhân sự</TableHeaderCell>
+                    <TableHeaderCell>Công &amp; OT</TableHeaderCell>
+                    <TableHeaderCell>Thu nhập (Gross)</TableHeaderCell>
+                    <TableHeaderCell>Khấu trừ</TableHeaderCell>
+                    <TableHeaderCell>Thực lĩnh (Net)</TableHeaderCell>
+                    <TableHeaderCell aria-label="Thao tác" xstyle={qhrmStyles.alignRightCell}>
+                      Thao tác
+                    </TableHeaderCell>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
                   {visiblePayslips.map((slip) => {
                     const totalDeductions =
                       Number(slip.empInsuranceTotalVnd ?? 0) +
@@ -618,69 +629,74 @@ export function QhrmPayroll({ me }: QhrmPayrollProps) {
                       Number(slip.bonusVnd ?? 0) > 0 ? `Thưởng ${formatVnd(slip.bonusVnd)}` : null,
                     ].filter(Boolean);
                     return (
-                      <tr key={slip.id}>
-                        <th scope="row">
-                          <div style={{ fontWeight: 600 }}>{slip.employeeName}</div>
-                          <Text as="span" type="supporting" color="secondary">
-                            {[slip.employeeCode, slip.departmentName].filter(Boolean).join(' · ') ||
-                              'Nhân sự'}
-                          </Text>
-                        </th>
-                        <td data-label="Công & OT">
-                          <div style={{ fontWeight: 500 }}>
-                            {slip.workedDays}/{slip.standardWorkDays} ngày
-                          </div>
-                          {slip.otHours > 0 ? (
-                            <Text as="span" type="supporting" color="secondary">
-                              {`+${slip.otHours}h OT (${slip.otWeightedHours}h quy đổi)`}
+                      <TableRow key={slip.id}>
+                        <TableCell>
+                          <VStack gap={0.5}>
+                            <Text size="sm" weight="semibold">{slip.employeeName}</Text>
+                            <Text type="supporting" color="secondary" hasTabularNumbers>
+                              {[slip.employeeCode, slip.departmentName].filter(Boolean).join(' · ') ||
+                                'Nhân sự'}
                             </Text>
-                          ) : null}
-                        </td>
-                        <td data-label="Thu nhập (Gross)">
-                          <div style={{ fontWeight: 600 }}>{formatVnd(slip.grossSalaryVnd)}</div>
-                          <Text as="span" type="supporting" color="secondary">
-                            {extras.length > 0
-                              ? `CB ${formatVnd(slip.baseSalaryVnd)} · ${extras.join(' · ')}`
-                              : `Lương CB ${formatVnd(slip.baseSalaryVnd)}`}
+                          </VStack>
+                        </TableCell>
+                        <TableCell>
+                          <VStack gap={0.5}>
+                            <Text size="sm" weight="medium" hasTabularNumbers>
+                              {slip.workedDays}/{slip.standardWorkDays} ngày
+                            </Text>
+                            {slip.otHours > 0 ? (
+                              <Text type="supporting" color="secondary" hasTabularNumbers>
+                                {`+${slip.otHours}h OT (${slip.otWeightedHours}h quy đổi)`}
+                              </Text>
+                            ) : null}
+                          </VStack>
+                        </TableCell>
+                        <TableCell>
+                          <VStack gap={0.5}>
+                            <Text size="sm" weight="semibold" hasTabularNumbers>
+                              {formatVnd(slip.grossSalaryVnd)}
+                            </Text>
+                            <Text type="supporting" color="secondary" hasTabularNumbers>
+                              {extras.length > 0
+                                ? `CB ${formatVnd(slip.baseSalaryVnd)} · ${extras.join(' · ')}`
+                                : `Lương CB ${formatVnd(slip.baseSalaryVnd)}`}
+                            </Text>
+                          </VStack>
+                        </TableCell>
+                        <TableCell>
+                          <VStack gap={0.5}>
+                            <Text size="sm" weight="medium" hasTabularNumbers>
+                              {formatVnd(totalDeductions)}
+                            </Text>
+                            <Text type="supporting" color="secondary" hasTabularNumbers>
+                              {`BH ${formatVnd(slip.empInsuranceTotalVnd)} · TNCN ${formatVnd(slip.pitTaxVnd)}`}
+                            </Text>
+                          </VStack>
+                        </TableCell>
+                        <TableCell xstyle={qhrmStyles.nowrapCell}>
+                          <Text size="sm" weight="semibold" hasTabularNumbers>
+                            {formatVnd(slip.netSalaryVnd)}
                           </Text>
-                        </td>
-                        <td data-label="Khấu trừ">
-                          <div style={{ fontWeight: 500 }}>{formatVnd(totalDeductions)}</div>
-                          <Text as="span" type="supporting" color="secondary">
-                            {`BH ${formatVnd(slip.empInsuranceTotalVnd)} · TNCN ${formatVnd(slip.pitTaxVnd)}`}
-                          </Text>
-                        </td>
-                        <td data-label="Thực lĩnh (Net)" style={{ fontWeight: 700 }}>
-                          {formatVnd(slip.netSalaryVnd)}
-                        </td>
-                        <td data-label="Thao tác" style={{ textAlign: 'right', whiteSpace: 'nowrap' }}>
+                        </TableCell>
+                        <TableCell xstyle={qhrmStyles.alignRightCell}>
                           <Button
+                            type="button"
                             variant="ghost"
                             size="sm"
                             icon={<FileSpreadsheet size={14} aria-hidden="true" />}
                             label="Phiếu lương"
                             onClick={() => setSelectedSlipId(slip.id)}
                           />
-                        </td>
-                      </tr>
+                        </TableCell>
+                      </TableRow>
                     );
                   })}
-                </tbody>
-              </table>
+                </TableBody>
+              </Table>
             </div>
 
             {filteredPayslips.length > PAYROLL_PAGE_SIZE ? (
-              <div
-                style={{
-                  display: 'flex',
-                  flexWrap: 'wrap',
-                  alignItems: 'center',
-                  justifyContent: 'space-between',
-                  gap: 12,
-                  padding: '12px 20px',
-                  borderTop: '1px solid var(--color-border)',
-                }}
-              >
+              <div {...stylex.props(qhrmStyles.footerDividerRow)}>
                 <Text type="supporting" color="secondary" hasTabularNumbers>
                   {`Hiển thị ${(safePage - 1) * PAYROLL_PAGE_SIZE + 1}–${Math.min(
                     safePage * PAYROLL_PAGE_SIZE,

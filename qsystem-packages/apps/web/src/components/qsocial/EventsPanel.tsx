@@ -212,7 +212,7 @@ export function EventsPanel({ me, createOpen, onCreateOpenChange }: EventsPanelP
               />
             </label>
             <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
-              <Button variant="secondary" size="sm" label="Hủy" onClick={() => setShowCreate(false)} />
+              <Button type="button" variant="secondary" size="sm" label="Hủy" onClick={() => setShowCreate(false)} />
               <Button
                 type="submit"
                 variant="primary"

@@ -3,7 +3,6 @@
 import * as React from 'react';
 import Link from 'next/link';
 import {
-  ArrowRight,
   BarChart3,
   Bell,
   Bookmark,
@@ -68,29 +67,6 @@ interface Row {
   statusLabel?: string;
 }
 
-interface StoredNotificationsState {
-  readIds?: string[];
-  savedIds?: string[];
-  prefs?: boolean[];
-  olderLoaded?: boolean;
-}
-
-const NOTIFICATIONS_STORAGE_KEY = 'qsystem:notifications:v1';
-
-const SAMPLE: Row[] = [
-  { id: 's1', kind: 'clock', title: 'Công việc của bạn sắp đến hạn', desc: 'CV-1004 · Duyệt yêu cầu nghỉ phép, hạn hôm nay', time: '5 phút trước', unread: true, priority: true },
-  { id: 's2', kind: 'mention', title: 'Lan Anh đã nhắc đến bạn', desc: '“Anh xem giúp em tiến độ dự án QHRM nhé.”', time: '26 phút trước', unread: true, priority: true },
-  { id: 's3', kind: 'task', title: 'Bạn được giao công việc mới', desc: 'Kiểm tra phân quyền người dùng QSystem', time: '1 giờ trước', unread: true, priority: true },
-  { id: 's4', kind: 'chart', title: 'Dự án QCRM V2 đạt mốc 30%', desc: 'Tiến độ dự án vừa được cập nhật', time: 'Hôm qua', unread: false, priority: true, saved: true },
-  { id: 's5', kind: 'doc', title: 'Báo cáo tháng 11 đã được đăng', desc: 'Tài liệu mới trong thư mục dùng chung', time: 'Hôm qua', unread: false, priority: true },
-];
-
-const OLDER_SAMPLE: Row[] = [
-  { id: 's6', kind: 'task', title: 'Hoàn tất đồng bộ danh mục khách hàng QCRM', desc: '124 hồ sơ đã được cập nhật tự động', time: '2 ngày trước', unread: false },
-  { id: 's7', kind: 'mention', title: 'Hoàng Nam đã bình luận về kế hoạch Q4', desc: '“Mục tiêu doanh thu và nhân sự đã chốt xong.”', time: '3 ngày trước', unread: false, saved: true },
-  { id: 's8', kind: 'doc', title: 'Quy chế bảo mật dữ liệu nội bộ v2.4', desc: 'Tài liệu đã được ban hành tới toàn bộ phòng ban', time: '5 ngày trước', unread: false },
-];
-
 const ICONS: Record<Kind, React.ReactNode> = {
   clock: <Clock size={17} strokeWidth={1.6} aria-hidden="true" />,
   mention: <MessageCircle size={17} strokeWidth={1.6} aria-hidden="true" />,
@@ -108,45 +84,7 @@ const TABS = [
 
 const PREFS = NOTIFICATION_CHANNEL_PREFS;
 
-function allowDevOfflineFallback(): boolean {
-  return false;
-}
-
-function readStoredState(): StoredNotificationsState {
-  if (typeof window === 'undefined' || !allowDevOfflineFallback()) return {};
-  try {
-    const raw = window.localStorage.getItem(NOTIFICATIONS_STORAGE_KEY);
-    if (!raw) return {};
-    const parsed = JSON.parse(raw) as StoredNotificationsState;
-    return parsed && typeof parsed === 'object' ? parsed : {};
-  } catch {
-    return {};
-  }
-}
-
-function writeStoredState(patch: Partial<StoredNotificationsState>): void {
-  if (typeof window === 'undefined' || !allowDevOfflineFallback()) return;
-  try {
-    const prev = readStoredState();
-    window.localStorage.setItem(NOTIFICATIONS_STORAGE_KEY, JSON.stringify({ ...prev, ...patch }));
-  } catch {
-    // Ignore storage quota errors in restricted environments.
-  }
-}
-
-function buildFallbackRows(stored: StoredNotificationsState): Row[] {
-  const readSet = new Set(Array.isArray(stored.readIds) ? stored.readIds : []);
-  const savedSet = new Set(Array.isArray(stored.savedIds) ? stored.savedIds : []);
-  const hasSavedOverride = Array.isArray(stored.savedIds);
-  const base = stored.olderLoaded ? [...SAMPLE, ...OLDER_SAMPLE] : SAMPLE;
-  return base.map((item) => ({
-    ...item,
-    unread: readSet.has(item.id) ? false : item.unread,
-    saved: hasSavedOverride ? savedSet.has(item.id) : item.saved,
-  }));
-}
-
-function toRow(item: NotificationItem, savedSet?: Set<string>): Row {
+function toRow(item: NotificationItem): Row {
   const title = notificationTitle(item);
   const body = notificationBody(item);
   return {
@@ -158,7 +96,7 @@ function toRow(item: NotificationItem, savedSet?: Set<string>): Row {
     desc: body,
     time: formatNotificationRelativeTime(item.createdAt),
     unread: !item.readAt,
-    saved: savedSet ? savedSet.has(item.id) : false,
+    saved: false,
     statusLabel: formatNotifyStatus(item.status),
   };
 }
@@ -185,13 +123,7 @@ export function NotificationsView({ embedded = false }: NotificationsViewProps) 
   const [refreshError, setRefreshError] = React.useState<string | null>(null);
   const [attempt, setAttempt] = React.useState(0);
   const [tab, setTab] = React.useState<(typeof TABS)[number]['id']>('priority');
-  const [prefs, setPrefs] = React.useState<boolean[]>(() => {
-    const stored = readStoredState();
-    return Array.isArray(stored.prefs) && stored.prefs.length === PREFS.length
-      ? stored.prefs.map(Boolean)
-      : readNotificationChannelPrefs();
-  });
-  const [olderLoaded, setOlderLoaded] = React.useState(() => Boolean(readStoredState().olderLoaded));
+  const [prefs, setPrefs] = React.useState<boolean[]>(() => readNotificationChannelPrefs());
   const [status, setStatus] = React.useState('');
   const [pendingReadIds, setPendingReadIds] = React.useState<Record<string, boolean>>({});
   const [rowErrors, setRowErrors] = React.useState<Record<string, string>>({});
@@ -215,12 +147,7 @@ export function NotificationsView({ embedded = false }: NotificationsViewProps) 
     const stop = startPolling(
       (next) => {
         if (!active) return;
-        const stored = readStoredState();
-        const savedSet =
-          allowDevOfflineFallback() && Array.isArray(stored.savedIds)
-            ? new Set(stored.savedIds)
-            : undefined;
-        setRows((Array.isArray(next) ? next : []).map((item) => toRow(item, savedSet)));
+        setRows((Array.isArray(next) ? next : []).map((item) => toRow(item)));
         setLoading(false);
         setLoadError(null);
         setRefreshError(null);
@@ -228,15 +155,6 @@ export function NotificationsView({ embedded = false }: NotificationsViewProps) 
       30_000,
       (err) => {
         if (!active) return;
-        if (allowDevOfflineFallback()) {
-          if (rowsRef.current.length === 0) {
-            const stored = readStoredState();
-            setRows(buildFallbackRows(stored));
-            if (stored.olderLoaded) setOlderLoaded(true);
-          }
-          setLoading(false);
-          return;
-        }
         const message = humanizeError(err);
         setLoading(false);
         if (rowsRef.current.length > 0) {
@@ -257,15 +175,6 @@ export function NotificationsView({ embedded = false }: NotificationsViewProps) 
     tab === 'all' ? true : tab === 'unread' ? r.unread : tab === 'saved' ? r.saved : r.priority,
   );
 
-  function persistDevRows(nextRows: Row[], extra?: Partial<StoredNotificationsState>) {
-    if (!allowDevOfflineFallback()) return;
-    writeStoredState({
-      readIds: nextRows.filter((r) => !r.unread).map((r) => r.id),
-      savedIds: nextRows.filter((r) => r.saved).map((r) => r.id),
-      ...extra,
-    });
-  }
-
   async function readOne(row: Row) {
     if (!row.unread || pendingReadIds[row.id]) return;
     setRowErrors((prev) => {
@@ -279,11 +188,7 @@ export function NotificationsView({ embedded = false }: NotificationsViewProps) 
       setPendingReadIds((prev) => ({ ...prev, [row.id]: true }));
       try {
         await markRead(row.id);
-        setRows((cur) => {
-          const next = cur.map((r) => (r.id === row.id ? { ...r, unread: false } : r));
-          persistDevRows(next);
-          return next;
-        });
+        setRows((cur) => cur.map((r) => (r.id === row.id ? { ...r, unread: false } : r)));
         setStatus(`Đã đọc: ${row.title}`);
       } catch (err) {
         const message =
@@ -301,11 +206,7 @@ export function NotificationsView({ embedded = false }: NotificationsViewProps) 
       return;
     }
 
-    setRows((cur) => {
-      const next = cur.map((r) => (r.id === row.id ? { ...r, unread: false } : r));
-      persistDevRows(next);
-      return next;
-    });
+    setRows((cur) => cur.map((r) => (r.id === row.id ? { ...r, unread: false } : r)));
     setStatus(`Đã đọc: ${row.title}`);
   }
 
@@ -317,11 +218,7 @@ export function NotificationsView({ embedded = false }: NotificationsViewProps) 
       setRefreshError(null);
       try {
         await markAllRead();
-        setRows((cur) => {
-          const next = cur.map((r) => ({ ...r, unread: false }));
-          persistDevRows(next);
-          return next;
-        });
+        setRows((cur) => cur.map((r) => ({ ...r, unread: false })));
         const msg = 'Đã đánh dấu tất cả là đã đọc.';
         setStatus(msg);
         toast.success(msg);
@@ -333,11 +230,7 @@ export function NotificationsView({ embedded = false }: NotificationsViewProps) 
       return;
     }
 
-    setRows((cur) => {
-      const next = cur.map((r) => ({ ...r, unread: false }));
-      persistDevRows(next);
-      return next;
-    });
+    setRows((cur) => cur.map((r) => ({ ...r, unread: false })));
     const msg = 'Đã đánh dấu tất cả là đã đọc.';
     setStatus(msg);
     toast.success(msg);
@@ -345,36 +238,8 @@ export function NotificationsView({ embedded = false }: NotificationsViewProps) 
 
   function toggleSaved(row: Row) {
     const nextSaved = !row.saved;
-    setRows((cur) => {
-      const next = cur.map((r) => (r.id === row.id ? { ...r, saved: nextSaved } : r));
-      persistDevRows(next);
-      return next;
-    });
+    setRows((cur) => cur.map((r) => (r.id === row.id ? { ...r, saved: nextSaved } : r)));
     const msg = nextSaved ? 'Đã lưu thông báo vào mục Đã lưu.' : 'Đã bỏ lưu thông báo.';
-    setStatus(msg);
-    toast.success(msg);
-  }
-
-  function loadOlder() {
-    if (olderLoaded || !allowDevOfflineFallback()) return;
-    setRows((cur) => {
-      const seen = new Set(cur.map((item) => item.id));
-      const stored = readStoredState();
-      const readSet = new Set(Array.isArray(stored.readIds) ? stored.readIds : []);
-      const savedSet = new Set(Array.isArray(stored.savedIds) ? stored.savedIds : []);
-      const hasSavedOverride = Array.isArray(stored.savedIds);
-      const additions = OLDER_SAMPLE.filter((item) => !seen.has(item.id)).map((item) => ({
-        ...item,
-        unread: readSet.has(item.id) ? false : item.unread,
-        saved: hasSavedOverride ? savedSet.has(item.id) : item.saved,
-      }));
-      const next = [...cur, ...additions];
-      persistDevRows(next, { olderLoaded: true });
-      return next;
-    });
-    setOlderLoaded(true);
-    setTab('all');
-    const msg = 'Đã tải thêm 3 thông báo trước đó.';
     setStatus(msg);
     toast.success(msg);
   }
@@ -614,24 +479,6 @@ export function NotificationsView({ embedded = false }: NotificationsViewProps) 
               </ul>
             )}
           </div>
-
-          {allowDevOfflineFallback() ? (
-            <div {...stylex.props(notificationsStyles.moreFooter)}>
-              <Button
-                type="button"
-                variant="ghost"
-                size="sm"
-                isDisabled={olderLoaded}
-                label={
-                  olderLoaded
-                    ? 'Đã hiển thị toàn bộ thông báo trước đó'
-                    : 'Xem các thông báo trước đó'
-                }
-                endContent={olderLoaded ? undefined : <ArrowRight size={13} aria-hidden="true" />}
-                onClick={loadOlder}
-              />
-            </div>
-          ) : null}
         </Card>
 
         <aside {...stylex.props(notificationsStyles.aside)}>
@@ -657,7 +504,6 @@ export function NotificationsView({ embedded = false }: NotificationsViewProps) 
                       onChange={(nextOn) => {
                         setPrefs((cur) => {
                           const next = cur.map((v, j) => (j === i ? nextOn : v));
-                          writeStoredState({ prefs: next });
                           writeNotificationChannelPrefs(next);
                           return next;
                         });
