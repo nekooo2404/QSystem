@@ -42,6 +42,7 @@ describe('Phase 4: QAsset (Straight-line Depreciation, Assignment) & QFinance (C
   async function loginAs(email: string): Promise<string> {
     const res = await request(app.getHttpServer())
       .post('/auth/login')
+      .set('x-test-suite-id', `qasset-qfinance-${runId}-${email}`)
       .send({ email, password });
     expect([200, 201]).toContain(res.status);
     return res.body.accessToken as string;

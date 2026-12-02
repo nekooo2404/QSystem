@@ -41,6 +41,7 @@ describe('Phase 1: 9-Role RBAC/RLS & QFlow Dynamic Approval Workflows (Real DB)'
   async function loginAs(email: string): Promise<string> {
     const res = await request(app.getHttpServer())
       .post('/auth/login')
+      .set('x-test-suite-id', `qflow-roles-${runId}-${email}`)
       .send({ email, password });
     expect([200, 201]).toContain(res.status);
     return res.body.accessToken as string;

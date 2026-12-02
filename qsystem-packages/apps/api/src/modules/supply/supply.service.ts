@@ -79,28 +79,35 @@ export class SupplyService {
     }
   }
 
-  async ensureDefaultWarehouse(tenantId: string): Promise<string> {
-    const existing = await this.prisma.warehouse.findFirst({
-      where: { tenantId, isActive: true },
-      orderBy: [{ isDefault: 'desc' }, { createdAt: 'asc' }],
-      select: { id: true },
-    });
-    if (existing) return existing.id;
+  async ensureDefaultWarehouse(viewer: ScopeViewer): Promise<string | null> {
+    const tenantId = this.tenantIdOf(viewer);
+    return this.prisma.runAsUser(viewer, async (tx) => {
+      const existing = await tx.warehouse.findFirst({
+        where: { tenantId, isActive: true },
+        orderBy: [{ isDefault: 'desc' }, { createdAt: 'asc' }],
+        select: { id: true },
+      });
+      if (existing) return existing.id;
 
-    const created = await this.prisma.warehouse.upsert({
-      where: { tenantId_code: { tenantId, code: 'KHO-CHINH' } },
-      update: {},
-      create: {
-        tenantId,
-        code: 'KHO-CHINH',
-        name: 'Kho trung tâm',
-        location: 'Trụ sở chính',
-        isDefault: true,
-        isActive: true,
-      },
-      select: { id: true },
+      if (viewer.role !== 'DIRECTOR' && viewer.role !== 'MANAGER' && viewer.role !== 'WAREHOUSE') {
+        return null;
+      }
+
+      const created = await tx.warehouse.upsert({
+        where: { tenantId_code: { tenantId, code: 'KHO-CHINH' } },
+        update: {},
+        create: {
+          tenantId,
+          code: 'KHO-CHINH',
+          name: 'Kho trung tâm',
+          location: 'Trụ sở chính',
+          isDefault: true,
+          isActive: true,
+        },
+        select: { id: true },
+      });
+      return created.id;
     });
-    return created.id;
   }
 
   /**
@@ -293,7 +300,7 @@ export class SupplyService {
 
   async listWarehouses(viewer: ScopeViewer) {
     this.assertSupplyReadRole(viewer);
-    await this.ensureDefaultWarehouse(this.tenantIdOf(viewer));
+    await this.ensureDefaultWarehouse(viewer);
 
     const rows = await this.prisma.runAsUser(viewer, (tx) =>
       tx.warehouse.findMany({
@@ -333,7 +340,7 @@ export class SupplyService {
 
   async listProducts(viewer: ScopeViewer, q?: string) {
     this.assertSupplyReadRole(viewer);
-    await this.ensureDefaultWarehouse(this.tenantIdOf(viewer));
+    await this.ensureDefaultWarehouse(viewer);
     const trimmed = q?.trim();
 
     const rows = await this.prisma.runAsUser(viewer, (tx) =>
@@ -740,7 +747,7 @@ export class SupplyService {
     this.assertBuyerWriteRole(viewer);
     const input = parseOrBadRequest(CreatePurchaseOrderSchema, raw);
     const tenantId = this.tenantIdOf(viewer);
-    const defaultWarehouseId = input.warehouseId ?? (await this.ensureDefaultWarehouse(tenantId));
+    const defaultWarehouseId = input.warehouseId ?? (await this.ensureDefaultWarehouse(viewer));
     const totalVnd = input.items.reduce((sum, i) => sum + i.quantity * i.unitCostVnd, 0);
 
     const row = await this.prisma.runAsUser(viewer, async (tx) => {
@@ -808,8 +815,7 @@ export class SupplyService {
     ) {
       throw error('FORBIDDEN', 'Bạn không có quyền xác nhận nhận hàng nhập kho', HttpStatus.FORBIDDEN);
     }
-    const tenantId = this.tenantIdOf(viewer);
-    const fallbackWarehouseId = await this.ensureDefaultWarehouse(tenantId);
+    const fallbackWarehouseId = await this.ensureDefaultWarehouse(viewer);
 
     const result = await this.prisma.runAsUser(viewer, async (tx) => {
       const po = await tx.purchaseOrder.findUnique({ where: { id: poId } });
@@ -822,6 +828,9 @@ export class SupplyService {
       }
 
       const targetWarehouseId = body?.warehouseId || po.warehouseId || fallbackWarehouseId;
+      if (!targetWarehouseId) {
+        throw error('BAD_REQUEST', 'Chưa có kho nhập hàng khả dụng', HttpStatus.BAD_REQUEST);
+      }
       const items = (Array.isArray(po.items) ? po.items : []) as unknown as PurchaseLineItemInput[];
       const movements = [];
 

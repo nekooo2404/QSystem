@@ -54,6 +54,7 @@ describe('QTask Auto-Generated n8n Workflow Graph API (Real DB + RLS)', () => {
 
     const loginRes = await request(app.getHttpServer())
       .post('/auth/login')
+      .set('x-test-suite-id', `task-workflow-${runId}`)
       .send({ email: dir.email, password });
     expect([200, 201]).toContain(loginRes.status);
     directorToken = loginRes.body.accessToken as string;

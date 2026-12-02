@@ -272,34 +272,37 @@ export class WorkflowService {
   }
 
   /** Lazily bootstrap the 5 standard Vietnamese enterprise workflows if a tenant has none. */
-  async ensureDefaultDefinitions(tenantId: string): Promise<void> {
-    const count = await this.prisma.workflowDefinition.count({ where: { tenantId } });
-    if (count > 0) return;
+  async ensureDefaultDefinitions(viewer: ScopeViewer): Promise<void> {
+    const tenantId = this.tenantIdOf(viewer);
+    await this.prisma.runAsUser(viewer, async (tx) => {
+      const count = await tx.workflowDefinition.count({ where: { tenantId } });
+      if (count > 0 || viewer.role !== 'DIRECTOR') return;
 
-    for (const tpl of DEFAULT_WORKFLOW_DEFINITIONS) {
-      await this.prisma.workflowDefinition.upsert({
-        where: { tenantId_code: { tenantId, code: tpl.code } },
-        update: {},
-        create: {
-          tenantId,
-          code: tpl.code,
-          name: tpl.name,
-          category: tpl.category,
-          description: tpl.description,
-          allowSelfApproval: tpl.allowSelfApproval,
-          isActive: true,
-          steps: {
-            create: tpl.steps.map((s, idx) => ({
-              stepIndex: idx,
-              name: s.name,
-              requiredRole: s.requiredRole,
-              minAmountVnd: s.minAmountVnd != null ? BigInt(s.minAmountVnd) : null,
-              allowDelegation: s.allowDelegation,
-            })),
+      for (const tpl of DEFAULT_WORKFLOW_DEFINITIONS) {
+        await tx.workflowDefinition.upsert({
+          where: { tenantId_code: { tenantId, code: tpl.code } },
+          update: {},
+          create: {
+            tenantId,
+            code: tpl.code,
+            name: tpl.name,
+            category: tpl.category,
+            description: tpl.description,
+            allowSelfApproval: tpl.allowSelfApproval,
+            isActive: true,
+            steps: {
+              create: tpl.steps.map((s, idx) => ({
+                stepIndex: idx,
+                name: s.name,
+                requiredRole: s.requiredRole,
+                minAmountVnd: s.minAmountVnd != null ? BigInt(s.minAmountVnd) : null,
+                allowDelegation: s.allowDelegation,
+              })),
+            },
           },
-        },
-      });
-    }
+        });
+      }
+    });
   }
 
   private async loadActiveDelegationsTo(
@@ -328,7 +331,7 @@ export class WorkflowService {
 
   async listDefinitions(viewer: ScopeViewer, activeOnly = false) {
     const tenantId = this.tenantIdOf(viewer);
-    await this.ensureDefaultDefinitions(tenantId);
+    await this.ensureDefaultDefinitions(viewer);
 
     const rows = await this.prisma.runAsUser(viewer, (tx) =>
       tx.workflowDefinition.findMany({
@@ -580,7 +583,7 @@ export class WorkflowService {
   async createRequest(viewer: ScopeViewer, raw: unknown) {
     const input = parseOrBadRequest(CreateFlowRequestSchema, raw);
     const tenantId = this.tenantIdOf(viewer);
-    await this.ensureDefaultDefinitions(tenantId);
+    await this.ensureDefaultDefinitions(viewer);
 
     const { created, delegations } = await this.prisma.runAsUser(viewer, async (tx) => {
       const definition = await tx.workflowDefinition.findUnique({
