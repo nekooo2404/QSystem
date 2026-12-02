@@ -33,7 +33,7 @@ export class TaskAccessHelper {
         HttpStatus.FORBIDDEN,
       );
     }
-    if (viewer.role === 'EMPLOYEE' && task.assigneeId && task.assigneeId !== viewer.id) {
+    if (viewer.role !== 'DIRECTOR' && viewer.role !== 'MANAGER' && task.assigneeId && task.assigneeId !== viewer.id) {
       throw taskError(
         'FORBIDDEN',
         'Employees may only modify tasks assigned to them',

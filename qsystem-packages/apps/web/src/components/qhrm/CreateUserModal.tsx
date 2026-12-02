@@ -94,7 +94,15 @@ function CreateUserDialog({
   }, [availableDepts, isManagerOnly]);
 
   const roleSelectOptions = React.useMemo<SelectorOptionItem[]>(() => {
-    const items: SelectorOptionItem[] = [{ value: 'EMPLOYEE', label: 'Nhân viên' }];
+    const items: SelectorOptionItem[] = [
+      { value: 'EMPLOYEE', label: 'Nhân viên' },
+      { value: 'HR', label: 'Nhân sự (HR)' },
+      { value: 'ACCOUNTANT', label: 'Kế toán' },
+      { value: 'WAREHOUSE', label: 'Thủ kho' },
+      { value: 'BUYER', label: 'Mua hàng' },
+      { value: 'ASSET_MANAGER', label: 'Quản lý tài sản' },
+      { value: 'MARKETER', label: 'Marketing' },
+    ];
     if (!isManagerOnly) {
       items.push(
         { value: 'MANAGER', label: 'Quản lý' },

@@ -41,6 +41,7 @@ export const CreateCrmCustomerSchema = z.object({
   ownerId: z.string().min(1).optional(),
   ownerName: z.string().trim().max(120).optional(),
   departmentId: z.string().min(1).nullable().optional(),
+  campaignId: z.string().min(1).nullable().optional(),
   lastContact: z.string().trim().max(40).optional(),
 });
 export type CreateCrmCustomerInput = z.infer<typeof CreateCrmCustomerSchema>;
@@ -53,6 +54,7 @@ export const UpdateCrmCustomerSchema = z.object({
   stage: CrmStageSchema.optional(),
   ownerId: z.string().min(1).optional(),
   departmentId: z.string().min(1).nullable().optional(),
+  campaignId: z.string().min(1).nullable().optional(),
   lastContact: z.string().trim().max(40).optional(),
   version: z.coerce.number().int().min(1).optional(),
 });
@@ -62,6 +64,7 @@ export const CrmCustomerQuerySchema = z.object({
   q: z.string().optional(),
   segment: z.string().optional(),
   stage: z.string().optional(),
+  campaignId: z.string().optional(),
   cursor: z.string().min(1).optional(),
   limit: z.coerce.number().int().min(1).max(100).optional(),
 });
@@ -71,6 +74,7 @@ export const CreateCrmDealSchema = z.object({
   code: z.string().trim().max(40).optional(),
   name: z.string().trim().min(1).max(200),
   customerId: z.string().min(1),
+  campaignId: z.string().min(1).nullable().optional(),
   amountVnd: z.coerce.number().min(0),
   stage: CrmDealStageSchema,
   probability: z.coerce.number().int().min(0).max(100).optional(),
@@ -82,6 +86,7 @@ export type CreateCrmDealInput = z.infer<typeof CreateCrmDealSchema>;
 
 export const UpdateCrmDealSchema = z.object({
   name: z.string().trim().min(1).max(200).optional(),
+  campaignId: z.string().min(1).nullable().optional(),
   amountVnd: z.coerce.number().min(0).optional(),
   stage: CrmDealStageSchema.optional(),
   probability: z.coerce.number().int().min(0).max(100).optional(),

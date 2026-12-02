@@ -1,7 +1,17 @@
 import { z } from 'zod';
 
 /** Shared role enum (matches Prisma Role + iam/org DTO literals). */
-export const RoleSchema = z.enum(['DIRECTOR', 'MANAGER', 'EMPLOYEE']);
+export const RoleSchema = z.enum([
+  'DIRECTOR',
+  'MANAGER',
+  'EMPLOYEE',
+  'HR',
+  'ACCOUNTANT',
+  'WAREHOUSE',
+  'BUYER',
+  'ASSET_MANAGER',
+  'MARKETER',
+]);
 export type Role = z.infer<typeof RoleSchema>;
 
 export const DepartmentTypeSchema = z.enum([

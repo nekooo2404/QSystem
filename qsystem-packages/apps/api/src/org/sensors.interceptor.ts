@@ -46,7 +46,7 @@ export class SensorsInterceptor implements NestInterceptor {
 
   async intercept(context: ExecutionContext, next: CallHandler): Promise<Observable<unknown>> {
     const req = context.switchToHttp().getRequest<{
-      user?: { id: string; role: 'DIRECTOR' | 'MANAGER' | 'EMPLOYEE' };
+      user?: { id: string; role: Parameters<AbilitiesFactory['resolveViewer']>[0]['role'] };
       body?: Record<string, unknown>;
       method: string;
       path: string;

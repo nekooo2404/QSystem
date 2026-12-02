@@ -180,13 +180,13 @@ export class IamController {
   }
 
   @Get('me')
-  async me(@CurrentUser() user: { id: string; role: 'DIRECTOR' | 'MANAGER' | 'EMPLOYEE' } | undefined): Promise<MeResponse> {
+  async me(@CurrentUser() user: RequestViewer | undefined): Promise<MeResponse> {
     return this.iam.me(user);
   }
 
   @Patch('me')
   async updateProfile(
-    @CurrentUser() user: { id: string; role: 'DIRECTOR' | 'MANAGER' | 'EMPLOYEE' } | undefined,
+    @CurrentUser() user: RequestViewer | undefined,
     @Body(new ValidationPipe({ whitelist: true, forbidNonWhitelisted: true, transform: true, expectedType: UpdateProfileDto }))
     body: UpdateProfileDto,
   ): Promise<{ name: string }> {
@@ -195,7 +195,7 @@ export class IamController {
 
   @Patch('me/password')
   async changePassword(
-    @CurrentUser() user: { id: string; role: 'DIRECTOR' | 'MANAGER' | 'EMPLOYEE' } | undefined,
+    @CurrentUser() user: RequestViewer | undefined,
     @Body() body: ChangePasswordDto,
     @Res({ passthrough: true }) res: ExpressResponse,
   ): Promise<{ ok: true }> {
@@ -206,7 +206,7 @@ export class IamController {
 
   @Patch('me/avatar')
   async updateAvatar(
-    @CurrentUser() user: { id: string; role: 'DIRECTOR' | 'MANAGER' | 'EMPLOYEE' } | undefined,
+    @CurrentUser() user: RequestViewer | undefined,
     @Body(new ValidationPipe({ whitelist: true, forbidNonWhitelisted: true, transform: true, expectedType: UpdateAvatarDto }))
     body: UpdateAvatarDto,
   ): Promise<{ avatarUrl: string | null }> {

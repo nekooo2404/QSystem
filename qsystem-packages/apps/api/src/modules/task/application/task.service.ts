@@ -798,4 +798,11 @@ export class TaskService {
     }
     return { ok: true as const, spawnedCount: spawned.length, spawned };
   }
+
+  async getWorkflowGraph(
+    viewer: ScopeViewer,
+    query: { projectId?: string; departmentId?: string; status?: string },
+  ) {
+    return this.dependencies.getWorkflowGraph(viewer, query);
+  }
 }

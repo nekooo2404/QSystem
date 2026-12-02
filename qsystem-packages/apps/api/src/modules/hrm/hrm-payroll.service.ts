@@ -213,8 +213,8 @@ export class HrmPayrollService {
     tx: Prisma.TransactionClient,
     viewer: ScopeViewer,
   ): Promise<string[] | null> {
-    if (viewer.role === 'DIRECTOR') return null;
-    if (viewer.role === 'EMPLOYEE') return [viewer.id];
+    if (viewer.role === 'DIRECTOR' || viewer.role === 'ACCOUNTANT') return null;
+    if (viewer.role !== 'MANAGER') return [viewer.id];
     const team = await tx.user.findMany({
       where: {
         OR: [

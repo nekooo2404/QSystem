@@ -28,7 +28,20 @@ export const openApiComponents = {
         id: { type: 'string' },
         email: { type: 'string', format: 'email' },
         name: { type: 'string' },
-        role: { type: 'string', enum: ['DIRECTOR', 'MANAGER', 'EMPLOYEE'] },
+        role: {
+          type: 'string',
+          enum: [
+            'DIRECTOR',
+            'MANAGER',
+            'EMPLOYEE',
+            'HR',
+            'ACCOUNTANT',
+            'WAREHOUSE',
+            'BUYER',
+            'ASSET_MANAGER',
+            'MARKETER',
+          ],
+        },
         departmentId: { type: ['string', 'null'] },
         managedDepartmentIds: { type: 'array', items: { type: 'string' } },
       },
@@ -95,7 +108,20 @@ export const openApiComponents = {
     UpdateUserInput: {
       type: 'object',
       properties: {
-        role: { type: 'string', enum: ['DIRECTOR', 'MANAGER', 'EMPLOYEE'] },
+        role: {
+          type: 'string',
+          enum: [
+            'DIRECTOR',
+            'MANAGER',
+            'EMPLOYEE',
+            'HR',
+            'ACCOUNTANT',
+            'WAREHOUSE',
+            'BUYER',
+            'ASSET_MANAGER',
+            'MARKETER',
+          ],
+        },
         departmentId: { type: ['string', 'null'] },
         reportsToId: { type: 'string' },
       },

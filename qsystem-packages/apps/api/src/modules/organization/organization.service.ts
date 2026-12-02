@@ -166,7 +166,7 @@ export class OrganizationService {
     viewer: ScopeViewer,
     id: string,
     body: {
-      role?: 'DIRECTOR' | 'MANAGER' | 'EMPLOYEE';
+      role?: ScopeViewer['role'];
       status?: 'ACTIVE' | 'SUSPENDED' | 'DEACTIVATED';
       jobTitle?: string | null;
       departmentId?: string | null;

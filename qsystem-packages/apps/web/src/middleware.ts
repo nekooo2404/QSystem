@@ -1,7 +1,7 @@
 import { NextResponse, type NextRequest } from 'next/server';
 
 /** Routes that need a session; anything else (assets, /login) is untouched. */
-const PROTECTED = ['/', '/tasks', '/projects', '/org', '/notifications', '/files', '/account', '/setting', '/crm', '/social'];
+const PROTECTED = ['/', '/tasks', '/workflow', '/projects', '/org', '/notifications', '/files', '/account', '/setting', '/crm', '/social', '/flow', '/supply', '/assets', '/finance'];
 
 const JWT_RE = /^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/;
 const OPAQUE_TOKEN_RE = /^[A-Za-z0-9_-]{24,512}$/;

@@ -10,22 +10,32 @@ import {
   CalendarDays,
   Check,
   Clock,
+  FileCheck2,
   FileText,
   Folder,
+  GitBranch,
+  HardDrive,
   Hash,
   Home,
   KeyRound,
+  Landmark,
   LineChart,
+  Link2,
   Megaphone,
   Newspaper,
+  Package,
   Palette,
   Phone,
+  Receipt,
   Search,
   Settings,
+  ShoppingCart,
   SquareCheck,
   Target,
+  Truck,
   User,
   UserRound,
+  Calculator,
   type LucideIcon,
 } from 'lucide-react';
 import { APP_MODULES, type ModuleId } from '../../components/shell/AppLauncher';
@@ -68,6 +78,7 @@ export const MODULE_NAV_BY_ID: Record<ModuleId, { navLabel: string; nav: NavItem
       { label: 'Tổng quan', href: '/?muc=tong-quan', icon: Home, match: '/?tong-quan' },
       { label: 'Tất cả công việc', href: '/', icon: SquareCheck, match: '/' },
       { label: 'Công việc của tôi', href: '/tasks', icon: Check, match: '/tasks' },
+      { label: 'Workflow (n8n)', href: '/workflow', icon: GitBranch, match: '/workflow' },
       { label: 'Lịch biểu', href: '/calendar', icon: CalendarDays, match: '/calendar' },
       { label: 'Phân tích', href: '/analytics', icon: BarChart3, match: '/analytics' },
       { label: 'Dự án', href: '/projects', icon: Folder, match: '/projects' },
@@ -93,6 +104,8 @@ export const MODULE_NAV_BY_ID: Record<ModuleId, { navLabel: string; nav: NavItem
       { label: 'Tổng quan', href: '/crm?muc=tong-quan', icon: Home, match: '/crm?tong-quan' },
       { label: 'Khách hàng', href: '/crm', icon: Building2, match: '/crm' },
       { label: 'Cơ hội bán hàng', href: '/crm?muc=co-hoi', icon: Target, match: '/crm?co-hoi' },
+      { label: 'Bán hàng & Hóa đơn', href: '/crm?muc=ban-hang', icon: FileCheck2, match: '/crm?ban-hang' },
+      { label: 'Chiến dịch Marketing', href: '/crm?muc=marketing', icon: Megaphone, match: '/crm?marketing' },
       { label: 'Liên hệ', href: '/crm?muc=lien-he', icon: Phone, match: '/crm?lien-he' },
       { label: 'Báo cáo', href: '/crm?muc=bao-cao', icon: LineChart, match: '/crm?bao-cao' },
     ],
@@ -105,6 +118,40 @@ export const MODULE_NAV_BY_ID: Record<ModuleId, { navLabel: string; nav: NavItem
       { label: 'Nhóm & chủ đề', href: '/social?muc=nhom', icon: Hash, match: '/social?nhom' },
       { label: 'Sự kiện', href: '/social?muc=su-kien', icon: CalendarDays, match: '/social?su-kien' },
       { label: 'Đã lưu', href: '/social?muc=da-luu', icon: Bookmark, match: '/social?da-luu' },
+    ],
+  },
+  qflow: {
+    navLabel: 'Điều hướng',
+    nav: [
+      { label: 'Đơn của tôi', href: '/flow', icon: FileCheck2, match: '/flow' },
+      { label: 'Chờ tôi duyệt', href: '/flow?muc=cho-duyet', icon: Check, match: '/flow?cho-duyet' },
+      { label: 'Ủy quyền duyệt', href: '/flow?muc=uy-quyen', icon: UserRound, match: '/flow?uy-quyen' },
+      { label: 'Cấu hình quy trình', href: '/flow?muc=quy-trinh', icon: GitBranch, match: '/flow?quy-trinh' },
+    ],
+  },
+  qsupply: {
+    navLabel: 'Điều hướng',
+    nav: [
+      { label: 'Hàng hóa & Tồn kho', href: '/supply', icon: Package, match: '/supply' },
+      { label: 'Xuất – Nhập – Tồn', href: '/supply?muc=xuat-nhap-ton', icon: Truck, match: '/supply?xuat-nhap-ton' },
+      { label: 'Nhà cung cấp', href: '/supply?muc=nha-cung-cap', icon: Building2, match: '/supply?nha-cung-cap' },
+      { label: 'Mua hàng (PO)', href: '/supply?muc=mua-hang', icon: ShoppingCart, match: '/supply?mua-hang' },
+    ],
+  },
+  qasset: {
+    navLabel: 'Điều hướng',
+    nav: [
+      { label: 'Danh sách tài sản', href: '/assets', icon: HardDrive, match: '/assets' },
+      { label: 'Khấu hao đường thẳng', href: '/assets?muc=khau-hao', icon: Calculator, match: '/assets?khau-hao' },
+      { label: 'Đề xuất từ QFlow', href: '/assets?muc=lien-thong', icon: GitBranch, match: '/assets?lien-thong' },
+    ],
+  },
+  qfinance: {
+    navLabel: 'Điều hướng',
+    nav: [
+      { label: 'Phiếu Thu / Chi', href: '/finance', icon: Receipt, match: '/finance' },
+      { label: 'Sổ quỹ & Tài khoản', href: '/finance?muc=tai-khoan', icon: Landmark, match: '/finance?tai-khoan' },
+      { label: 'Liên thông chứng từ', href: '/finance?muc=lien-thong', icon: Link2, match: '/finance?lien-thong' },
     ],
   },
 };
@@ -176,6 +223,7 @@ export function activeModule(pathname: string): BusinessModuleDef | null {
   if (
     matchesRoute(clean, '/') ||
     matchesRoute(clean, '/tasks') ||
+    matchesRoute(clean, '/workflow') ||
     matchesRoute(clean, '/calendar') ||
     matchesRoute(clean, '/analytics') ||
     matchesRoute(clean, '/projects')

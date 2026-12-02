@@ -230,6 +230,15 @@ export const qtaskStyles = stylex.create({
       transitionDuration: '0ms',
     },
   },
+  taskCardSurface: {
+    paddingBlock: spacingVars['--spacing-4'],
+    paddingInline: spacingVars['--spacing-4'],
+    borderRadius: radiusVars['--radius-element'],
+    borderWidth: borderVars['--border-width'],
+    borderStyle: 'solid',
+    borderColor: colorVars['--color-border'],
+    backgroundColor: colorVars['--color-background-muted'],
+  },
   taskCardSelected: {
     borderColor: colorVars['--color-accent'],
     backgroundColor: colorVars['--color-accent-muted'],
@@ -721,8 +730,8 @@ export const qtaskStyles = stylex.create({
     },
   },
   mineTabsWrap: {
-    paddingTop: spacingVars['--spacing-3'],
-    paddingInline: spacingVars['--spacing-5'],
+    paddingTop: spacingVars['--spacing-2'],
+    paddingInline: spacingVars['--spacing-3'],
     borderBottomWidth: borderVars['--border-width'],
     borderBottomStyle: 'solid',
     borderBottomColor: colorVars['--color-border'],

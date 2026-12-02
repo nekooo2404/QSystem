@@ -299,6 +299,7 @@ export class CrmService {
             lastContact,
             createdById: viewer.id,
             departmentId,
+            campaignId: typeof payload.campaignId === 'string' && payload.campaignId.trim() ? payload.campaignId.trim() : null,
             tenantId: null,
           },
         });
@@ -536,6 +537,7 @@ export class CrmService {
           id,
           code,
           customerId,
+          campaignId: typeof payload.campaignId === 'string' && payload.campaignId.trim() ? payload.campaignId.trim() : customer.campaignId ?? null,
           name,
           amountCents: BigInt(Math.round(amountVnd * 100)),
           currency: 'VND',

@@ -2,6 +2,7 @@
 
 import * as React from 'react';
 import dynamic from 'next/dynamic';
+import Link from 'next/link';
 import { Badge } from '@astryxdesign/core/Badge';
 import { Button } from '@astryxdesign/core/Button';
 import { Card } from '@astryxdesign/core/Card';
@@ -29,6 +30,7 @@ import {
   Download,
   Eye,
   Flag,
+  GitBranch,
   LayoutGrid,
   List,
   ListFilter,
@@ -292,6 +294,13 @@ function AllTasksWorkspace({ initialView }: { initialView?: ViewId }) {
                 onClick={() => ws.changeView('all')}
               />
             ) : null}
+            <Link href="/workflow">
+              <Button
+                variant="secondary"
+                label="Workflow (n8n)"
+                icon={<GitBranch size={15} strokeWidth={1.6} aria-hidden="true" />}
+              />
+            </Link>
             {ws.canAssignTasks ? (
               <Button
                 variant="primary"

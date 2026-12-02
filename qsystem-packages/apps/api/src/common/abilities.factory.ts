@@ -8,7 +8,7 @@ import { PrismaService, type ScopeViewer } from '../prisma/prisma.service';
  */
 export interface AbilityUser {
   id: string;
-  role: 'DIRECTOR' | 'MANAGER' | 'EMPLOYEE';
+  role: ScopeViewer['role'];
   managedDepartmentIds: string[];
   departmentId?: string | null;
 }

@@ -1,9 +1,19 @@
 import { Prisma } from '@prisma/client';
 
 // Scope descriptor attached to the ambient request context.
-// Kept minimal on purpose: role + the departments a MANAGER directly manages.
-// DIRECTOR implies company scope (no department list needed); EMPLOYEE sees own rows.
-export type ScopeRole = 'DIRECTOR' | 'MANAGER' | 'EMPLOYEE';
+// DIRECTOR implies company scope; MANAGER sees managed departments;
+// HR sees company HR directory/attendance/leave; other specialist roles
+// default to SELF scope on personal tables and specialist scope in their module.
+export type ScopeRole =
+  | 'DIRECTOR'
+  | 'MANAGER'
+  | 'EMPLOYEE'
+  | 'HR'
+  | 'ACCOUNTANT'
+  | 'WAREHOUSE'
+  | 'BUYER'
+  | 'ASSET_MANAGER'
+  | 'MARKETER';
 
 export interface ScopeViewer {
   id: string;
@@ -126,12 +136,14 @@ export function scopeFor(model: ModelName, viewer: ScopeViewer): Where | undefin
     case 'tag':
       return undefined;
     case 'leaveRequest':
+      if (viewer.role === 'HR') return undefined;
       return viewer.role === 'MANAGER'
           ? { OR: [{ userId: viewer.id }, { user: { departmentId: managed } }, { reviewerId: viewer.id }] }
           : { userId: viewer.id };
     case 'calendarEvent':
       return { ownerId: viewer.id };
     case 'attendanceRecord':
+      if (viewer.role === 'HR') return undefined;
       return viewer.role === 'MANAGER'
         ? { OR: [{ userId: viewer.id }, { user: { departmentId: managed } }] }
         : { userId: viewer.id };
@@ -262,7 +274,7 @@ function denyIfOutOfScope(model: ModelName, viewer: ScopeViewer, row: unknown): 
  */
 function pinCreateOwner(model: ModelName, viewer: ScopeViewer, args: unknown): unknown {
   const a = args as { data?: unknown; create?: unknown } | undefined;
-  if ((model === 'file' || model === 'task') && viewer.role === 'EMPLOYEE') {
+  if ((model === 'file' || model === 'task') && viewer.role !== 'DIRECTOR' && viewer.role !== 'MANAGER') {
     if (a?.data && typeof a.data === 'object' && !Array.isArray(a.data)) {
       return { ...(a as Record<string, unknown>), data: { ...(a.data as Where), ownerId: viewer.id } };
     }

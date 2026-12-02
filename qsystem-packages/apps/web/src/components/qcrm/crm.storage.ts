@@ -6,7 +6,7 @@ import {
   getLocalDateIso,
 } from '../../lib/date';
 
-export type CrmMuc = 'tong-quan' | 'khach-hang' | 'co-hoi' | 'lien-he' | 'bao-cao';
+export type CrmMuc = 'tong-quan' | 'khach-hang' | 'co-hoi' | 'ban-hang' | 'marketing' | 'lien-he' | 'bao-cao';
 
 export type OwnerTone = 'plum' | 'indigo' | 'slate' | 'teal' | 'cyan';
 

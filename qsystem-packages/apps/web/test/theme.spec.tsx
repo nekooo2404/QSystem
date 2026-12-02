@@ -250,9 +250,9 @@ describe('ThemeProvider', () => {
     expect(css).toContain('--font-family-heading: var(--qs-font-display, "Be Vietnam Pro"');
     expect(css).toContain('--font-family-body: var(--qs-font-sans, "IBM Plex Sans"');
     expect(css).toContain('--font-family-code: var(--qs-font-mono, "IBM Plex Mono"');
-    expect(css).toContain('--color-accent: light-dark(#2c568f, #79adf6);');
-    expect(css).toContain('--color-on-accent: light-dark(#ffffff, #0c1119);');
-    expect(css).toContain('--color-skeleton: light-dark(#dce5f0, #1e2e46);');
+    expect(css).toContain('--color-accent: light-dark(#111111, #F2F1ED);');
+    expect(css).toContain('--color-on-accent: light-dark(#FFFFFF, #111110);');
+    expect(css).toContain('--color-skeleton: light-dark(#E9E7E1, #262623);');
     expect(css).toContain('--color-track: var(--color-skeleton);');
   });
 });

@@ -32,14 +32,14 @@ export const qsystemTheme = {
     "--font-size-4xl": "2.1875rem",
     "--font-size-5xl": "2.625rem",
     "--text-heading-1-size": "1.75rem",
-    "--text-heading-1-weight": "700",
-    "--text-heading-1-leading": "1.22",
+    "--text-heading-1-weight": "600",
+    "--text-heading-1-leading": "1.14",
     "--text-heading-2-size": "1.0625rem",
     "--text-heading-2-weight": "600",
-    "--text-heading-2-leading": "1.35",
+    "--text-heading-2-leading": "1.26",
     "--text-heading-3-size": "0.9375rem",
     "--text-heading-3-weight": "600",
-    "--text-heading-3-leading": "1.4",
+    "--text-heading-3-leading": "1.34",
     "--text-heading-4-size": "var(--font-size-base)",
     "--text-heading-4-weight": "var(--font-weight-semibold)",
     "--text-heading-4-leading": "1.4286",
@@ -72,25 +72,25 @@ export const qsystemTheme = {
     "--text-display-2-leading": "1.2571",
     "--text-display-3-size": "1.875rem",
     "--text-display-3-weight": "var(--font-weight-normal)",
-    "--text-display-3-leading": "1.15",
-    "--duration-fast-min": "95ms",
-    "--duration-fast": "125ms",
-    "--duration-fast-max": "165ms",
-    "--duration-medium-min": "210ms",
-    "--duration-medium": "280ms",
-    "--duration-medium-max": "375ms",
-    "--duration-slow-min": "480ms",
-    "--duration-slow": "640ms",
-    "--duration-slow-max": "855ms",
-    "--_astryx-pre-tempo-duration-fast-min": "95ms",
-    "--_astryx-pre-tempo-duration-fast": "125ms",
-    "--_astryx-pre-tempo-duration-fast-max": "165ms",
-    "--_astryx-pre-tempo-duration-medium-min": "210ms",
-    "--_astryx-pre-tempo-duration-medium": "280ms",
-    "--_astryx-pre-tempo-duration-medium-max": "375ms",
-    "--_astryx-pre-tempo-duration-slow-min": "480ms",
-    "--_astryx-pre-tempo-duration-slow": "640ms",
-    "--_astryx-pre-tempo-duration-slow-max": "855ms",
+    "--text-display-3-leading": "1.1",
+    "--duration-fast-min": "90ms",
+    "--duration-fast": "120ms",
+    "--duration-fast-max": "160ms",
+    "--duration-medium-min": "180ms",
+    "--duration-medium": "240ms",
+    "--duration-medium-max": "320ms",
+    "--duration-slow-min": "360ms",
+    "--duration-slow": "480ms",
+    "--duration-slow-max": "640ms",
+    "--_astryx-pre-tempo-duration-fast-min": "90ms",
+    "--_astryx-pre-tempo-duration-fast": "120ms",
+    "--_astryx-pre-tempo-duration-fast-max": "160ms",
+    "--_astryx-pre-tempo-duration-medium-min": "180ms",
+    "--_astryx-pre-tempo-duration-medium": "240ms",
+    "--_astryx-pre-tempo-duration-medium-max": "320ms",
+    "--_astryx-pre-tempo-duration-slow-min": "360ms",
+    "--_astryx-pre-tempo-duration-slow": "480ms",
+    "--_astryx-pre-tempo-duration-slow-max": "640ms",
     "--_astryx-motion-tempo": "1",
     "--font-family-body": "var(--qs-font-sans, \"IBM Plex Sans\", system-ui, sans-serif)",
     "--font-family-heading": "var(--qs-font-display, \"Be Vietnam Pro\", system-ui, sans-serif)",
@@ -114,52 +114,52 @@ export const qsystemTheme = {
     "--color-syntax-diff-header": "transparent",
     "--color-syntax-added-marker": "light-dark(#354f31, #d5e9d2)",
     "--color-syntax-removed-marker": "light-dark(#603c37, #f7dbd7)",
-    "--color-accent": "light-dark(#2c568f, #79adf6)",
-    "--color-accent-muted": "light-dark(#e3edf9, #172d4a)",
+    "--color-accent": "light-dark(#111111, #F2F1ED)",
+    "--color-accent-muted": "light-dark(#ECEAE4, #262622)",
     "--color-neutral": "light-dark(#25252a0f, #f0f0f91a)",
-    "--color-background-surface": "light-dark(#FFFFFF, #111B2B)",
-    "--color-background-body": "light-dark(#F2F6FB, #090F1A)",
+    "--color-background-surface": "light-dark(#FFFFFF, #181816)",
+    "--color-background-body": "light-dark(#F7F6F3, #111110)",
     "--color-overlay": "light-dark(#25252a80, #25252acc)",
-    "--color-overlay-hover": "light-dark(#0f1c2e0a, #9bc4ff12)",
-    "--color-overlay-pressed": "light-dark(#0f1c2e14, #9bc4ff1e)",
-    "--color-background-muted": "light-dark(#EBF1F8, #172438)",
-    "--color-text-primary": "light-dark(#0F1C2E, #F1F5FB)",
-    "--color-text-secondary": "light-dark(#4D6078, #8E9FB8)",
-    "--color-text-disabled": "light-dark(#8999AE, #4C5E78)",
-    "--color-text-accent": "light-dark(#244a7d, #8cc0ff)",
+    "--color-overlay-hover": "light-dark(#11111108, #ffffff0d)",
+    "--color-overlay-pressed": "light-dark(#11111112, #ffffff18)",
+    "--color-background-muted": "light-dark(#F0EEEA, #21211E)",
+    "--color-text-primary": "light-dark(#111111, #F2F1ED)",
+    "--color-text-secondary": "light-dark(#666560, #9A9891)",
+    "--color-text-disabled": "light-dark(#9B9992, #62605A)",
+    "--color-text-accent": "light-dark(#111111, #F2F1ED)",
     "--color-on-dark": "light-dark(#ffffff, #ffffff)",
-    "--color-on-light": "light-dark(#0b111a, #0c1119)",
-    "--color-on-accent": "light-dark(#ffffff, #0c1119)",
-    "--color-on-success": "light-dark(#ffffff, #0c1119)",
-    "--color-on-error": "light-dark(#ffffff, #0c1119)",
-    "--color-on-warning": "light-dark(#ffffff, #0c1119)",
-    "--color-info": "light-dark(#2c568f, #79adf6)",
-    "--color-info-muted": "light-dark(#e3edf9, #172d4a)",
-    "--color-on-info": "light-dark(#ffffff, #0c1119)",
-    "--color-text-info": "light-dark(#2c568f, #b7c8e0)",
-    "--color-text-success": "light-dark(#02662e, #a5d4af)",
-    "--color-text-warning": "light-dark(#913d06, #f9b592)",
-    "--color-text-error": "light-dark(#a90610, #f4b4ac)",
-    "--color-on-info-muted": "light-dark(#1c4377, #9cc8ff)",
-    "--color-on-success-muted": "light-dark(#004a1e, #a5d4af)",
-    "--color-on-warning-muted": "light-dark(#672000, #f9b592)",
-    "--color-on-error-muted": "light-dark(#760003, #f4b4ac)",
-    "--color-icon-accent": "light-dark(#2c568f, #8cc0ff)",
-    "--color-icon-primary": "light-dark(#0F1C2E, #F1F5FB)",
-    "--color-icon-secondary": "light-dark(#526680, #8E9FB8)",
-    "--color-icon-disabled": "light-dark(#7f8fa7, #455265)",
-    "--color-background-card": "light-dark(#FFFFFF, #111B2B)",
-    "--color-background-popover": "light-dark(#FFFFFF, #142134)",
-    "--color-background-inverted": "light-dark(#141c28, #eef1f4)",
-    "--color-success": "light-dark(#157339, #80bc8d)",
-    "--color-success-muted": "light-dark(#b3e2bd, #92c89e3d)",
-    "--color-error": "light-dark(#b91c1c, #f88578)",
-    "--color-error-muted": "light-dark(#ecccc7, #ff988c3d)",
-    "--color-warning": "light-dark(#a14808, #ec9160)",
-    "--color-warning-muted": "light-dark(#e6cfc4, #f8a0723d)",
-    "--color-border": "light-dark(#DCE5F0, #1F2E44)",
-    "--color-border-emphasized": "light-dark(#C2D1E5, #2E4361)",
-    "--color-skeleton": "light-dark(#dce5f0, #1e2e46)",
+    "--color-on-light": "light-dark(#111110, #111110)",
+    "--color-on-accent": "light-dark(#FFFFFF, #111110)",
+    "--color-on-success": "light-dark(#ffffff, #111110)",
+    "--color-on-error": "light-dark(#ffffff, #111110)",
+    "--color-on-warning": "light-dark(#ffffff, #111110)",
+    "--color-info": "light-dark(#1f6c9f, #81b1d8)",
+    "--color-info-muted": "light-dark(#E1F3FE, #192630)",
+    "--color-on-info": "light-dark(#ffffff, #111110)",
+    "--color-text-info": "light-dark(#106091, #b0cadf)",
+    "--color-text-success": "light-dark(#346538, #b6ceb7)",
+    "--color-text-warning": "light-dark(#734c00, #dfc198)",
+    "--color-text-error": "light-dark(#9f2f2d, #e6bab6)",
+    "--color-on-info-muted": "light-dark(#1F6C9F, #8EC5E8)",
+    "--color-on-success-muted": "light-dark(#214925, #b6ceb7)",
+    "--color-on-warning-muted": "light-dark(#533400, #dfc198)",
+    "--color-on-error-muted": "light-dark(#681d1b, #e6bab6)",
+    "--color-icon-accent": "light-dark(#111111, #F2F1ED)",
+    "--color-icon-primary": "light-dark(#111111, #F2F1ED)",
+    "--color-icon-secondary": "light-dark(#666560, #9A9891)",
+    "--color-icon-disabled": "light-dark(#918f8a, #54514f)",
+    "--color-background-card": "light-dark(#FFFFFF, #181816)",
+    "--color-background-popover": "light-dark(#FFFFFF, #1C1C1A)",
+    "--color-background-inverted": "light-dark(#1c1b1a, #f1f1f0)",
+    "--color-success": "light-dark(#346538, #96b597)",
+    "--color-success-muted": "light-dark(#c4dcc4, #a6c2a73d)",
+    "--color-error": "light-dark(#9f2f2d, #db9790)",
+    "--color-error-muted": "light-dark(#e1d0ce, #e7a69f3d)",
+    "--color-warning": "light-dark(#956400, #c6a577)",
+    "--color-warning-muted": "light-dark(#eecfa5, #d3b3873d)",
+    "--color-border": "light-dark(#E5E3DD, #2B2B27)",
+    "--color-border-emphasized": "light-dark(#D2CFC7, #3D3C37)",
+    "--color-skeleton": "light-dark(#E9E7E1, #262623)",
     "--color-shadow": "light-dark(#25252a1a, #0000004d)",
     "--color-tint-hover": "light-dark(#000000, #ffffff)",
     "--color-background-blue": "light-dark(#d3e4fc, #445469)",
@@ -174,9 +174,9 @@ export const qsystemTheme = {
     "--color-border-gray": "light-dark(#d4d3dd, #3a3a42)",
     "--color-icon-gray": "light-dark(#46464e, #e2e2e8)",
     "--color-text-gray": "light-dark(#46464e, #e2e2e8)",
-    "--color-background-green": "light-dark(#d2eccf, #3e5d38)",
-    "--color-border-green": "light-dark(#bfdfbb, #2f412c)",
-    "--color-icon-green": "light-dark(#354f31, #d5e9d2)",
+    "--color-background-green": "light-dark(#EDF3EC, #1A261C)",
+    "--color-border-green": "light-dark(#CFE0CC, #2B422E)",
+    "--color-icon-green": "light-dark(#346538, #8BC490)",
     "--color-text-green": "light-dark(#354f31, #d5e9d2)",
     "--color-background-orange": "light-dark(#ffdcbb, #684c34)",
     "--color-border-orange": "light-dark(#f2cdaa, #4e3522)",
@@ -190,22 +190,22 @@ export const qsystemTheme = {
     "--color-border-purple": "light-dark(#d9cfea, #3f374c)",
     "--color-icon-purple": "light-dark(#4c405b, #e6def3)",
     "--color-text-purple": "light-dark(#4c405b, #e6def3)",
-    "--color-background-red": "light-dark(#fbdad4, #684a45)",
-    "--color-border-red": "light-dark(#f0cac4, #50332e)",
-    "--color-icon-red": "light-dark(#603c37, #f7dbd7)",
+    "--color-background-red": "light-dark(#FDEBEC, #2C1B1C)",
+    "--color-border-red": "light-dark(#F2C6C9, #4E2C2E)",
+    "--color-icon-red": "light-dark(#9F2F2D, #E69594)",
     "--color-text-red": "light-dark(#603c37, #f7dbd7)",
     "--color-background-teal": "light-dark(#d4e8e1, #3a5b50)",
     "--color-border-teal": "light-dark(#c3dbd2, #274239)",
     "--color-icon-teal": "light-dark(#2c4f44, #d6e7e1)",
     "--color-text-teal": "light-dark(#2c4f44, #d6e7e1)",
-    "--color-background-yellow": "light-dark(#f4e1b7, #615620)",
-    "--color-border-yellow": "light-dark(#e7d3a4, #433b1b)",
-    "--color-icon-yellow": "light-dark(#524818, #f1e1b9)",
+    "--color-background-yellow": "light-dark(#FBF3DB, #2A2314)",
+    "--color-border-yellow": "light-dark(#EAD8A4, #473A1E)",
+    "--color-icon-yellow": "light-dark(#956400, #E3BF6B)",
     "--color-text-yellow": "light-dark(#524818, #f1e1b9)",
     "--radius-none": "0px",
     "--radius-inner": "4px",
-    "--radius-element": "8px",
-    "--radius-container": "12px",
+    "--radius-element": "6px",
+    "--radius-container": "10px",
     "--radius-page": "28px",
     "--radius-chat": "28px",
     "--radius-full": "9999px",
@@ -219,16 +219,17 @@ export const qsystemTheme = {
     "--shadow-inset-error": "inset 0 0 0 2px #84848930",
     "--ease-entrance": "cubic-bezier(0, 0, 0.2, 1)",
     "--ease-move": "cubic-bezier(0, 0, 0.2, 1)",
-    "--focus-outline-color": "light-dark(#2c568f, #79adf6)",
-    "--color-icon-success": "light-dark(#02662e, #a5d4af)",
-    "--color-border-success": "light-dark(#9fd7ab, #6eb07e)",
-    "--color-icon-warning": "light-dark(#913d06, #f9b592)",
-    "--color-border-warning": "light-dark(#e8bca6, #e0824f)",
-    "--color-icon-error": "light-dark(#a90610, #f4b4ac)",
-    "--color-border-error": "light-dark(#e8bab4, #ec7569)",
-    "--color-icon-info": "light-dark(#2c568f, #b7c8e0)",
-    "--color-border-info": "light-dark(#bcc8d8, #69a0ea)",
-    "--color-track": "var(--color-skeleton)"
+    "--focus-outline-color": "light-dark(#181817, #ababab)",
+    "--color-icon-success": "light-dark(#346538, #b6ceb7)",
+    "--color-border-success": "light-dark(#b3d0b4, #87a888)",
+    "--color-icon-warning": "light-dark(#734c00, #dfc198)",
+    "--color-border-warning": "light-dark(#e4c08f, #ba9868)",
+    "--color-icon-error": "light-dark(#9f2f2d, #e6bab6)",
+    "--color-border-error": "light-dark(#d9c0bd, #ce8982)",
+    "--color-icon-info": "light-dark(#106091, #b0cadf)",
+    "--color-border-info": "light-dark(#C5E2F5, #284054)",
+    "--color-track": "var(--color-skeleton)",
+    "--ease-standard": "cubic-bezier(0.16, 1, 0.3, 1)"
   },
   components: {
     "heading": {
@@ -612,19 +613,19 @@ export const qsystemTheme = {
       "variant:blue": {
         "--color-text-secondary": "light-dark(#525259, #f0f0f9)",
         "@light": {
-          "--color-text-secondary": "#3a485b"
+          "--color-text-secondary": "#484644"
         },
         "@dark": {
-          "--color-text-secondary": "#9facbd"
+          "--color-text-secondary": "#acaba9"
         }
       },
       "variant:cyan": {
         "--color-text-secondary": "light-dark(#525259, #f0f0f9)",
         "@light": {
-          "--color-text-secondary": "#3a485b"
+          "--color-text-secondary": "#484644"
         },
         "@dark": {
-          "--color-text-secondary": "#b0bac8"
+          "--color-text-secondary": "#bab8b7"
         }
       },
       "variant:gray": {
@@ -633,64 +634,64 @@ export const qsystemTheme = {
       "variant:green": {
         "--color-text-secondary": "light-dark(#525259, #f0f0f9)",
         "@light": {
-          "--color-text-secondary": "#3a485b"
+          "--color-text-secondary": "#484644"
         },
         "@dark": {
-          "--color-text-secondary": "#b0bac8"
+          "--color-text-secondary": "#bab8b7"
         }
       },
       "variant:orange": {
         "--color-text-secondary": "light-dark(#525259, #e2e2e8)",
         "@light": {
-          "--color-text-secondary": "#3a485b"
+          "--color-text-secondary": "#484644"
         },
         "@dark": {
-          "--color-text-secondary": "#b0bac8"
+          "--color-text-secondary": "#bab8b7"
         }
       },
       "variant:pink": {
         "--color-text-secondary": "light-dark(#525259, #e2e2e8)",
         "@light": {
-          "--color-text-secondary": "#3a485b"
+          "--color-text-secondary": "#484644"
         },
         "@dark": {
-          "--color-text-secondary": "#9facbd"
+          "--color-text-secondary": "#acaba9"
         }
       },
       "variant:purple": {
         "--color-text-secondary": "light-dark(#525259, #f0f0f9)",
         "@light": {
-          "--color-text-secondary": "#3a485b"
+          "--color-text-secondary": "#484644"
         },
         "@dark": {
-          "--color-text-secondary": "#9facbd"
+          "--color-text-secondary": "#acaba9"
         }
       },
       "variant:red": {
         "--color-text-secondary": "light-dark(#525259, #e2e2e8)",
         "@light": {
-          "--color-text-secondary": "#3a485b"
+          "--color-text-secondary": "#484644"
         },
         "@dark": {
-          "--color-text-secondary": "#9facbd"
+          "--color-text-secondary": "#acaba9"
         }
       },
       "variant:teal": {
         "--color-text-secondary": "light-dark(#525259, #f0f0f9)",
         "@light": {
-          "--color-text-secondary": "#3a485b"
+          "--color-text-secondary": "#484644"
         },
         "@dark": {
-          "--color-text-secondary": "#b0bac8"
+          "--color-text-secondary": "#bab8b7"
         }
       },
       "variant:yellow": {
         "--color-text-secondary": "light-dark(#525259, #f0f0f9)",
         "@light": {
-          "--color-text-secondary": "#3a485b"
+          "--color-text-secondary": "#484644"
         },
         "@dark": {
-          "--color-text-secondary": "#b0bac8"
+          "--color-text-secondary": "#c7c6c5"
         }
       }
     },
@@ -702,50 +703,50 @@ export const qsystemTheme = {
     "item": {
       "selected": {
         "@light": {
-          "--color-text-secondary": "#3a485b"
+          "--color-text-secondary": "#484644"
         },
         "@dark": {
-          "--color-text-secondary": "#bfc7d3"
+          "--color-text-secondary": "#c7c6c5"
         }
       }
     },
     "tree-list-item": {
       "selected": {
         "@light": {
-          "--color-text-secondary": "#3a485b"
+          "--color-text-secondary": "#484644"
         },
         "@dark": {
-          "--color-text-secondary": "#bfc7d3"
+          "--color-text-secondary": "#c7c6c5"
         }
       }
     },
     "file-input": {
       "mode:dropzone": {
         "@light": {
-          "--color-text-secondary": "#3a485b"
+          "--color-text-secondary": "#484644"
         },
         "@dark": {
-          "--color-text-secondary": "#bfc7d3"
+          "--color-text-secondary": "#c7c6c5"
         }
       }
     },
     "citation": {
       "variant:number": {
         "@light": {
-          "--color-text-secondary": "#3a485b"
+          "--color-text-secondary": "#484644"
         },
         "@dark": {
-          "--color-text-secondary": "#bfc7d3"
+          "--color-text-secondary": "#c7c6c5"
         }
       }
     },
     "segmented-control-item": {
       "base": {
         "@light": {
-          "--color-text-secondary": "#3a485b"
+          "--color-text-secondary": "#484644"
         },
         "@dark": {
-          "--color-text-secondary": "#cfd5de"
+          "--color-text-secondary": "#d5d4d3"
         }
       }
     }
@@ -822,7 +823,7 @@ export const qsystemTheme = {
         "family": "Be Vietnam Pro",
         "fallbacks": "\"IBM Plex Sans\", system-ui, sans-serif",
         "weights": {
-          "1": "bold",
+          "1": "semibold",
           "2": "semibold",
           "3": "semibold",
           "4": "semibold"
@@ -839,9 +840,9 @@ export const qsystemTheme = {
       "multiplier": 1
     },
     "motion": {
-      "fast": 125,
-      "medium": 280,
-      "slow": 640,
+      "fast": 120,
+      "medium": 240,
+      "slow": 480,
       "ratio": 0.75,
       "character": "crisp"
     }

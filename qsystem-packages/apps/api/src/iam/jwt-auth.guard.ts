@@ -6,7 +6,7 @@ import {
   SetMetadata,
 } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
-import { codedUnauthorized, IamService } from './iam.service';
+import { codedUnauthorized, IamService, type RequestViewer } from './iam.service';
 
 export const PUBLIC_KEY = 'qsystem:isPublic';
 
@@ -29,7 +29,7 @@ export class JwtAuthGuard implements CanActivate {
     if (isPublic) return true;
     const req = context.switchToHttp().getRequest<{
       headers: Record<string, string | undefined>;
-      user?: { id: string; role: 'DIRECTOR' | 'MANAGER' | 'EMPLOYEE' };
+      user?: RequestViewer;
     }>();
     const header = req.headers.authorization;
     if (!header || !header.startsWith('Bearer ') || header.length <= 'Bearer '.length) {

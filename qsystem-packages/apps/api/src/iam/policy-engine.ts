@@ -9,7 +9,16 @@
  *   5. Policy    -> Resource-level + field-level evaluation (replaces ad-hoc `if (viewer.role === ...)` checks)
  */
 
-export type PrimaryRole = 'DIRECTOR' | 'MANAGER' | 'EMPLOYEE';
+export type PrimaryRole =
+  | 'DIRECTOR'
+  | 'MANAGER'
+  | 'EMPLOYEE'
+  | 'HR'
+  | 'ACCOUNTANT'
+  | 'WAREHOUSE'
+  | 'BUYER'
+  | 'ASSET_MANAGER'
+  | 'MARKETER';
 
 export type FunctionalRole =
   | 'HR_ADMIN'
@@ -32,6 +41,17 @@ export type Permission =
   | 'task.update'
   | 'crm.read'
   | 'crm.write'
+  | 'marketing.manage'
+  | 'flow.read'
+  | 'flow.create'
+  | 'flow.approve'
+  | 'flow.manage'
+  | 'supply.inventory'
+  | 'supply.procurement'
+  | 'asset.read'
+  | 'asset.manage'
+  | 'finance.read'
+  | 'finance.manage'
   | 'audit.read'
   | 'dlq.manage'
   | 'metrics.read'
@@ -67,6 +87,19 @@ const SCOPE_RANK: Record<AccessScope, number> = {
 
 type PermissionGrants = Partial<Record<Permission, AccessScope>>;
 
+const BASE_EMPLOYEE_GRANTS: PermissionGrants = {
+  'payroll.read': 'SELF',
+  'hrm.profile.read': 'SELF',
+  'hrm.profile.write': 'SELF',
+  'task.read': 'SELF',
+  'task.update': 'SELF',
+  'crm.read': 'SELF',
+  'crm.write': 'SELF',
+  'flow.read': 'SELF',
+  'flow.create': 'SELF',
+  'asset.read': 'SELF',
+};
+
 const PRIMARY_ROLE_GRANTS: Record<PrimaryRole, PermissionGrants> = {
   DIRECTOR: {
     'payroll.read': 'COMPANY',
@@ -80,6 +113,17 @@ const PRIMARY_ROLE_GRANTS: Record<PrimaryRole, PermissionGrants> = {
     'task.update': 'COMPANY',
     'crm.read': 'COMPANY',
     'crm.write': 'COMPANY',
+    'marketing.manage': 'COMPANY',
+    'flow.read': 'COMPANY',
+    'flow.create': 'COMPANY',
+    'flow.approve': 'COMPANY',
+    'flow.manage': 'COMPANY',
+    'supply.inventory': 'COMPANY',
+    'supply.procurement': 'COMPANY',
+    'asset.read': 'COMPANY',
+    'asset.manage': 'COMPANY',
+    'finance.read': 'COMPANY',
+    'finance.manage': 'COMPANY',
     'audit.read': 'COMPANY',
     'dlq.manage': 'COMPANY',
     'metrics.read': 'COMPANY',
@@ -95,15 +139,52 @@ const PRIMARY_ROLE_GRANTS: Record<PrimaryRole, PermissionGrants> = {
     'task.update': 'DEPARTMENT',
     'crm.read': 'DEPARTMENT',
     'crm.write': 'DEPARTMENT',
+    'marketing.manage': 'DEPARTMENT',
+    'flow.read': 'DEPARTMENT',
+    'flow.create': 'DEPARTMENT',
+    'flow.approve': 'DEPARTMENT',
+    'supply.inventory': 'DEPARTMENT',
+    'supply.procurement': 'DEPARTMENT',
+    'asset.read': 'DEPARTMENT',
+    'asset.manage': 'DEPARTMENT',
   },
   EMPLOYEE: {
-    'payroll.read': 'SELF',
-    'hrm.profile.read': 'SELF',
-    'hrm.profile.write': 'SELF',
-    'task.read': 'SELF',
-    'task.update': 'SELF',
-    'crm.read': 'SELF',
-    'crm.write': 'SELF',
+    ...BASE_EMPLOYEE_GRANTS,
+  },
+  HR: {
+    ...BASE_EMPLOYEE_GRANTS,
+    'hrm.profile.read': 'COMPANY',
+    'hrm.profile.write': 'COMPANY',
+    'flow.approve': 'COMPANY',
+  },
+  ACCOUNTANT: {
+    ...BASE_EMPLOYEE_GRANTS,
+    'payroll.read': 'COMPANY',
+    'finance.read': 'COMPANY',
+    'finance.manage': 'COMPANY',
+    'flow.approve': 'COMPANY',
+  },
+  WAREHOUSE: {
+    ...BASE_EMPLOYEE_GRANTS,
+    'supply.inventory': 'COMPANY',
+    'flow.approve': 'COMPANY',
+  },
+  BUYER: {
+    ...BASE_EMPLOYEE_GRANTS,
+    'supply.procurement': 'COMPANY',
+    'flow.approve': 'COMPANY',
+  },
+  ASSET_MANAGER: {
+    ...BASE_EMPLOYEE_GRANTS,
+    'asset.read': 'COMPANY',
+    'asset.manage': 'COMPANY',
+    'flow.approve': 'COMPANY',
+  },
+  MARKETER: {
+    ...BASE_EMPLOYEE_GRANTS,
+    'crm.read': 'COMPANY',
+    'crm.write': 'COMPANY',
+    'marketing.manage': 'COMPANY',
   },
 };
 

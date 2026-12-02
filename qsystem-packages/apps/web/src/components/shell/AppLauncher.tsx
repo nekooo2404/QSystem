@@ -5,12 +5,16 @@ import Link from 'next/link';
 import {
   Briefcase,
   ChevronDown,
+  GitBranch,
+  HardDrive,
   LayoutGrid,
   MessageSquare,
+  Package,
   Pin,
   Search,
   SquareCheck,
   Users,
+  Wallet,
   X,
   type LucideIcon,
 } from 'lucide-react';
@@ -23,7 +27,15 @@ import * as stylex from '@stylexjs/stylex';
 import type { Role } from '@qsystem/contracts';
 import { shellStyles } from './shell.styles';
 
-export type ModuleId = 'qtask' | 'qhrm' | 'qcrm' | 'qsocial';
+export type ModuleId =
+  | 'qtask'
+  | 'qhrm'
+  | 'qcrm'
+  | 'qsocial'
+  | 'qflow'
+  | 'qsupply'
+  | 'qasset'
+  | 'qfinance';
 
 export interface LauncherModule {
   id: ModuleId;
@@ -60,9 +72,9 @@ export const APP_MODULES: readonly LauncherModule[] = [
     id: 'qcrm',
     name: 'QCRM',
     home: '/crm',
-    description: 'Khách hàng, cơ hội & doanh thu',
-    keywords: 'khách hàng cơ hội bán hàng liên hệ báo cáo doanh thu crm sales',
-    subLabels: ['Tổng quan', 'Khách hàng', 'Cơ hội bán hàng', 'Liên hệ', 'Báo cáo'],
+    description: 'Khách hàng, bán hàng & marketing',
+    keywords: 'khách hàng cơ hội bán hàng báo giá đơn hàng hóa đơn marketing chiến dịch liên hệ doanh thu crm sales',
+    subLabels: ['Tổng quan', 'Khách hàng', 'Cơ hội bán hàng', 'Bán hàng & Hóa đơn', 'Marketing'],
     icon: Briefcase,
   },
   {
@@ -74,14 +86,58 @@ export const APP_MODULES: readonly LauncherModule[] = [
     subLabels: ['Bảng tin', 'Thông báo chung', 'Nhóm & chủ đề', 'Đã lưu'],
     icon: MessageSquare,
   },
+  {
+    id: 'qflow',
+    name: 'QFlow',
+    home: '/flow',
+    description: 'Quy trình duyệt & cổng đơn từ',
+    keywords: 'quy trình đơn từ phê duyệt đề xuất thanh toán tạm ứng công tác ủy quyền workflow flow',
+    subLabels: ['Đơn của tôi', 'Chờ tôi duyệt', 'Ủy quyền duyệt', 'Cấu hình quy trình'],
+    icon: GitBranch,
+  },
+  {
+    id: 'qsupply',
+    name: 'QSupply',
+    home: '/supply',
+    description: 'Hàng hóa tồn kho & mua hàng',
+    keywords: 'kho tồn kho xuất nhập tồn sku hàng hóa nhà cung cấp mua hàng po supply inventory',
+    subLabels: ['Hàng hóa & Tồn kho', 'Xuất – Nhập – Tồn', 'Nhà cung cấp', 'Mua hàng (PO)'],
+    icon: Package,
+  },
+  {
+    id: 'qasset',
+    name: 'QAsset',
+    home: '/assets',
+    description: 'Quản lý tài sản & khấu hao',
+    keywords: 'tài sản thiết bị cấp phát thu hồi bảo trì khấu hao đường thẳng asset',
+    subLabels: ['Danh sách tài sản', 'Khấu hao đường thẳng', 'Đề xuất từ QFlow'],
+    icon: HardDrive,
+  },
+  {
+    id: 'qfinance',
+    name: 'QFinance',
+    home: '/finance',
+    description: 'Sổ quỹ tiền mặt, ngân hàng & thu chi',
+    keywords: 'sổ quỹ tiền mặt ngân hàng phiếu thu phiếu chi dòng tiền kế toán finance cashbook',
+    subLabels: ['Phiếu Thu / Chi', 'Sổ quỹ & Tài khoản', 'Liên thông chứng từ'],
+    icon: Wallet,
+  },
 ];
 
 const ALL_MODULE_IDS: readonly ModuleId[] = APP_MODULES.map((entry) => entry.id);
 
+const BASE_EMPLOYEE_MODULES: readonly ModuleId[] = ['qtask', 'qhrm', 'qsocial', 'qflow', 'qasset'];
+
 const ROLE_MODULE_ALLOWLIST: Record<Role, readonly ModuleId[]> = {
   DIRECTOR: ALL_MODULE_IDS,
   MANAGER: ALL_MODULE_IDS,
-  EMPLOYEE: ['qtask', 'qhrm', 'qsocial'],
+  EMPLOYEE: BASE_EMPLOYEE_MODULES,
+  HR: BASE_EMPLOYEE_MODULES,
+  ACCOUNTANT: [...BASE_EMPLOYEE_MODULES, 'qcrm', 'qsupply', 'qfinance'],
+  WAREHOUSE: [...BASE_EMPLOYEE_MODULES, 'qsupply'],
+  BUYER: [...BASE_EMPLOYEE_MODULES, 'qsupply'],
+  ASSET_MANAGER: BASE_EMPLOYEE_MODULES,
+  MARKETER: [...BASE_EMPLOYEE_MODULES, 'qcrm'],
 };
 
 /** Folds Vietnamese diacritics and case for forgiving search matching. */

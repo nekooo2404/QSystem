@@ -9,6 +9,17 @@
     caret-color: var(--color-accent);
     --target-size: 24px;
     --qs-text-scale: 1;
+    --qs-spring-ease: cubic-bezier(0.16, 1, 0.3, 1);
+    --qs-header-blur: blur(16px);
+    --qs-header-bg: light-dark(rgb(247 246 243 / 0.88), rgb(17 17 16 / 0.88));
+    --qs-shadow-hover: light-dark(
+      0 2px 8px rgb(17 17 17 / 0.04),
+      0 2px 8px rgb(0 0 0 / 0.24)
+    );
+    --qs-shadow-popover: light-dark(
+      0 8px 24px -8px rgb(17 17 17 / 0.09),
+      0 12px 32px -10px rgb(0 0 0 / 0.45)
+    );
   }
 
   @media (pointer: coarse) {
@@ -74,8 +85,13 @@
   }
 
   body {
-    background: var(--color-background-body);
+    background-color: var(--color-background-body);
     color: var(--color-text-primary);
+    line-height: 1.55;
+    font-optical-sizing: auto;
+    font-variant-numeric: tabular-nums;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
     overflow-wrap: break-word;
   }
 
@@ -103,6 +119,19 @@
   h6,
   th {
     text-wrap: balance;
+    font-optical-sizing: auto;
+  }
+
+  h1 {
+    letter-spacing: -0.03em;
+  }
+
+  h2 {
+    letter-spacing: -0.02em;
+  }
+
+  h3 {
+    letter-spacing: -0.014em;
   }
 
   p,
@@ -321,11 +350,11 @@
 
 @media (prefers-reduced-motion: no-preference) {
   .qsocial-reaction-option {
-    transition: transform 120ms ease, background-color 120ms ease;
+    transition: background-color 120ms ease;
   }
 
   .qsocial-reaction-option:hover {
-    transform: scale(1.18);
+    background-color: var(--color-overlay-hover);
   }
 }
 
@@ -1236,11 +1265,11 @@
 
 @media (prefers-reduced-motion: no-preference) {
   .qsocial-story-card {
-    transition: transform 150ms ease;
+    transition: border-color 150ms ease;
   }
 
   .qsocial-story-card:hover {
-    transform: translateY(-2px);
+    border-color: var(--color-border-emphasized);
   }
 }
 
@@ -2011,14 +2040,16 @@
   }
 }
 
-/* Sapphire Enterprise 4-tier shell & data-table refinement */
+/* Apple Minimalist shell & data-table refinement */
 [data-astryx-theme='qsystem'] nav[aria-label='Điều hướng chính'] {
-  background: light-dark(#ffffff, #0d1524);
+  background: var(--color-background-card);
   border-inline-end: 1px solid var(--color-border);
 }
 
 [data-astryx-theme='qsystem'] nav[aria-label='Điều hướng trên cùng'] {
-  background: light-dark(#ffffff, #0b121f);
+  background: var(--qs-header-bg);
+  backdrop-filter: var(--qs-header-blur);
+  -webkit-backdrop-filter: var(--qs-header-blur);
   border-bottom: 1px solid var(--color-border);
 }
 
@@ -2259,20 +2290,20 @@ nav[aria-label='Điều hướng chính'] [data-selected='true']::before {
 
 .sapphire-theme-thumb-light {
   color-scheme: only light;
-  background: #f2f6fb;
-  color: #0f1c2e;
-  border-color: #dce5f0;
+  background: #f7f6f3;
+  color: #111111;
+  border-color: #e5e3dd;
 }
 
 .sapphire-theme-thumb-dark {
   color-scheme: only dark;
-  background: #0a101b;
-  color: #f1f5fb;
-  border-color: #1f2e44;
+  background: #111110;
+  color: #f2f1ed;
+  border-color: #2b2b27;
 }
 
 .sapphire-theme-thumb-system {
-  background: linear-gradient(135deg, #f2f6fb 0 49%, #0a101b 51% 100%);
+  background: linear-gradient(135deg, #f7f6f3 0 49%, #111110 51% 100%);
   color: var(--color-text-primary);
 }
 
@@ -2317,14 +2348,14 @@ nav[aria-label='Điều hướng chính'] [data-selected='true']::before {
 }
 
 .sapphire-theme-thumb-bar {
-  border-radius: 4px;
-  background: #2c568f;
+  border-radius: 3px;
+  background: #111111;
 }
 
 .sapphire-theme-thumb-dark .sapphire-theme-thumb-bar,
 .sapphire-theme-thumb-stone .sapphire-theme-thumb-bar,
 .sapphire-theme-thumb-neutral .sapphire-theme-thumb-bar {
-  background: #79adf6;
+  background: #f2f1ed;
 }
 
 .sapphire-theme-thumb-cards {
@@ -2337,6 +2368,244 @@ nav[aria-label='Điều hướng chính'] [data-selected='true']::before {
   border-radius: 5px;
   background: currentColor;
   opacity: 0.12;
+}
+
+/* ==========================================================================
+   Apple Minimalist Editorial — Flat Tactile Surfaces & Fluid Physics
+   Restrained translucent sticky navbar, crisp 1px hairlines, zero card blur,
+   zero heavy drop shadows, warm monochrome contrast, muted spot pastels.
+   ========================================================================== */
+
+[data-astryx-theme='qsystem'] :where(header[role='banner']) {
+  background: var(--qs-header-bg) !important;
+  backdrop-filter: var(--qs-header-blur);
+  -webkit-backdrop-filter: var(--qs-header-blur);
+  border-bottom: 1px solid var(--color-border) !important;
+  box-shadow: none;
+}
+
+[data-astryx-theme='qsystem'] :where(aside, nav[aria-label='Điều hướng chính']) {
+  background: var(--color-background-body);
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+
+[data-astryx-theme='qsystem'] .astryx-card {
+  background: var(--color-background-card);
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  border-color: var(--color-border);
+  box-shadow: none;
+  transition: border-color 180ms var(--qs-spring-ease), box-shadow 200ms var(--qs-spring-ease);
+}
+
+[data-astryx-theme='qsystem'] .astryx-card .astryx-card {
+  background: var(--color-background-muted);
+  border-color: var(--color-border);
+  box-shadow: none;
+}
+
+[data-astryx-theme='qsystem'] :where([role='dialog'], [role='menu'], [role='listbox'], .qsocial-reaction-popover, .qsocial-messenger-window) {
+  background: var(--color-background-popover);
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  border-color: var(--color-border-emphasized);
+  box-shadow: var(--qs-shadow-popover);
+}
+
+/* Crisp Minimalist Buttons (6px radius, zero drop shadow, tactile Apple press) */
+[data-astryx-theme='qsystem'] .astryx-button {
+  border-radius: var(--radius-element);
+  box-shadow: none;
+  transition-property: transform, background-color, border-color, color, opacity;
+  transition-duration: 140ms;
+  transition-timing-function: var(--qs-spring-ease);
+}
+
+[data-astryx-theme='qsystem'] .astryx-button[data-variant='primary'] {
+  box-shadow: none;
+}
+
+[data-astryx-theme='qsystem'] .astryx-button[data-variant='primary']:not(:disabled):hover {
+  background-color: color-mix(in oklab, var(--color-accent) 86%, var(--color-background-body));
+}
+
+[data-astryx-theme='qsystem'] .astryx-button[data-variant='secondary'] {
+  background: var(--color-background-card);
+  border-color: var(--color-border);
+  box-shadow: none;
+}
+
+[data-astryx-theme='qsystem'] .astryx-button[data-variant='secondary']:not(:disabled):hover {
+  background: var(--color-background-muted);
+  border-color: var(--color-border-emphasized);
+}
+
+/* Unified Minimalist field geometry across TextInput, PasswordInput (InputGroup), Selector & TextArea */
+[data-astryx-theme='qsystem'] :where(.astryx-text-input, .astryx-input-group, .astryx-selector, .astryx-text-area) {
+  border-radius: var(--radius-element);
+  border-color: var(--color-border);
+  background: var(--color-background-card);
+  box-shadow: none;
+}
+
+[data-astryx-theme='qsystem'] .astryx-input-group :where(input, .astryx-text-input) {
+  background: transparent;
+  border-radius: 0;
+}
+
+/* Physical Keystroke Micro-UI (<kbd>) */
+[data-astryx-theme='qsystem'] kbd {
+  font-family: var(--font-family-code);
+  border-radius: var(--radius-inner);
+  border: 1px solid var(--color-border);
+  background: var(--color-background-muted);
+  color: var(--color-text-secondary);
+  box-shadow: none;
+}
+
+/* Apple-calibrated TabList rhythm & quiet monochrome count micro-pills */
+[data-astryx-theme='qsystem'] [role='tablist'] {
+  align-items: center;
+  gap: 2px;
+  max-width: 100%;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+[data-astryx-theme='qsystem'] [role='tab'] {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding-block: 10px;
+  padding-inline: 10px;
+  line-height: 1.25;
+  flex-shrink: 0;
+}
+
+[data-astryx-theme='qsystem'] [role='tab'] .astryx-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 20px;
+  height: 18px;
+  padding-block: 0;
+  padding-inline: 6px;
+  border-radius: 999px;
+  font-size: 0.72rem;
+  font-weight: 600;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+  background: color-mix(in oklab, var(--color-text-primary) 6%, transparent);
+  color: var(--color-text-secondary);
+  border: 1px solid var(--color-border);
+  transition: background-color 140ms var(--qs-spring-ease), color 140ms var(--qs-spring-ease), border-color 140ms var(--qs-spring-ease);
+}
+
+[data-astryx-theme='qsystem'] [role='tab'][aria-selected='true'] .astryx-badge {
+  background: color-mix(in oklab, var(--color-text-primary) 12%, transparent);
+  color: var(--color-text-primary);
+  border-color: var(--color-border-emphasized);
+}
+
+/* Instant pointer-down tactile feedback (Apple Designing Fluid Interfaces §1) */
+@media (prefers-reduced-motion: no-preference) {
+  [data-astryx-theme='qsystem'] .astryx-button:not(:disabled):active,
+  [data-astryx-theme='qsystem'] .sapphire-theme-card:active,
+  [data-astryx-theme='qsystem'] [role='tab']:not([aria-disabled='true']):active {
+    transform: scale(0.98);
+    transition-duration: 90ms;
+  }
+
+  [data-astryx-theme='qsystem'] .astryx-segmented-control-item {
+    transition-property: background-color, color, transform;
+    transition-duration: 180ms;
+    transition-timing-function: var(--qs-spring-ease);
+  }
+}
+
+/* Native top-layer Apple spring materialization (modern-web-guidance: animate-to-from-top-layer) */
+dialog,
+.qsocial-reaction-popover[popover] {
+  transition-property: opacity, transform, display, overlay;
+  transition-duration: 220ms;
+  transition-timing-function: var(--qs-spring-ease);
+  transition-behavior: allow-discrete;
+}
+
+dialog[open],
+.qsocial-reaction-popover[popover]:popover-open {
+  opacity: 1;
+}
+
+dialog::backdrop {
+  background-color: rgb(17 17 16 / 0);
+  backdrop-filter: blur(0px);
+  transition-property: background-color, backdrop-filter, display, overlay;
+  transition-duration: 220ms;
+  transition-timing-function: var(--qs-spring-ease);
+  transition-behavior: allow-discrete;
+}
+
+dialog[open]::backdrop {
+  background-color: rgb(17 17 16 / 0.36);
+  backdrop-filter: blur(4px);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  dialog,
+  .qsocial-reaction-popover[popover],
+  dialog::backdrop {
+    transition-duration: 100ms;
+  }
+}
+
+/* Accessibility: Reduced Transparency & High Contrast (Apple §14) */
+@media (prefers-reduced-transparency: reduce) {
+  :root {
+    --qs-header-blur: none;
+    --qs-header-bg: var(--color-background-body);
+  }
+
+  dialog[open]::backdrop {
+    backdrop-filter: none;
+  }
+}
+
+@media (prefers-contrast: more) {
+  :root {
+    --qs-header-bg: var(--color-background-surface);
+  }
+
+  [data-astryx-theme='qsystem'] .astryx-card {
+    border-color: var(--color-border-emphasized);
+  }
+}
+
+@starting-style {
+  dialog[open],
+  .qsocial-reaction-popover[popover]:popover-open {
+    opacity: 0;
+  }
+
+  dialog[open]::backdrop {
+    background-color: rgb(7 9 14 / 0);
+    backdrop-filter: blur(0px);
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  dialog[open],
+  .qsocial-reaction-popover[popover]:popover-open {
+    transform: scale(1) translateY(0);
+  }
+
+  @starting-style {
+    dialog[open],
+    .qsocial-reaction-popover[popover]:popover-open {
+      transform: scale(0.96) translateY(6px);
+    }
+  }
 }
 
 } /* end @layer app */

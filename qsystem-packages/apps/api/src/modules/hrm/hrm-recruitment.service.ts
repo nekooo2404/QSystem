@@ -69,14 +69,14 @@ export class HrmRecruitmentService {
   ) {}
 
   private assertManagerOrDirector(viewer: ScopeViewer, message = 'Forbidden') {
-    if (viewer.role === 'EMPLOYEE') {
+    if (viewer.role !== 'DIRECTOR' && viewer.role !== 'MANAGER' && viewer.role !== 'HR') {
       throw new HttpException({ code: 'FORBIDDEN', message }, HttpStatus.FORBIDDEN);
     }
   }
 
   private async getScopedUserIds(viewer: ScopeViewer): Promise<string[] | null> {
-    if (viewer.role === 'DIRECTOR') return null;
-    if (viewer.role === 'EMPLOYEE') return [viewer.id];
+    if (viewer.role === 'DIRECTOR' || viewer.role === 'HR') return null;
+    if (viewer.role !== 'MANAGER') return [viewer.id];
     const team = await this.prisma.forIdentity(viewer.id).user.findMany({
       where: {
         OR: [

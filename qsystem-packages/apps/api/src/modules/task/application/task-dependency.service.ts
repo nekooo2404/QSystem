@@ -163,4 +163,72 @@ export class TaskDependencyService {
     });
     return { ok: true as const, task: serializeEnrichedTask(updatedRow) };
   }
+
+  /**
+   * Returns all visible tasks + explicit TaskDependency edges + project/department lookup
+   * for the QTask auto-generated n8n-style workflow canvas.
+   */
+  async getWorkflowGraph(
+    viewer: ScopeViewer,
+    filters: { projectId?: string; departmentId?: string; status?: string },
+  ) {
+    const where: Prisma.TaskWhereInput = {
+      ...(filters.projectId ? { projectId: filters.projectId } : {}),
+      ...(filters.departmentId ? { departmentId: filters.departmentId } : {}),
+      ...(filters.status ? { status: filters.status } : {}),
+    };
+
+    const [taskRows, departments, projects] = await Promise.all([
+      this.client(viewer).task.findMany({
+        where,
+        include: TASK_ENRICH_INCLUDE,
+        orderBy: [{ dueDate: 'asc' }, { createdAt: 'asc' }],
+        take: 150,
+      }),
+      this.client(viewer).department.findMany({
+        select: { id: true, name: true },
+        orderBy: { name: 'asc' },
+      }),
+      this.client(viewer).project.findMany({
+        select: { id: true, name: true },
+        orderBy: { name: 'asc' },
+      }),
+    ]);
+
+    const taskIds = taskRows.map((t) => t.id);
+    const depRows =
+      taskIds.length > 0
+        ? await this.client(viewer).taskDependency.findMany({
+            where: {
+              taskId: { in: taskIds },
+              dependsOnTaskId: { in: taskIds },
+            },
+            orderBy: { createdAt: 'asc' },
+          })
+        : [];
+
+    const deptMap = new Map(departments.map((d) => [d.id, d.name]));
+    const tasks = taskRows.map((row) => {
+      const serialized = serializeEnrichedTask(row);
+      return {
+        ...serialized,
+        departmentName: row.departmentId ? (deptMap.get(row.departmentId) ?? 'Toàn công ty') : 'Toàn công ty',
+        projectName: row.project?.name ?? null,
+      };
+    });
+
+    const dependencies = depRows.map((d) => ({
+      id: d.id,
+      fromTaskId: d.dependsOnTaskId,
+      toTaskId: d.taskId,
+    }));
+
+    return {
+      tasks,
+      dependencies,
+      projects,
+      departments,
+      generatedAt: new Date().toISOString(),
+    };
+  }
 }

@@ -137,7 +137,7 @@ export class HrmProfilesService {
     if (!target) {
       throw new HttpException({ code: 'NOT_FOUND', message: 'Employee not found' }, HttpStatus.NOT_FOUND);
     }
-    if (viewer.id === targetUserId || viewer.role === 'DIRECTOR') return target;
+    if (viewer.id === targetUserId || viewer.role === 'DIRECTOR' || viewer.role === 'HR') return target;
     if (viewer.role === 'MANAGER') {
       const sameManagedDept =
         Boolean(target.departmentId) && viewer.managedDepartmentIds.includes(target.departmentId!);
@@ -154,9 +154,9 @@ export class HrmProfilesService {
     viewer: ScopeViewer,
     targetUserId: string,
   ) {
-    if (viewer.role === 'EMPLOYEE') {
+    if (viewer.role !== 'DIRECTOR' && viewer.role !== 'MANAGER' && viewer.role !== 'HR') {
       throw new HttpException(
-        { code: 'FORBIDDEN', message: 'Only managers or directors can manage HR records' },
+        { code: 'FORBIDDEN', message: 'Only HR, managers or directors can manage HR records' },
         HttpStatus.FORBIDDEN,
       );
     }

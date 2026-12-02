@@ -1,5 +1,5 @@
 import { Inject, Injectable, HttpException, HttpStatus } from '@nestjs/common';
-import type { Prisma } from '@prisma/client';
+import type { Prisma, Role } from '@prisma/client';
 import * as argon2 from 'argon2';
 import * as crypto from 'node:crypto';
 import * as jwt from 'jsonwebtoken';
@@ -9,13 +9,13 @@ import { listRolePermissions } from './policy-engine';
 
 export interface RequestViewer {
   id: string;
-  role: 'DIRECTOR' | 'MANAGER' | 'EMPLOYEE';
+  role: Role;
 }
 
 interface LookupRow {
   id: string;
   password_hash: string;
-  role: 'DIRECTOR' | 'MANAGER' | 'EMPLOYEE';
+  role: Role;
   department_id: string | null;
   status: string;
 }
@@ -280,7 +280,7 @@ export class IamService {
     id: string;
     email: string;
     name: string;
-    role: 'DIRECTOR' | 'MANAGER' | 'EMPLOYEE';
+    role: Role;
     departmentId: string | null;
     tenantId: string;
     departmentName: string | null;

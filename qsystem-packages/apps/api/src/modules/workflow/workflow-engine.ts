@@ -69,6 +69,12 @@ export interface DecideStepInput {
 
 const ROLE_RANK: Record<Role, number> = {
   EMPLOYEE: 1,
+  HR: 1,
+  ACCOUNTANT: 1,
+  WAREHOUSE: 1,
+  BUYER: 1,
+  ASSET_MANAGER: 1,
+  MARKETER: 1,
   MANAGER: 2,
   DIRECTOR: 3,
 };

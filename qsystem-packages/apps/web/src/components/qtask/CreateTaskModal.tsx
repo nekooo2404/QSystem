@@ -67,7 +67,7 @@ interface CreateTaskModalProps {
   onOpenChange: (open: boolean) => void;
   people: AssigneeOption[];
   tags?: CompanyTag[];
-  currentUser?: { id?: string; role?: 'DIRECTOR' | 'MANAGER' | 'EMPLOYEE' };
+  currentUser?: { id?: string; role?: string };
   defaultAssigneeId?: string;
   /** The adapter created it; the workspace prepends it to the table. */
   onCreated: (task: TaskViewItem) => void;

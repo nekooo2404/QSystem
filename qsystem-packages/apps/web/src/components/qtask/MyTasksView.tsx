@@ -435,7 +435,7 @@ export function MyTasksView() {
   const [me, setMe] = React.useState<{
     id?: string;
     name?: string;
-    role?: 'DIRECTOR' | 'MANAGER' | 'EMPLOYEE';
+    role?: string;
   }>(() =>
     sessionMe ? { id: sessionMe.id, name: sessionMe.name, role: sessionMe.role } : {},
   );
@@ -483,7 +483,7 @@ export function MyTasksView() {
     if (sessionMe) {
       setMe({ id: sessionMe.id, name: sessionMe.name, role: sessionMe.role });
     } else {
-      void apiFetch<{ id: string; name: string; role?: 'DIRECTOR' | 'MANAGER' | 'EMPLOYEE' }>('/api/me')
+      void apiFetch<{ id: string; name: string; role?: string }>('/api/me')
         .then((user) => {
           if (active) setMe(user);
         })
@@ -1017,11 +1017,13 @@ export function MyTasksView() {
                       : null;
                     const isSelected = selectedId === task.id;
                     return (
-                      <Card
+                      <article
                         key={task.id}
-                        padding={4}
-                        xstyle={[qtaskStyles.taskCard, isSelected && qtaskStyles.taskCardSelected]}
-                        onClick={() => setSelectedId(task.id)}
+                        {...stylex.props(
+                          qtaskStyles.taskCard,
+                          qtaskStyles.taskCardSurface,
+                          isSelected && qtaskStyles.taskCardSelected,
+                        )}
                       >
                         <div {...stylex.props(qtaskStyles.taskCardBody)}>
                           <HStack gap={2} hAlign="between" vAlign="center">
@@ -1114,7 +1116,7 @@ export function MyTasksView() {
                             </Text>
                           </HStack>
                         </div>
-                      </Card>
+                      </article>
                     );
                   })}
                 </div>

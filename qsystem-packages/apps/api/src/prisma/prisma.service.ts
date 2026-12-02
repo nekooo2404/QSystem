@@ -310,10 +310,11 @@ function pinScopedCreateData(model: ModelName, viewer: ScopeViewer, data: Where)
   if (TENANT_SCOPED_MODELS.has(model)) {
     data = { ...data, tenantId: viewer.tenantId ?? DEFAULT_TENANT_ID };
   }
-  if ((model === 'file' || model === 'task') && viewer.role === 'EMPLOYEE') {
+  const isNonManager = viewer.role !== 'DIRECTOR' && viewer.role !== 'MANAGER';
+  if ((model === 'file' || model === 'task') && isNonManager) {
     return { ...data, ownerId: viewer.id };
   }
-  if ((model === 'socialPost' || model === 'socialComment') && viewer.role === 'EMPLOYEE') {
+  if ((model === 'socialPost' || model === 'socialComment') && isNonManager) {
     return { ...data, authorId: viewer.id };
   }
   if (model === 'refreshToken' || (model === 'socialPostLike' && viewer.role !== 'DIRECTOR')) {
@@ -338,7 +339,8 @@ function scopedDelegate<T extends object>(delegate: T, model: ModelName, viewer:
 
       if (
         model === 'tag' &&
-        viewer.role === 'EMPLOYEE' &&
+        viewer.role !== 'DIRECTOR' &&
+        viewer.role !== 'MANAGER' &&
         (dProp === 'create' ||
           dProp === 'createMany' ||
           dProp === 'update' ||

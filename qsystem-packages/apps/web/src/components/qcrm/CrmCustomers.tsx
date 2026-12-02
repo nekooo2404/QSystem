@@ -59,6 +59,16 @@ const CrmReportsView = dynamic(
   { loading: () => <LoadingSkeleton rows={5} label="Đang tải báo cáo kinh doanh" /> },
 );
 
+const CrmSalesView = dynamic(
+  () => import('./CrmSalesView').then((mod) => mod.CrmSalesView),
+  { loading: () => <LoadingSkeleton rows={6} label="Đang tải bán hàng và hóa đơn" /> },
+);
+
+const CrmMarketingView = dynamic(
+  () => import('./CrmMarketingView').then((mod) => mod.CrmMarketingView),
+  { loading: () => <LoadingSkeleton rows={6} label="Đang tải chiến dịch marketing" /> },
+);
+
 function useSafeSearchParams() {
   try {
     return useSearchParams();
@@ -73,6 +83,8 @@ export function CrmWorkspace() {
   const activeMuc: CrmMuc =
     rawMuc === 'tong-quan' ||
     rawMuc === 'co-hoi' ||
+    rawMuc === 'ban-hang' ||
+    rawMuc === 'marketing' ||
     rawMuc === 'lien-he' ||
     rawMuc === 'bao-cao'
       ? rawMuc
@@ -432,6 +444,14 @@ export function CrmWorkspace() {
         />
       </>
     );
+  }
+
+  if (activeMuc === 'ban-hang') {
+    return <CrmSalesView customers={effectiveCustomers} opportunities={opportunities} />;
+  }
+
+  if (activeMuc === 'marketing') {
+    return <CrmMarketingView />;
   }
 
   if (activeMuc === 'bao-cao') {

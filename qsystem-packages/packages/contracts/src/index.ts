@@ -290,6 +290,37 @@ export {
 } from './crm';
 
 export {
+  MarketingChannelSchema,
+  MarketingCampaignStatusSchema,
+  SalesQuoteStatusSchema,
+  SalesOrderStatusSchema,
+  SalesInvoiceStatusSchema,
+  SalesLineItemSchema,
+  CreateMarketingCampaignSchema,
+  UpdateMarketingCampaignSchema,
+  CreateSalesQuoteSchema,
+  UpdateSalesQuoteSchema,
+  CreateSalesOrderSchema,
+  UpdateSalesOrderStatusSchema,
+  CreateSalesInvoiceSchema,
+  RecordSalesInvoicePaymentSchema,
+  type MarketingChannel,
+  type MarketingCampaignStatus,
+  type SalesQuoteStatus,
+  type SalesOrderStatus,
+  type SalesInvoiceStatus,
+  type SalesLineItemInput,
+  type CreateMarketingCampaignInput,
+  type UpdateMarketingCampaignInput,
+  type CreateSalesQuoteInput,
+  type UpdateSalesQuoteInput,
+  type CreateSalesOrderInput,
+  type UpdateSalesOrderStatusInput,
+  type CreateSalesInvoiceInput,
+  type RecordSalesInvoicePaymentInput,
+} from './crm-sales-marketing';
+
+export {
   BackgroundJobStatusSchema,
   BackgroundJobTypeSchema,
   CreateBackgroundJobSchema,
@@ -301,6 +332,84 @@ export {
   type BackgroundJobDto,
   type QueueMetricsDto,
 } from './jobs';
+
+export {
+  FlowCategorySchema,
+  FlowRequestStatusSchema,
+  FlowStepStatusSchema,
+  WorkflowDefinitionStepInputSchema,
+  CreateWorkflowDefinitionSchema,
+  UpdateWorkflowDefinitionSchema,
+  CreateFlowRequestSchema,
+  DecideFlowRequestSchema,
+  CreateApprovalDelegationSchema,
+  type FlowCategory,
+  type FlowRequestStatus,
+  type FlowStepStatus,
+  type WorkflowDefinitionStepInput,
+  type CreateWorkflowDefinitionInput,
+  type UpdateWorkflowDefinitionInput,
+  type CreateFlowRequestInput,
+  type DecideFlowRequestInput,
+  type CreateApprovalDelegationInput,
+} from './flow';
+
+export {
+  StockMovementTypeSchema,
+  PurchaseRequestStatusSchema,
+  PurchaseOrderStatusSchema,
+  CreateWarehouseSchema,
+  CreateProductCatalogItemSchema,
+  CreateStockMovementSchema,
+  CreateSupplierSchema,
+  PurchaseLineItemSchema,
+  CreatePurchaseRequestSchema,
+  CreatePurchaseOrderSchema,
+  IssueSalesOrderStockSchema,
+  type StockMovementType,
+  type PurchaseRequestStatus,
+  type PurchaseOrderStatus,
+  type CreateWarehouseInput,
+  type CreateProductCatalogItemInput,
+  type CreateStockMovementInput,
+  type CreateSupplierInput,
+  type PurchaseLineItemInput,
+  type CreatePurchaseRequestInput,
+  type CreatePurchaseOrderInput,
+  type IssueSalesOrderStockInput,
+} from './supply';
+
+export {
+  AssetStatusSchema,
+  AssetMaintenanceStatusSchema,
+  CreateAssetSchema,
+  AssignAssetSchema,
+  ReturnAssetSchema,
+  CreateAssetMaintenanceSchema,
+  RunMonthlyDepreciationSchema,
+  type AssetStatus,
+  type AssetMaintenanceStatus,
+  type CreateAssetInput,
+  type AssignAssetInput,
+  type ReturnAssetInput,
+  type CreateAssetMaintenanceInput,
+  type RunMonthlyDepreciationInput,
+} from './asset';
+
+export {
+  CashAccountTypeSchema,
+  CashVoucherTypeSchema,
+  CashVoucherStatusSchema,
+  CreateCashAccountSchema,
+  CreateCashVoucherSchema,
+  CreateLinkedVoucherSchema,
+  type CashAccountType,
+  type CashVoucherType,
+  type CashVoucherStatus,
+  type CreateCashAccountInput,
+  type CreateCashVoucherInput,
+  type CreateLinkedVoucherInput,
+} from './finance';
 
 export { openApiComponents, buildOpenApiSpec } from './openapi';
 

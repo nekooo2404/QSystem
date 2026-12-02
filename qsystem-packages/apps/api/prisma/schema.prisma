@@ -11,6 +11,12 @@ enum Role {
   DIRECTOR
   MANAGER
   EMPLOYEE
+  HR
+  ACCOUNTANT
+  WAREHOUSE
+  BUYER
+  ASSET_MANAGER
+  MARKETER
 }
 
 enum DepartmentType {
@@ -72,6 +78,7 @@ model Department {
   socialEvents   SocialEvent[]
   crmCustomers   CrmCustomer[]
   hrmJobPostings HrmJobPosting[]
+  flowRequests   FlowRequest[]
 
   @@index([managerId])
   @@map("departments")
@@ -163,6 +170,8 @@ model User {
   hrmTrainingEnrollments      HrmTrainingEnrollment[]    @relation("HrmEnrollmentUser")
   crmCustomersOwned           CrmCustomer[]              @relation("CrmCustomerOwner")
   crmCustomersCreated         CrmCustomer[]              @relation("CrmCustomerCreator")
+  flowRequests                FlowRequest[]              @relation("FlowRequestRequester")
+  flowStepDecisions           FlowApprovalStep[]         @relation("FlowStepActor")
   taskComments                TaskComment[]              @relation("TaskCommentAuthor")
   taskHistories               TaskHistory[]              @relation("TaskHistoryActor")
   taskAttachments             TaskAttachment[]           @relation("TaskAttachmentUploader")
@@ -520,19 +529,25 @@ model CrmCustomer {
   lastContact   String   @map("last_contact")
   createdById   String   @map("created_by_id")
   departmentId  String?  @map("department_id")
+  campaignId    String?  @map("campaign_id")
   tenantId      String?  @map("tenant_id")
   version       Int      @default(1)
   createdAt     DateTime @default(now()) @map("created_at")
   updatedAt     DateTime @updatedAt @map("updated_at")
 
-  owner      User         @relation("CrmCustomerOwner", fields: [ownerId], references: [id], onDelete: Restrict)
-  createdBy  User         @relation("CrmCustomerCreator", fields: [createdById], references: [id], onDelete: Restrict)
-  department Department?  @relation(fields: [departmentId], references: [id], onDelete: SetNull)
+  owner      User               @relation("CrmCustomerOwner", fields: [ownerId], references: [id], onDelete: Restrict)
+  createdBy  User               @relation("CrmCustomerCreator", fields: [createdById], references: [id], onDelete: Restrict)
+  department Department?        @relation(fields: [departmentId], references: [id], onDelete: SetNull)
+  campaign   MarketingCampaign? @relation(fields: [campaignId], references: [id], onDelete: SetNull)
   deals      CrmDeal[]
   contacts   CrmContact[]
+  quotes     SalesQuote[]
+  orders     SalesOrder[]
+  invoices   SalesInvoice[]
 
   @@index([ownerId])
   @@index([departmentId])
+  @@index([campaignId])
   @@index([stage])
   @@map("crm_customers")
 }
@@ -541,6 +556,7 @@ model CrmDeal {
   id            String    @id @default(cuid())
   code          String?   @unique
   customerId    String    @map("customer_id")
+  campaignId    String?   @map("campaign_id")
   name          String
   amountCents   BigInt    @default(0) @map("amount_cents")
   currency      String    @default("VND")
@@ -557,9 +573,13 @@ model CrmDeal {
   createdAt     DateTime  @default(now()) @map("created_at")
   updatedAt     DateTime  @updatedAt @map("updated_at")
 
-  customer CrmCustomer @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  customer CrmCustomer        @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  campaign MarketingCampaign? @relation(fields: [campaignId], references: [id], onDelete: SetNull)
+  quotes   SalesQuote[]
+  orders   SalesOrder[]
 
   @@index([customerId, stage])
+  @@index([campaignId])
   @@map("crm_deals")
 }
 
@@ -1815,4 +1835,613 @@ model BackgroundJob {
   @@index([status, nextAttemptAt, lockedUntil, createdAt])
   @@index([actorId, createdAt])
   @@map("background_jobs")
+}
+
+// ---- QFlow: Dynamic Workflow Definitions & Approval Requests ----
+
+enum FlowCategory {
+  EXPENSE_CLAIM
+  ADVANCE_PAYMENT
+  BUSINESS_TRIP
+  PROCUREMENT_REQUEST
+  ASSET_REQUEST
+  LEAVE_REQUEST
+  CONTRACT_APPROVAL
+  GENERAL_ADMIN
+}
+
+enum FlowRequestStatus {
+  DRAFT
+  PENDING
+  IN_PROGRESS
+  APPROVED
+  REJECTED
+  CANCELLED
+}
+
+enum FlowStepStatus {
+  PENDING
+  APPROVED
+  REJECTED
+  SKIPPED
+}
+
+model WorkflowDefinition {
+  id                String                   @id @default(cuid())
+  tenantId          String                   @default("qsystem-default") @map("tenant_id")
+  code              String
+  name              String
+  category          FlowCategory             @default(GENERAL_ADMIN)
+  description       String?
+  allowSelfApproval Boolean                  @default(false) @map("allow_self_approval")
+  isActive          Boolean                  @default(true) @map("is_active")
+  createdById       String?                  @map("created_by_id")
+  createdAt         DateTime                 @default(now()) @map("created_at")
+  updatedAt         DateTime                 @updatedAt @map("updated_at")
+
+  steps    WorkflowDefinitionStep[]
+  requests FlowRequest[]
+
+  @@unique([tenantId, code])
+  @@index([tenantId, isActive, category])
+  @@map("workflow_definitions")
+}
+
+model WorkflowDefinitionStep {
+  id              String   @id @default(cuid())
+  definitionId    String   @map("definition_id")
+  stepIndex       Int      @map("step_index")
+  name            String
+  requiredRole    Role     @map("required_role")
+  minAmountVnd    BigInt?  @map("min_amount_vnd")
+  allowDelegation Boolean  @default(true) @map("allow_delegation")
+  createdAt       DateTime @default(now()) @map("created_at")
+
+  definition WorkflowDefinition @relation(fields: [definitionId], references: [id], onDelete: Cascade)
+
+  @@unique([definitionId, stepIndex])
+  @@map("workflow_definition_steps")
+}
+
+model FlowRequest {
+  id               String            @id @default(cuid())
+  tenantId         String            @default("qsystem-default") @map("tenant_id")
+  code             String
+  definitionId     String            @map("definition_id")
+  category         FlowCategory
+  title            String
+  description      String?
+  amountVnd        BigInt?           @map("amount_vnd")
+  dueDate          DateTime?         @map("due_date") @db.Timestamptz(6)
+  metadata         Json?
+  requesterId      String            @map("requester_id")
+  departmentId     String?           @map("department_id")
+  status           FlowRequestStatus @default(PENDING)
+  currentStepIndex Int               @default(0) @map("current_step_index")
+  decidedAt        DateTime?         @map("decided_at") @db.Timestamptz(6)
+  createdAt        DateTime          @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt        DateTime          @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  definition WorkflowDefinition @relation(fields: [definitionId], references: [id], onDelete: Restrict)
+  requester  User               @relation("FlowRequestRequester", fields: [requesterId], references: [id], onDelete: Cascade)
+  department Department?        @relation(fields: [departmentId], references: [id], onDelete: SetNull)
+  steps      FlowApprovalStep[]
+
+  @@unique([tenantId, code])
+  @@index([tenantId, requesterId, status])
+  @@index([tenantId, status, createdAt])
+  @@map("flow_requests")
+}
+
+model FlowApprovalStep {
+  id              String         @id @default(cuid())
+  tenantId        String         @default("qsystem-default") @map("tenant_id")
+  requestId       String         @map("request_id")
+  stepIndex       Int            @map("step_index")
+  name            String
+  requiredRole    Role           @map("required_role")
+  allowDelegation Boolean        @default(true) @map("allow_delegation")
+  status          FlowStepStatus @default(PENDING)
+  actorId         String?        @map("actor_id")
+  actingForUserId String?        @map("acting_for_user_id")
+  comment         String?
+  decidedAt       DateTime?      @map("decided_at") @db.Timestamptz(6)
+  createdAt       DateTime       @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  request FlowRequest @relation(fields: [requestId], references: [id], onDelete: Cascade)
+  actor   User?       @relation("FlowStepActor", fields: [actorId], references: [id], onDelete: SetNull)
+
+  @@unique([requestId, stepIndex])
+  @@index([tenantId, requiredRole, status])
+  @@map("flow_approval_steps")
+}
+
+// ---- QCRM Phase 2: Sales (Quotes, Orders, Invoices) & Marketing Campaigns ----
+
+enum MarketingChannel {
+  EMAIL
+  SOCIAL
+  PAID_ADS
+  EVENT
+  SEO
+  REFERRAL
+  OTHER
+}
+
+enum MarketingCampaignStatus {
+  PLANNED
+  ACTIVE
+  PAUSED
+  COMPLETED
+  CANCELLED
+}
+
+enum SalesQuoteStatus {
+  DRAFT
+  SENT
+  ACCEPTED
+  REJECTED
+  EXPIRED
+}
+
+enum SalesOrderStatus {
+  DRAFT
+  CONFIRMED
+  FULFILLING
+  DELIVERED
+  CANCELLED
+}
+
+enum SalesInvoiceStatus {
+  UNPAID
+  PARTIAL
+  PAID
+  OVERDUE
+  CANCELLED
+}
+
+model MarketingCampaign {
+  id          String                  @id @default(cuid())
+  tenantId    String                  @default("qsystem-default") @map("tenant_id")
+  code        String
+  name        String
+  channel     MarketingChannel        @default(SOCIAL)
+  status      MarketingCampaignStatus @default(PLANNED)
+  budgetVnd   BigInt                  @default(0) @map("budget_vnd")
+  spentVnd    BigInt                  @default(0) @map("spent_vnd")
+  startDate   DateTime?               @map("start_date") @db.Timestamptz(6)
+  endDate     DateTime?               @map("end_date") @db.Timestamptz(6)
+  utmCampaign String?                 @map("utm_campaign")
+  description String?
+  ownerId     String?                 @map("owner_id")
+  createdAt   DateTime                @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt   DateTime                @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  customers CrmCustomer[]
+  deals     CrmDeal[]
+
+  @@unique([tenantId, code])
+  @@index([tenantId, status])
+  @@map("marketing_campaigns")
+}
+
+model SalesQuote {
+  id          String           @id @default(cuid())
+  tenantId    String           @default("qsystem-default") @map("tenant_id")
+  code        String
+  customerId  String           @map("customer_id")
+  dealId      String?          @map("deal_id")
+  title       String
+  status      SalesQuoteStatus @default(DRAFT)
+  items       Json             @default("[]")
+  subtotalVnd BigInt           @default(0) @map("subtotal_vnd")
+  taxVnd      BigInt           @default(0) @map("tax_vnd")
+  totalVnd    BigInt           @default(0) @map("total_vnd")
+  validUntil  DateTime?        @map("valid_until") @db.Timestamptz(6)
+  notes       String?
+  ownerId     String?          @map("owner_id")
+  createdAt   DateTime         @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt   DateTime         @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  customer CrmCustomer  @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  deal     CrmDeal?     @relation(fields: [dealId], references: [id], onDelete: SetNull)
+  orders   SalesOrder[]
+
+  @@unique([tenantId, code])
+  @@index([tenantId, customerId, status])
+  @@map("sales_quotes")
+}
+
+model SalesOrder {
+  id                   String           @id @default(cuid())
+  tenantId             String           @default("qsystem-default") @map("tenant_id")
+  code                 String
+  customerId           String           @map("customer_id")
+  dealId               String?          @map("deal_id")
+  quoteId              String?          @map("quote_id")
+  title                String
+  status               SalesOrderStatus @default(DRAFT)
+  items                Json             @default("[]")
+  subtotalVnd          BigInt           @default(0) @map("subtotal_vnd")
+  taxVnd               BigInt           @default(0) @map("tax_vnd")
+  totalVnd             BigInt           @default(0) @map("total_vnd")
+  orderDate            DateTime         @default(now()) @map("order_date") @db.Timestamptz(6)
+  expectedDeliveryDate DateTime?        @map("expected_delivery_date") @db.Timestamptz(6)
+  notes                String?
+  ownerId              String?          @map("owner_id")
+  createdAt            DateTime         @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt            DateTime         @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  customer CrmCustomer    @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  deal     CrmDeal?       @relation(fields: [dealId], references: [id], onDelete: SetNull)
+  quote    SalesQuote?    @relation(fields: [quoteId], references: [id], onDelete: SetNull)
+  invoices SalesInvoice[]
+
+  @@unique([tenantId, code])
+  @@index([tenantId, customerId, status])
+  @@map("sales_orders")
+}
+
+model SalesInvoice {
+  id         String             @id @default(cuid())
+  tenantId   String             @default("qsystem-default") @map("tenant_id")
+  code       String
+  customerId String             @map("customer_id")
+  orderId    String?            @map("order_id")
+  title      String
+  status     SalesInvoiceStatus @default(UNPAID)
+  totalVnd   BigInt             @default(0) @map("total_vnd")
+  paidVnd    BigInt             @default(0) @map("paid_vnd")
+  issuedAt   DateTime           @default(now()) @map("issued_at") @db.Timestamptz(6)
+  dueAt      DateTime?          @map("due_at") @db.Timestamptz(6)
+  paidAt     DateTime?          @map("paid_at") @db.Timestamptz(6)
+  notes      String?
+  ownerId    String?            @map("owner_id")
+  createdAt  DateTime           @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt  DateTime           @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  customer CrmCustomer @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  order    SalesOrder? @relation(fields: [orderId], references: [id], onDelete: SetNull)
+
+  @@unique([tenantId, code])
+  @@index([tenantId, customerId, status])
+  @@map("sales_invoices")
+}
+
+// ---- QSupply Phase 3: Inventory (Weighted Average Cost) & Procurement (Suppliers, PR, PO) ----
+
+enum StockMovementType {
+  RECEIPT
+  ISSUE
+  ADJUSTMENT
+}
+
+enum PurchaseRequestStatus {
+  DRAFT
+  SUBMITTED
+  APPROVED
+  CONVERTED
+  REJECTED
+}
+
+enum PurchaseOrderStatus {
+  DRAFT
+  ORDERED
+  RECEIVED
+  CANCELLED
+}
+
+model Warehouse {
+  id        String   @id @default(cuid())
+  tenantId  String   @default("qsystem-default") @map("tenant_id")
+  code      String
+  name      String
+  location  String?
+  isDefault Boolean  @default(false) @map("is_default")
+  isActive  Boolean  @default(true) @map("is_active")
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  balances  InventoryBalance[]
+  movements StockMovement[]
+
+  @@unique([tenantId, code])
+  @@index([tenantId, isActive])
+  @@map("warehouses")
+}
+
+model ProductCatalogItem {
+  id           String   @id @default(cuid())
+  tenantId     String   @default("qsystem-default") @map("tenant_id")
+  sku          String
+  name         String
+  category     String   @default("Hàng hóa")
+  unit         String   @default("Cái")
+  salePriceVnd BigInt   @default(0) @map("sale_price_vnd")
+  minStockQty  Int      @default(0) @map("min_stock_qty")
+  description  String?
+  isActive     Boolean  @default(true) @map("is_active")
+  createdAt    DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt    DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  balances  InventoryBalance[]
+  movements StockMovement[]
+
+  @@unique([tenantId, sku])
+  @@index([tenantId, isActive])
+  @@map("product_catalog_items")
+}
+
+model InventoryBalance {
+  id             String   @id @default(cuid())
+  tenantId       String   @default("qsystem-default") @map("tenant_id")
+  warehouseId    String   @map("warehouse_id")
+  productId      String   @map("product_id")
+  quantityOnHand Int      @default(0) @map("quantity_on_hand")
+  avgUnitCostVnd BigInt   @default(0) @map("avg_unit_cost_vnd")
+  updatedAt      DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  warehouse Warehouse          @relation(fields: [warehouseId], references: [id], onDelete: Cascade)
+  product   ProductCatalogItem @relation(fields: [productId], references: [id], onDelete: Cascade)
+
+  @@unique([warehouseId, productId])
+  @@index([tenantId, productId])
+  @@map("inventory_balances")
+}
+
+model StockMovement {
+  id             String            @id @default(cuid())
+  tenantId       String            @default("qsystem-default") @map("tenant_id")
+  code           String
+  type           StockMovementType
+  warehouseId    String            @map("warehouse_id")
+  productId      String            @map("product_id")
+  quantityDelta  Int               @map("quantity_delta")
+  unitCostVnd    BigInt            @default(0) @map("unit_cost_vnd")
+  totalCostVnd   BigInt            @default(0) @map("total_cost_vnd")
+  balanceAfter   Int               @map("balance_after")
+  avgCostAfter   BigInt            @map("avg_cost_after")
+  referenceType  String?           @map("reference_type")
+  referenceId    String?           @map("reference_id")
+  referenceCode  String?           @map("reference_code")
+  notes          String?
+  actorId        String?           @map("actor_id")
+  createdAt      DateTime          @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  warehouse Warehouse          @relation(fields: [warehouseId], references: [id], onDelete: Cascade)
+  product   ProductCatalogItem @relation(fields: [productId], references: [id], onDelete: Cascade)
+
+  @@unique([tenantId, code])
+  @@index([tenantId, warehouseId, createdAt])
+  @@index([tenantId, productId, createdAt])
+  @@map("stock_movements")
+}
+
+model Supplier {
+  id          String   @id @default(cuid())
+  tenantId    String   @default("qsystem-default") @map("tenant_id")
+  code        String
+  name        String
+  taxCode     String?  @map("tax_code")
+  contactName String?  @map("contact_name")
+  phone       String?
+  email       String?
+  address     String?
+  notes       String?
+  isActive    Boolean  @default(true) @map("is_active")
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt   DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  purchaseOrders PurchaseOrder[]
+
+  @@unique([tenantId, code])
+  @@index([tenantId, isActive])
+  @@map("suppliers")
+}
+
+model PurchaseRequest {
+  id            String                @id @default(cuid())
+  tenantId      String                @default("qsystem-default") @map("tenant_id")
+  code          String
+  title         String
+  status        PurchaseRequestStatus @default(SUBMITTED)
+  items         Json                  @default("[]")
+  estimatedVnd  BigInt                @default(0) @map("estimated_vnd")
+  flowRequestId String?               @map("flow_request_id")
+  requesterId   String?               @map("requester_id")
+  notes         String?
+  createdAt     DateTime              @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt     DateTime              @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  purchaseOrders PurchaseOrder[]
+
+  @@unique([tenantId, code])
+  @@index([tenantId, status])
+  @@map("purchase_requests")
+}
+
+model PurchaseOrder {
+  id                String              @id @default(cuid())
+  tenantId          String              @default("qsystem-default") @map("tenant_id")
+  code              String
+  supplierId        String              @map("supplier_id")
+  purchaseRequestId String?             @map("purchase_request_id")
+  warehouseId       String?             @map("warehouse_id")
+  title             String
+  status            PurchaseOrderStatus @default(ORDERED)
+  items             Json                @default("[]")
+  totalVnd          BigInt              @default(0) @map("total_vnd")
+  expectedDate      DateTime?           @map("expected_date") @db.Timestamptz(6)
+  receivedAt        DateTime?           @map("received_at") @db.Timestamptz(6)
+  notes             String?
+  ownerId           String?             @map("owner_id")
+  createdAt         DateTime            @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt         DateTime            @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  supplier        Supplier         @relation(fields: [supplierId], references: [id], onDelete: Restrict)
+  purchaseRequest PurchaseRequest? @relation(fields: [purchaseRequestId], references: [id], onDelete: SetNull)
+
+  @@unique([tenantId, code])
+  @@index([tenantId, supplierId, status])
+  @@map("purchase_orders")
+}
+
+// ---- Phase 4: QAsset (Assets, Assignment, Maintenance & Straight-line Depreciation) & QFinance (Cashbook & Vouchers) ----
+
+enum AssetStatus {
+  AVAILABLE
+  ASSIGNED
+  MAINTENANCE
+  RETIRED
+}
+
+enum AssetMaintenanceStatus {
+  SCHEDULED
+  IN_PROGRESS
+  COMPLETED
+}
+
+enum CashAccountType {
+  CASH
+  BANK
+}
+
+enum CashVoucherType {
+  RECEIPT
+  PAYMENT
+}
+
+enum CashVoucherStatus {
+  DRAFT
+  APPROVED
+  POSTED
+  CANCELLED
+}
+
+model Asset {
+  id                         String      @id @default(cuid())
+  tenantId                   String      @default("qsystem-default") @map("tenant_id")
+  code                       String
+  name                       String
+  category                   String      @default("Thiết bị CNTT")
+  serialNumber               String?     @map("serial_number")
+  status                     AssetStatus @default(AVAILABLE)
+  purchaseDate               DateTime    @map("purchase_date") @db.Date
+  purchaseCostVnd            BigInt      @default(0) @map("purchase_cost_vnd")
+  salvageValueVnd            BigInt      @default(0) @map("salvage_value_vnd")
+  usefulLifeMonths           Int         @default(36) @map("useful_life_months")
+  accumulatedDepreciationVnd BigInt      @default(0) @map("accumulated_depreciation_vnd")
+  lastDepreciationMonth      String?     @map("last_depreciation_month")
+  assignedUserId             String?     @map("assigned_user_id")
+  assignedUserName           String?     @map("assigned_user_name")
+  assignedDepartmentName     String?     @map("assigned_department_name")
+  location                   String?
+  flowRequestId              String?     @map("flow_request_id")
+  purchaseOrderId            String?     @map("purchase_order_id")
+  notes                      String?
+  createdAt                  DateTime    @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt                  DateTime    @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  assignments     AssetAssignment[]
+  maintenanceLogs AssetMaintenanceLog[]
+
+  @@unique([tenantId, code])
+  @@index([tenantId, status])
+  @@index([tenantId, assignedUserId])
+  @@map("assets")
+}
+
+model AssetAssignment {
+  id             String    @id @default(cuid())
+  tenantId       String    @default("qsystem-default") @map("tenant_id")
+  assetId        String    @map("asset_id")
+  assigneeUserId String?   @map("assignee_user_id")
+  assigneeName   String    @map("assignee_name")
+  departmentName String?   @map("department_name")
+  assignedAt     DateTime  @default(now()) @map("assigned_at") @db.Timestamptz(6)
+  returnedAt     DateTime? @map("returned_at") @db.Timestamptz(6)
+  conditionNote  String?   @map("condition_note")
+  assignedById   String?   @map("assigned_by_id")
+  createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  asset Asset @relation(fields: [assetId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId, assetId, assignedAt])
+  @@index([tenantId, assigneeUserId])
+  @@map("asset_assignments")
+}
+
+model AssetMaintenanceLog {
+  id              String                 @id @default(cuid())
+  tenantId        String                 @default("qsystem-default") @map("tenant_id")
+  assetId         String                 @map("asset_id")
+  title           String
+  vendorName      String?                @map("vendor_name")
+  costVnd         BigInt                 @default(0) @map("cost_vnd")
+  maintenanceDate DateTime               @map("maintenance_date") @db.Date
+  status          AssetMaintenanceStatus @default(COMPLETED)
+  notes           String?
+  actorId         String?                @map("actor_id")
+  createdAt       DateTime               @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  asset Asset @relation(fields: [assetId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId, assetId, maintenanceDate])
+  @@map("asset_maintenance_logs")
+}
+
+model CashAccount {
+  id                String          @id @default(cuid())
+  tenantId          String          @default("qsystem-default") @map("tenant_id")
+  code              String
+  name              String
+  type              CashAccountType @default(CASH)
+  bankName          String?         @map("bank_name")
+  accountNumber     String?         @map("account_number")
+  openingBalanceVnd BigInt          @default(0) @map("opening_balance_vnd")
+  currentBalanceVnd BigInt          @default(0) @map("current_balance_vnd")
+  isDefault         Boolean         @default(false) @map("is_default")
+  isActive          Boolean         @default(true) @map("is_active")
+  createdAt         DateTime        @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt         DateTime        @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  vouchers CashVoucher[]
+
+  @@unique([tenantId, code])
+  @@index([tenantId, isActive])
+  @@map("cash_accounts")
+}
+
+model CashVoucher {
+  id               String            @id @default(cuid())
+  tenantId         String            @default("qsystem-default") @map("tenant_id")
+  code             String
+  type             CashVoucherType
+  status           CashVoucherStatus @default(DRAFT)
+  accountId        String            @map("account_id")
+  amountVnd        BigInt            @map("amount_vnd")
+  category         String            @default("Khác")
+  counterpartyName String?           @map("counterparty_name")
+  description      String
+  voucherDate      DateTime          @default(now()) @map("voucher_date") @db.Timestamptz(6)
+  referenceType    String?           @map("reference_type")
+  referenceId      String?           @map("reference_id")
+  referenceCode    String?           @map("reference_code")
+  createdById      String?           @map("created_by_id")
+  approvedById     String?           @map("approved_by_id")
+  approvedAt       DateTime?         @map("approved_at") @db.Timestamptz(6)
+  postedById       String?           @map("posted_by_id")
+  postedAt         DateTime?         @map("posted_at") @db.Timestamptz(6)
+  balanceAfterVnd  BigInt?           @map("balance_after_vnd")
+  notes            String?
+  createdAt        DateTime          @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt        DateTime          @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  account CashAccount @relation(fields: [accountId], references: [id], onDelete: Restrict)
+
+  @@unique([tenantId, code])
+  @@index([tenantId, accountId, voucherDate])
+  @@index([tenantId, type, status])
+  @@index([tenantId, referenceType, referenceId])
+  @@map("cash_vouchers")
 }

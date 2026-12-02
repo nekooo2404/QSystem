@@ -27,6 +27,20 @@ export class TaskController {
     return this.tasks.listTasks(await this.viewer(user), query);
   }
 
+  @Get('workflow-graph')
+  async getWorkflowGraph(
+    @CurrentUser() user: RequestViewer | undefined,
+    @Query('projectId') projectId?: string,
+    @Query('departmentId') departmentId?: string,
+    @Query('status') status?: string,
+  ) {
+    return this.tasks.getWorkflowGraph(await this.viewer(user), {
+      projectId: projectId?.trim() || undefined,
+      departmentId: departmentId?.trim() || undefined,
+      status: status?.trim() || undefined,
+    });
+  }
+
   @Post()
   @Idempotent()
   async createTask(

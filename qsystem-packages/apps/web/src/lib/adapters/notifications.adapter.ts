@@ -17,6 +17,12 @@ const ROLE_LABELS: Record<Role, string> = {
   DIRECTOR: 'Giám đốc',
   MANAGER: 'Quản lý',
   EMPLOYEE: 'Nhân viên',
+  HR: 'Nhân sự (HR)',
+  ACCOUNTANT: 'Kế toán',
+  WAREHOUSE: 'Thủ kho',
+  BUYER: 'Mua hàng',
+  ASSET_MANAGER: 'Quản lý tài sản',
+  MARKETER: 'Marketing',
 };
 
 export function formatRole(role: string): string {

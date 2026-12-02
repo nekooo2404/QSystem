@@ -109,7 +109,7 @@ export interface SocialCommentDto {
   parentId: string | null;
   authorId: string;
   authorName: string;
-  authorRole: 'DIRECTOR' | 'MANAGER' | 'EMPLOYEE';
+  authorRole: ScopeViewer['role'];
   content: string;
   mentionedUserIds: string[];
   createdAt: string;
@@ -137,7 +137,7 @@ export interface SocialPostDto {
   id: string;
   authorId: string;
   authorName: string;
-  authorRole: 'DIRECTOR' | 'MANAGER' | 'EMPLOYEE';
+  authorRole: ScopeViewer['role'];
   departmentId: string | null;
   departmentName: string | null;
   groupId: string | null;
@@ -1455,7 +1455,7 @@ export class SocialService {
         id: string;
         friendshipId: string;
         name: string;
-        role: 'DIRECTOR' | 'MANAGER' | 'EMPLOYEE';
+        role: ScopeViewer['role'];
         avatarUrl: string | null;
         departmentName: string | null;
       }> = [];
@@ -1464,7 +1464,7 @@ export class SocialService {
         user: {
           id: string;
           name: string;
-          role: 'DIRECTOR' | 'MANAGER' | 'EMPLOYEE';
+          role: ScopeViewer['role'];
           avatarUrl: string | null;
           departmentName: string | null;
         };

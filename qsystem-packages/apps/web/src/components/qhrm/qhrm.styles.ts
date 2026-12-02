@@ -363,10 +363,10 @@ export const qhrmStyles = stylex.create({
   filterSelectItem: {
     minWidth: 0,
     flexGrow: 1,
-    flexBasis: 'min(100%, 156px)',
+    flexBasis: 'min(100%, 172px)',
     '@media (min-width: 640px)': {
       flexGrow: 0,
-      flexBasis: 'auto',
+      flexBasis: '172px',
     },
   },
   rolePreviewWrap: {
@@ -380,7 +380,7 @@ export const qhrmStyles = stylex.create({
     alignItems: 'flex-end',
     justifyContent: 'space-between',
     gap: spacingVars['--spacing-3'],
-    paddingTop: spacingVars['--spacing-3'],
+    paddingTop: spacingVars['--spacing-2'],
     paddingInline: spacingVars['--spacing-5'],
     borderBottomWidth: borderVars['--border-width'],
     borderBottomStyle: 'solid',

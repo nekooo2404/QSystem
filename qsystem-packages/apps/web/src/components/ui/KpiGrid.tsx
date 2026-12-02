@@ -53,6 +53,10 @@ const styles = stylex.create({
   card: {
     minWidth: 0,
     height: '100%',
+    ':hover': {
+      borderColor: colorVars['--color-border-emphasized'],
+      boxShadow: 'var(--qs-shadow-hover)',
+    },
   },
   cardAccent: {
     borderColor: colorVars['--color-border-emphasized'],
@@ -76,12 +80,12 @@ const styles = stylex.create({
     justifyContent: 'center',
     width: '32px',
     height: '32px',
-    borderRadius: radiusVars['--radius-element'],
+    borderRadius: '8px',
     borderWidth: borderVars['--border-width'],
     borderStyle: 'solid',
     borderColor: colorVars['--color-border'],
-    backgroundColor: colorVars['--color-accent-muted'],
-    color: colorVars['--color-icon-accent'],
+    backgroundColor: colorVars['--color-background-muted'],
+    color: colorVars['--color-icon-secondary'],
     flexShrink: 0,
   },
   iconTileSuccess: {
@@ -107,8 +111,8 @@ const styles = stylex.create({
     flexWrap: 'wrap',
   },
   value: {
-    lineHeight: 1.15,
-    letterSpacing: '-0.02em',
+    lineHeight: 1.12,
+    letterSpacing: '-0.03em',
     overflowWrap: 'break-word',
     maxWidth: '100%',
   },

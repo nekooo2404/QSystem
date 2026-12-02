@@ -89,7 +89,7 @@ export class OrganizationController {
       await this.viewer(user),
       id,
       parseBody<{
-        role?: 'DIRECTOR' | 'MANAGER' | 'EMPLOYEE';
+        role?: RequestViewer['role'];
         status?: 'ACTIVE' | 'SUSPENDED' | 'DEACTIVATED';
         jobTitle?: string | null;
         departmentId?: string | null;

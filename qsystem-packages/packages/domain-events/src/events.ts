@@ -137,6 +137,97 @@ export const BackgroundJobCompletedPayloadSchema = z.object({
 });
 export type BackgroundJobCompletedPayload = z.infer<typeof BackgroundJobCompletedPayloadSchema>;
 
+export const FlowRequestCreatedPayloadSchema = z.object({
+  requestId: z.string().min(1),
+  code: z.string().min(1),
+  category: z.string().min(1),
+  title: z.string().min(1),
+  requesterId: z.string().min(1),
+  amountVnd: z.number().nonnegative().nullable().optional(),
+});
+export type FlowRequestCreatedPayload = z.infer<typeof FlowRequestCreatedPayloadSchema>;
+
+export const FlowRequestDecidedPayloadSchema = z.object({
+  requestId: z.string().min(1),
+  code: z.string().min(1),
+  category: z.string().min(1),
+  requesterId: z.string().min(1),
+  actorId: z.string().min(1),
+  action: z.enum(['APPROVE', 'REJECT', 'CANCEL']),
+  status: z.enum(['IN_PROGRESS', 'APPROVED', 'REJECTED', 'CANCELLED']),
+  amountVnd: z.number().nonnegative().nullable().optional(),
+});
+export type FlowRequestDecidedPayload = z.infer<typeof FlowRequestDecidedPayloadSchema>;
+
+export const SalesOrderConfirmedPayloadSchema = z.object({
+  orderId: z.string().min(1),
+  code: z.string().min(1),
+  customerId: z.string().min(1),
+  totalVnd: z.number().nonnegative(),
+  actorId: z.string().min(1),
+});
+export type SalesOrderConfirmedPayload = z.infer<typeof SalesOrderConfirmedPayloadSchema>;
+
+export const SalesInvoicePaidPayloadSchema = z.object({
+  invoiceId: z.string().min(1),
+  code: z.string().min(1),
+  customerId: z.string().min(1),
+  amountPaidVnd: z.number().positive(),
+  totalPaidVnd: z.number().nonnegative(),
+  totalVnd: z.number().nonnegative(),
+  status: z.enum(['PARTIAL', 'PAID']),
+  actorId: z.string().min(1),
+});
+export type SalesInvoicePaidPayload = z.infer<typeof SalesInvoicePaidPayloadSchema>;
+
+export const StockMovementPostedPayloadSchema = z.object({
+  movementId: z.string().min(1),
+  code: z.string().min(1),
+  type: z.enum(['RECEIPT', 'ISSUE', 'ADJUSTMENT']),
+  warehouseId: z.string().min(1),
+  productId: z.string().min(1),
+  quantityDelta: z.number().int(),
+  balanceAfter: z.number().int().nonnegative(),
+  avgCostAfter: z.number().nonnegative(),
+  referenceType: z.string().nullable().optional(),
+  referenceId: z.string().nullable().optional(),
+  actorId: z.string().min(1),
+});
+export type StockMovementPostedPayload = z.infer<typeof StockMovementPostedPayloadSchema>;
+
+export const PurchaseOrderReceivedPayloadSchema = z.object({
+  purchaseOrderId: z.string().min(1),
+  code: z.string().min(1),
+  supplierId: z.string().min(1),
+  warehouseId: z.string().min(1),
+  totalVnd: z.number().nonnegative(),
+  actorId: z.string().min(1),
+});
+export type PurchaseOrderReceivedPayload = z.infer<typeof PurchaseOrderReceivedPayloadSchema>;
+
+export const AssetAssignedPayloadSchema = z.object({
+  assetId: z.string().min(1),
+  code: z.string().min(1),
+  name: z.string().min(1),
+  assigneeUserId: z.string().nullable().optional(),
+  assigneeName: z.string().min(1),
+  actorId: z.string().min(1),
+});
+export type AssetAssignedPayload = z.infer<typeof AssetAssignedPayloadSchema>;
+
+export const CashVoucherPostedPayloadSchema = z.object({
+  voucherId: z.string().min(1),
+  code: z.string().min(1),
+  type: z.enum(['RECEIPT', 'PAYMENT']),
+  accountId: z.string().min(1),
+  amountVnd: z.number().positive(),
+  balanceAfterVnd: z.number(),
+  referenceType: z.string().nullable().optional(),
+  referenceId: z.string().nullable().optional(),
+  actorId: z.string().min(1),
+});
+export type CashVoucherPostedPayload = z.infer<typeof CashVoucherPostedPayloadSchema>;
+
 export const DOMAIN_EVENT_SCHEMAS = {
   'TaskCreated.v1': TaskCreatedPayloadSchema,
   'TaskAssigned.v1': TaskAssignedPayloadSchema,
@@ -149,6 +240,14 @@ export const DOMAIN_EVENT_SCHEMAS = {
   'LeaveReviewed.v1': LeaveReviewedPayloadSchema,
   'BackgroundJobRequested.v1': BackgroundJobRequestedPayloadSchema,
   'BackgroundJobCompleted.v1': BackgroundJobCompletedPayloadSchema,
+  'FlowRequestCreated.v1': FlowRequestCreatedPayloadSchema,
+  'FlowRequestDecided.v1': FlowRequestDecidedPayloadSchema,
+  'SalesOrderConfirmed.v1': SalesOrderConfirmedPayloadSchema,
+  'SalesInvoicePaid.v1': SalesInvoicePaidPayloadSchema,
+  'StockMovementPosted.v1': StockMovementPostedPayloadSchema,
+  'PurchaseOrderReceived.v1': PurchaseOrderReceivedPayloadSchema,
+  'AssetAssigned.v1': AssetAssignedPayloadSchema,
+  'CashVoucherPosted.v1': CashVoucherPostedPayloadSchema,
 } as const;
 
 export type KnownDomainEventType = keyof typeof DOMAIN_EVENT_SCHEMAS;

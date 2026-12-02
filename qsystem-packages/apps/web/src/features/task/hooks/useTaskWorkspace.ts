@@ -105,7 +105,7 @@ export function useTaskWorkspace(initialView?: ViewId) {
   const [me, setMe] = React.useState<{
     id?: string;
     name?: string;
-    role?: 'DIRECTOR' | 'MANAGER' | 'EMPLOYEE';
+    role?: string;
   }>(() => (sessionMe ? { id: sessionMe.id, name: sessionMe.name, role: sessionMe.role } : {}));
   const writes = React.useRef(new Set<string>());
   const [pendingIds, setPendingIds] = React.useState(new Set<string>());
@@ -227,7 +227,7 @@ export function useTaskWorkspace(initialView?: ViewId) {
 
     const mePromise = sessionMe
       ? Promise.resolve({ id: sessionMe.id, name: sessionMe.name, role: sessionMe.role })
-      : apiFetch<{ id: string; name: string; role?: 'DIRECTOR' | 'MANAGER' | 'EMPLOYEE' }>('/api/me').catch(() => ({}));
+      : apiFetch<{ id: string; name: string; role?: string }>('/api/me').catch(() => ({}));
 
     Promise.all([
       apiFetch<Department[]>('/api/org/departments').catch(() => []),
@@ -244,7 +244,7 @@ export function useTaskWorkspace(initialView?: ViewId) {
       if (Array.isArray(packages)) setWorkPackages(packages);
       if (Array.isArray(tagList)) setTags(tagList);
       if (meRes && typeof meRes === 'object') {
-        setMe(meRes as { id?: string; name?: string; role?: 'DIRECTOR' | 'MANAGER' | 'EMPLOYEE' });
+        setMe(meRes as { id?: string; name?: string; role?: string });
       }
       if (overviewRes && typeof overviewRes.total === 'number') {
         setAnalyticsOverview(overviewRes);
