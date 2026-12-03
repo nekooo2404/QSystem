@@ -1,0 +1,43 @@
+name: Deploy to 192.168.1.102
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+concurrency:
+  group: deploy-192.168.1.102
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: self-hosted
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Sync source to /home/dev/QSystem
+        run: |
+          rsync -a --delete \
+            --exclude='.git' \
+            --exclude='qsystem-packages/infra/deploy-192.168.1.102/.env.192.168.1.102' \
+            --exclude='qsystem-packages/infra/deploy-192.168.1.102/Caddyfile' \
+            --exclude='qsystem-packages/infra/deploy-192.168.1.102/secrets/' \
+            "${{ github.workspace }}/" /home/dev/QSystem/
+
+      - name: Rebuild and restart web, api, worker
+        working-directory: /home/dev/QSystem/qsystem-packages/infra/deploy-192.168.1.102
+        run: |
+          docker compose -p infra \
+            --env-file .env.192.168.1.102 \
+            -f ../docker-compose.yml \
+            -f ../docker-compose.prod.yml \
+            -f docker-compose.192.168.1.102.yml \
+            build web api worker
+          docker compose -p infra \
+            --env-file .env.192.168.1.102 \
+            -f ../docker-compose.yml \
+            -f ../docker-compose.prod.yml \
+            -f docker-compose.192.168.1.102.yml \
+            up -d --no-deps web api worker
