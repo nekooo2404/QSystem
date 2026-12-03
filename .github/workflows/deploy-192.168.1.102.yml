@@ -21,9 +21,7 @@ jobs:
         run: |
           rsync -a --delete \
             --exclude='.git' \
-            --exclude='qsystem-packages/infra/deploy-192.168.1.102/.env.192.168.1.102' \
-            --exclude='qsystem-packages/infra/deploy-192.168.1.102/Caddyfile' \
-            --exclude='qsystem-packages/infra/deploy-192.168.1.102/secrets/' \
+            --exclude='qsystem-packages/infra/deploy-192.168.1.102/' \
             "${{ github.workspace }}/" /home/dev/QSystem/
 
       - name: Rebuild and restart web, api, worker
