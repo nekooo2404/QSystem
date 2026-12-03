@@ -76,6 +76,7 @@ export const PurchaseLineItemSchema = z.object({
 export type PurchaseLineItemInput = z.infer<typeof PurchaseLineItemSchema>;
 
 export const CreatePurchaseRequestSchema = z.object({
+  projectId: z.string().min(1).optional(),
   title: z.string().trim().min(2).max(200),
   items: z.array(PurchaseLineItemSchema).min(1).max(100),
   flowRequestId: z.string().min(1).nullable().optional(),

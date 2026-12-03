@@ -4,6 +4,7 @@ import {
   CreateProductCatalogItemSchema,
   CreatePurchaseOrderSchema,
   CreatePurchaseRequestSchema,
+  PurchaseLineItemSchema,
   CreateStockMovementSchema,
   CreateSupplierSchema,
   CreateWarehouseSchema,
@@ -621,6 +622,10 @@ export class SupplyService {
     };
   }
 
+  async purchaseCatalog(viewer:ScopeViewer) {
+    return this.prisma.withIdentity(viewer,async tx => ({items:await tx.$queryRaw<{id:string;sku:string;name:string;unit:string}[]>`SELECT * FROM app_purchase_catalog()`}));
+  }
+
   async listPurchaseRequests(viewer: ScopeViewer) {
     this.assertSupplyReadRole(viewer);
     const rows = await this.prisma.runAsUser(viewer, (tx) =>
@@ -649,8 +654,20 @@ export class SupplyService {
     const input = parseOrBadRequest(CreatePurchaseRequestSchema, raw);
     const tenantId = this.tenantIdOf(viewer);
     const estimatedVnd = input.items.reduce((sum, i) => sum + i.quantity * i.unitCostVnd, 0);
+    if (!Number.isSafeInteger(estimatedVnd)) throw error('INVALID_INPUT','Giá trị dự toán vượt giới hạn',HttpStatus.BAD_REQUEST);
 
-    const row = await this.prisma.runAsUser(viewer, async (tx) => {
+    const row = await this.prisma.withIdentity(viewer, async (tx) => {
+      if(input.projectId){
+        const catalog=await tx.$queryRaw<{id:string;sku:string;name:string}[]>`SELECT * FROM app_purchase_catalog()`;
+        for(const line of input.items){
+          const product=catalog.find(p=>p.id===line.productId);
+          if(!product)throw error('INVALID_INPUT','Vật tư không tồn tại trong danh mục',HttpStatus.BAD_REQUEST);
+          line.name=product.name;line.sku=product.sku;
+        }
+      }
+      if (input.projectId && !await tx.project.findUnique({ where: { id: input.projectId, OR: [{tenantId:tenantId},...(tenantId===DEFAULT_TENANT_ID?[{tenantId:null}]:[])] } })) {
+        throw error('NOT_FOUND', 'Không tìm thấy dự án', HttpStatus.NOT_FOUND);
+      }
       const created = await tx.purchaseRequest.create({
         data: {
           tenantId,
@@ -661,6 +678,7 @@ export class SupplyService {
           estimatedVnd: BigInt(estimatedVnd),
           flowRequestId: input.flowRequestId ?? null,
           requesterId: viewer.id,
+          projectId: input.projectId ?? null,
           notes: input.notes ?? null,
         },
       });
@@ -690,20 +708,48 @@ export class SupplyService {
     };
   }
 
-  async approvePurchaseRequest(viewer: ScopeViewer, id: string) {
+  async approvePurchaseRequest(viewer: ScopeViewer, id: string, raw?: unknown) {
     this.assertBuyerWriteRole(viewer);
     const updated = await this.prisma.runAsUser(viewer, async (tx) => {
-      const existing = await tx.purchaseRequest.findUnique({ where: { id } });
+      const existing = await tx.purchaseRequest.findUnique({ where: { id, tenantId:this.tenantIdOf(viewer) } });
       if (!existing) throw error('NOT_FOUND', 'Không tìm thấy yêu cầu mua hàng', HttpStatus.NOT_FOUND);
-      const row = await tx.purchaseRequest.update({
-        where: { id },
-        data: { status: 'APPROVED' },
+      if (viewer.role === 'MANAGER' && (!existing.requesterId || !await tx.user.findFirst({where:{id:existing.requesterId,departmentId:{in:viewer.managedDepartmentIds}},select:{id:true}}))) {
+        throw error('FORBIDDEN','Không thuộc phòng ban phụ trách',HttpStatus.FORBIDDEN);
+      }
+      if (existing.requesterId === viewer.id || existing.status !== 'SUBMITTED') {
+        throw error('INVALID_TRANSITION', 'Đề xuất phải chờ duyệt và do người khác phê duyệt', HttpStatus.CONFLICT);
+      }
+      const input = raw && typeof raw === 'object' ? raw as {action?:unknown;items?:unknown} : {};
+      if (input.action !== undefined && input.action !== 'APPROVE' && input.action !== 'REJECT') throw error('INVALID_INPUT','Thao tác không hợp lệ',HttpStatus.BAD_REQUEST);
+      const status = input.action === 'REJECT' ? 'REJECTED' : 'APPROVED';
+      let items: PurchaseLineItemInput[] | undefined;
+      let estimatedVnd: bigint | undefined;
+      if (input.items !== undefined) {
+        if (!existing.projectId || status !== 'APPROVED') throw error('INVALID_INPUT','Chỉ chỉnh sửa đề xuất dự án trước khi duyệt',HttpStatus.BAD_REQUEST);
+        items = parseOrBadRequest(PurchaseLineItemSchema.array().min(1).max(100),input.items);
+        // The buyer may correct quantities/costs, but product identity is authoritative.
+        const catalog = await tx.productCatalogItem.findMany({where:{tenantId:this.tenantIdOf(viewer),isActive:true},select:{id:true,sku:true,name:true}});
+        for (const item of items) {
+          const product=catalog.find(p=>p.id===item.productId);
+          if (!product) throw error('INVALID_INPUT','Vật tư không hợp lệ',HttpStatus.BAD_REQUEST);
+          item.name=product.name;item.sku=product.sku;
+        }
+        const amount=items.reduce((sum,i)=>sum+i.quantity*i.unitCostVnd,0);
+        if (!Number.isSafeInteger(amount)) throw error('INVALID_INPUT','Giá trị dự toán vượt giới hạn',HttpStatus.BAD_REQUEST);
+        estimatedVnd=BigInt(amount);
+      }
+      const claimed = await tx.purchaseRequest.updateMany({
+        where: { id, status: 'SUBMITTED' }, data: { status, ...(items ? {items:items as unknown as Prisma.InputJsonValue,estimatedVnd} : {}) },
       });
+      if (!claimed.count) throw error('CONFLICT', 'Đề xuất đã được xử lý', HttpStatus.CONFLICT);
+      const row = await tx.purchaseRequest.findUniqueOrThrow({ where: { id } });
       await this.audit.writeAuditInTx(tx, {
         actorId: viewer.id,
-        action: 'APPROVE',
+        action: status==='REJECTED'?'REJECT':'APPROVE',
         entity: 'PurchaseRequest',
         entityId: id,
+        oldData: {status:existing.status,items:existing.items},
+        newData: {status,items:row.items},
       });
       return row;
     });
@@ -752,10 +798,11 @@ export class SupplyService {
 
     const row = await this.prisma.runAsUser(viewer, async (tx) => {
       if (input.purchaseRequestId) {
-        await tx.purchaseRequest.updateMany({
-          where: { id: input.purchaseRequestId },
+        const claimed = await tx.purchaseRequest.updateMany({
+          where: { id: input.purchaseRequestId, status: 'APPROVED' },
           data: { status: 'CONVERTED' },
         });
+        if (!claimed.count) throw error('CONFLICT', 'Chỉ chuyển đề xuất đã duyệt thành đơn mua', HttpStatus.CONFLICT);
       }
       const created = await tx.purchaseOrder.create({
         data: {

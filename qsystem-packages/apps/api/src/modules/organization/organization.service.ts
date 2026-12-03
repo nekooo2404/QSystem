@@ -143,7 +143,8 @@ export class OrganizationService {
   }
 
   async listUsers(viewer: ScopeViewer) {
-    const rows = await this.client(viewer).user.findMany({
+    const client = viewer.role === 'HR' ? this.prisma.forIdentity(viewer.id) : this.client(viewer);
+    const rows = await client.user.findMany({
       orderBy: { email: 'asc' },
       select: {
         id: true,

@@ -148,6 +148,7 @@ model User {
   organizedEvents             SocialEvent[]              @relation("SocialEventOrganizer")
   socialEventRsvps            SocialEventRsvp[]          @relation("SocialEventRsvpUser")
   hrmProfile                  HrmEmployeeProfile?        @relation("HrmProfileUser")
+  hrmDecisions HrmDecision[]
   hrmContracts                HrmContract[]              @relation("HrmContractUser")
   hrmDocuments                HrmDocument[]              @relation("HrmDocumentUser")
   hrmOvertimeRequests         HrmOvertimeRequest[]       @relation("HrmOvertimeUser")
@@ -196,6 +197,11 @@ model Project {
   version     Int      @default(1)
   createdAt   DateTime @default(now()) @map("created_at")
   updatedAt   DateTime @updatedAt @map("updated_at")
+
+  methodology String @default("WATERFALL")
+  archived Boolean @default(false)
+  milestones Json @default("[]")
+  budgetVnd Int @default(0) @map("budget_vnd")
 
   owner        User          @relation("ProjectOwner", fields: [ownerId], references: [id], onDelete: Restrict)
   workPackages WorkPackage[]
@@ -304,6 +310,8 @@ model Task {
   priority           String      @default("NORMAL")
   flow               String?
   dueDate            String      @map("due_date")
+  startDate          String?     @map("start_date")
+  estimatedHours     Float?      @map("estimated_hours")
   assigneeId         String?     @map("assignee_id")
   assigneeName       String      @map("assignee_name")
   ownerId            String      @map("owner_id")
@@ -1148,6 +1156,10 @@ enum HrmContractType {
 }
 
 enum HrmContractStatus {
+  DRAFT
+  SUBMITTED
+  APPROVED
+  REJECTED
   ACTIVE
   EXPIRED
   TERMINATED
@@ -1163,6 +1175,10 @@ model HrmEmployeeProfile {
   nationalIdIssuedPlace String?   @map("national_id_issued_place")
   taxCode               String?   @map("tax_code")
   socialInsuranceNo     String?   @map("social_insurance_no")
+  insuranceExpiresAt DateTime? @map("insurance_expires_at") @db.Date
+  benefitsSummary String? @map("benefits_summary")
+  workHistory String? @map("work_history")
+  educationHistory String? @map("education_history")
   bankName              String?   @map("bank_name")
   bankAccount           String?   @map("bank_account")
   bankBranch            String?   @map("bank_branch")
@@ -1187,7 +1203,7 @@ model HrmContract {
   userId        String            @map("user_id")
   contractNo    String            @map("contract_no")
   type          HrmContractType   @default(FIXED_TERM)
-  status        HrmContractStatus @default(ACTIVE)
+  status        HrmContractStatus @default(DRAFT)
   startDate     DateTime          @map("start_date") @db.Date
   endDate       DateTime?         @map("end_date") @db.Date
   baseSalaryVnd Int               @map("base_salary_vnd")
@@ -1195,6 +1211,9 @@ model HrmContract {
   workLocation  String?           @map("work_location")
   notes         String?
   createdById   String            @map("created_by_id")
+  approvedById String? @map("approved_by_id")
+  signedDocumentId String? @map("signed_document_id")
+  signedAt DateTime? @map("signed_at")
   createdAt     DateTime          @default(now()) @map("created_at")
   updatedAt     DateTime          @updatedAt @map("updated_at")
 
@@ -1656,6 +1675,7 @@ model HrmPerformanceGoal {
   selfScore    Float?      @map("self_score")
   managerScore Float?      @map("manager_score")
   notes        String?
+  sourceProjectId String? @map("source_project_id")
   createdAt    DateTime    @default(now()) @map("created_at")
   updatedAt    DateTime    @updatedAt @map("updated_at")
 
@@ -2249,6 +2269,7 @@ model PurchaseRequest {
   estimatedVnd  BigInt                @default(0) @map("estimated_vnd")
   flowRequestId String?               @map("flow_request_id")
   requesterId   String?               @map("requester_id")
+  projectId     String?               @map("project_id")
   notes         String?
   createdAt     DateTime              @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt     DateTime              @updatedAt @map("updated_at") @db.Timestamptz(6)
@@ -2424,6 +2445,8 @@ model CashVoucher {
   counterpartyName String?           @map("counterparty_name")
   description      String
   voucherDate      DateTime          @default(now()) @map("voucher_date") @db.Timestamptz(6)
+  projectId        String?           @map("project_id")
+  taskId           String?           @map("task_id")
   referenceType    String?           @map("reference_type")
   referenceId      String?           @map("reference_id")
   referenceCode    String?           @map("reference_code")
@@ -2444,4 +2467,26 @@ model CashVoucher {
   @@index([tenantId, type, status])
   @@index([tenantId, referenceType, referenceId])
   @@map("cash_vouchers")
+}
+
+model HrmDecision {
+  id String @id @default(cuid())
+  userId String @map("user_id")
+  code String
+  type String
+  title String
+  effectiveDate String @map("effective_date")
+  status String @default("DRAFT")
+  notes String?
+  jobTitle String? @map("job_title")
+  departmentId String? @map("department_id")
+  createdById String @map("created_by_id")
+  approvedById String? @map("approved_by_id")
+  appliedAt DateTime? @map("applied_at")
+  version Int @default(1)
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+  user User @relation(fields:[userId], references:[id], onDelete:Restrict)
+  @@index([userId, status])
+  @@map("hrm_decisions")
 }

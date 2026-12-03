@@ -28,12 +28,14 @@ export class ReportingEventConsumer implements DomainEventConsumer {
   }
 
   async handle(event: DomainEventEnvelope): Promise<void> {
+    const prefix = `report:${event.metadata.tenantId}:`;
     if (event.eventType.startsWith('Task')) {
-      await this.cache.delByPrefix('report:tasks:');
+      await this.cache.delByPrefix(prefix + 'tasks:');
     } else if (event.eventType.startsWith('Crm')) {
-      await this.cache.delByPrefix('report:crm:');
+      await this.cache.delByPrefix(prefix + 'crm:');
     } else if (event.eventType.startsWith('Leave')) {
-      await this.cache.delByPrefix('report:hrm:');
+      await this.cache.delByPrefix(prefix + 'hrm:');
     }
+    await this.cache.delByPrefix(prefix + 'executive:');
   }
 }

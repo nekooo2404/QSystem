@@ -173,7 +173,9 @@ describe('HRM Phase 1 (Profiles, Contracts, Org Chart) & Phase 2 (Shifts, OT VN 
         allowanceVnd: 2000000,
       })
       .expect(201);
-    expect(contractRes.body.status).toBe('ACTIVE');
+    expect(contractRes.body.status).toBe('DRAFT');
+    // Payroll fixture represents a pre-existing, already effective contract.
+    await ownerPrisma.hrmContract.update({ where: { id: contractRes.body.id }, data: { status: 'ACTIVE' } });
 
     // Org chart contains department and employee
     const chartRes = await request(server)

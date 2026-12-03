@@ -17,7 +17,6 @@ import type { HrmContractType, MeResponse } from '@qsystem/contracts';
 import { DetailDrawer, EmptyState, LoadingSkeleton, toast } from '../ui';
 import { qhrmStyles } from './qhrm.styles';
 import {
-  addHrmDocument,
   createHrmContract,
   deleteHrmDocument,
   formatVnd,
@@ -28,8 +27,7 @@ import {
   updateHrmEmployeeProfile,
   type HrmEmployeeDetail,
 } from '../../lib/adapters/hrm.adapter';
-import { uploadSocialMediaFile } from '../../lib/adapters/social.adapter';
-import { ApiError } from '../../lib/api/client';
+import { ApiError, apiFetch } from '../../lib/api/client';
 import { humanizeApiError } from '../../lib/errors/humanize';
 
 function errMsg(err: unknown): string {
@@ -92,7 +90,8 @@ export function HrmEmployeeProfileDrawer({
   const [docTitle, setDocTitle] = React.useState('');
   const [uploadingDoc, setUploadingDoc] = React.useState(false);
 
-  const canManage = me.role === 'DIRECTOR' || me.role === 'MANAGER';
+  const canManage = me.role === 'DIRECTOR' || me.role === 'HR';
+  const [docCategory,setDocCategory] = React.useState('OTHER');
 
   const loadDetail = React.useCallback((id: string) => {
     setLoading(true);
@@ -197,16 +196,17 @@ export function HrmEmployeeProfileDrawer({
     if (!file || !userId) return;
     setUploadingDoc(true);
     try {
-      const uploaded = await uploadSocialMediaFile(file);
-      const doc = await addHrmDocument(userId, {
-        title: docTitle.trim() || file.name,
-        category: 'OTHER',
-        fileUrl: uploaded.url,
-        fileName: uploaded.fileName,
-        mimeType: uploaded.mimeType,
-        sizeBytes: uploaded.sizeBytes,
+      const reservation = await apiFetch<{id:string;uploadUrl:string}>(`/api/org/hrm/profiles/${encodeURIComponent(userId)}/documents/presign`, {
+        method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({title:docTitle.trim()||file.name,category:docCategory,fileName:file.name,mimeType:file.type,sizeBytes:file.size}),
       });
-      setDetail((cur) => (cur ? { ...cur, documents: [doc, ...cur.documents] } : cur));
+      try {
+        const response = await fetch(reservation.uploadUrl,{method:'PUT',body:file,headers:{'Content-Type':file.type}});
+        if (!response.ok) throw new Error('Không tải được tệp');
+      } catch (err) {
+        await deleteHrmDocument(reservation.id).catch(()=>{});
+        throw err;
+      }
+      setDetail(await getHrmEmployeeDetail(userId));
       setDocTitle('');
       toast.success('Đã tải lên tài liệu nhân sự');
     } catch (err) {
@@ -493,6 +493,7 @@ export function HrmEmployeeProfileDrawer({
               {canManage ? (
                 <div {...stylex.props(qhrmStyles.rowWrapSm)}>
                   <div {...stylex.props(qhrmStyles.flexGrowField)}>
+                    <Selector label="Loại tài liệu" value={docCategory} onChange={setDocCategory} options={[{value:'OTHER',label:'Tài liệu khác'},{value:'CONTRACT',label:'Hợp đồng đã ký'},{value:'ID_CARD',label:'Giấy tờ định danh'},{value:'DEGREE',label:'Bằng cấp'},{value:'CERTIFICATE',label:'Chứng chỉ'}]}/>
                     <TextInput
                       type="text"
                       size="sm"
@@ -528,17 +529,9 @@ export function HrmEmployeeProfileDrawer({
                 detail.documents.map((doc) => (
                   <Card key={doc.id} padding={3}>
                     <HStack justify="between" align="center" gap={2}>
-                      <a
-                        href={doc.fileUrl}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        {...stylex.props(qhrmStyles.inlineTitleRow)}
-                      >
-                        <FileText size={15} aria-hidden="true" />
-                        <Text as="span" size="sm" weight="medium" color="primary">
-                          {doc.title}
-                        </Text>
-                      </a>
+                      <Button label={doc.title} icon={<FileText size={15} aria-hidden="true"/>} variant="ghost" size="sm" isDisabled={doc.fileUrl !== 'PRIVATE'}
+                        onClick={() => void apiFetch<{url:string}>(`/api/org/hrm/documents/${doc.id}/download`).then(r=>window.location.assign(r.url)).catch(err=>toast.error(errMsg(err)))}/>
+                      {doc.fileUrl === 'LEGACY_BLOCKED' && <Text color="secondary" size="sm">Cần tải lại vào kho riêng tư</Text>}
                       {canManage ? (
                         <Button
                           type="button"

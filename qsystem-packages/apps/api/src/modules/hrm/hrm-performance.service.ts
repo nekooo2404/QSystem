@@ -256,7 +256,26 @@ export class HrmPerformanceService {
     },
   };
 
-  private formatReview(
+  // Derived from the same task records used by QTask; do not let manual updates
+  // inflate progress for linked goals. Finalized reviews retain their snapshot.
+  private async deriveGoalProgress<T extends {sourceProjectId:string|null;progressPct:number}>(viewer:ScopeViewer,userId:string,cycleId:string,status:string,goals:T[]):Promise<T[]> {
+    if (status==='FINALIZED'||!goals.some(g=>g.sourceProjectId)) return goals;
+    return this.prisma.withIdentity(viewer.id,async tx=>{
+      const cycle=await tx.hrmReviewCycle.findUnique({where:{id:cycleId},select:{startDate:true,endDate:true}});
+      if(!cycle)return goals;
+      const ids=Array.from(new Set(goals.flatMap(g=>g.sourceProjectId?[g.sourceProjectId]:[])));
+      const groups=await tx.task.groupBy({by:['projectId','status'],where:{assigneeId:userId,projectId:{in:ids},dueDate:{gte:cycle.startDate,lte:cycle.endDate}},_count:{_all:true}});
+      return goals.map(g=>{
+        if(!g.sourceProjectId)return g;
+        const rows=groups.filter(row=>row.projectId===g.sourceProjectId);
+        const total=rows.reduce((sum,row)=>sum+row._count._all,0);
+        const done=rows.find(row=>row.status==='Hoàn thành')?._count._all??0;
+        return {...g,progressPct:total?Math.round(done/total*100):0};
+      });
+    });
+  }
+
+  private async formatReview(
     viewer: ScopeViewer,
     r: {
       id: string;
@@ -285,6 +304,7 @@ export class HrmPerformanceService {
         targetMetric: string;
         weightPct: number;
         progressPct: number;
+        sourceProjectId: string | null;
         selfScore: number | null;
         managerScore: number | null;
         notes: string | null;
@@ -327,7 +347,7 @@ export class HrmPerformanceService {
       developmentPlan: r.developmentPlan,
       submittedAt: r.submittedAt ? r.submittedAt.toISOString() : null,
       finalizedAt: r.finalizedAt ? r.finalizedAt.toISOString() : null,
-      goals: r.goals,
+      goals: await this.deriveGoalProgress(viewer, r.userId, r.cycleId, r.status, r.goals),
       peerFeedbacks: r.peerFeedbacks.map((fb) => {
         // Mask anonymous 360 feedback whenever the review subject views their own review (Employee OR Manager)
         const maskAnonymous =
@@ -388,7 +408,7 @@ export class HrmPerformanceService {
     const publicUserNames = new Map(fbUsers.map((u) => [u.id, u.name]));
 
     return {
-      reviews: reviews.map((r) => this.formatReview(viewer, r, publicUserNames)),
+      reviews: await Promise.all(reviews.map((r) => this.formatReview(viewer, r, publicUserNames))),
       peerTargets: peerReviews.map((pr) => ({
         reviewId: pr.id,
         cycleId: pr.cycleId,
@@ -432,12 +452,16 @@ export class HrmPerformanceService {
       );
     }
 
+    if(input.sourceProjectId){
+      if(!await this.prisma.forIdentity(viewer.id).project.findUnique({where:{id:input.sourceProjectId},select:{id:true}}))throw new HttpException('Không tìm thấy dự án',HttpStatus.BAD_REQUEST);
+    }
     await this.prisma.forIdentity(viewer.id).hrmPerformanceGoal.create({
       data: {
         reviewId,
         type: input.type,
         title: input.title,
         targetMetric: input.targetMetric,
+        sourceProjectId: input.sourceProjectId ?? null,
         weightPct: input.weightPct,
         progressPct: input.progressPct,
         notes: input.notes ?? null,
@@ -471,6 +495,7 @@ export class HrmPerformanceService {
         HttpStatus.CONFLICT,
       );
     }
+    if(goal.sourceProjectId && input.progressPct !== undefined) throw new HttpException('Tiến độ được lấy tự động từ QTask',HttpStatus.CONFLICT);
     if (input.managerScore !== undefined && !isMgr) {
       throw new HttpException(
         { code: 'FORBIDDEN', message: 'Only reviewers can set manager goal scores' },
@@ -600,7 +625,10 @@ export class HrmPerformanceService {
       }
     }
 
-    const updated = await this.prisma.forIdentity(viewer.id).hrmPerformanceReview.update({
+    const linkedGoals = input.finalize ? await this.deriveGoalProgress(viewer,review.userId,review.cycleId,review.status,review.goals) : [];
+    const updated = await this.prisma.withIdentity(viewer.id,async tx=>{
+      for(const goal of linkedGoals) if(goal.sourceProjectId) await tx.hrmPerformanceGoal.update({where:{id:goal.id},data:{progressPct:goal.progressPct}});
+      return tx.hrmPerformanceReview.update({
       where: { id: reviewId },
       data: {
         status: nextStatus,
@@ -615,6 +643,7 @@ export class HrmPerformanceService {
         ...(input.developmentPlan !== undefined ? { developmentPlan: input.developmentPlan } : {}),
       },
       include: this.reviewInclude,
+      });
     });
 
     if (input.finalize) {

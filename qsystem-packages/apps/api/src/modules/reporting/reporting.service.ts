@@ -368,7 +368,7 @@ export class ReportingService {
     ]);
     const overdue = tasks.overdue;
     const pendingApprovals = tasks.byStatus['Chờ duyệt'] ?? 0;
-    const activeWorkload = tasks.workload.reduce((sum, row) => sum + row.active, 0);
+    const activeWorkload = tasks.total - (tasks.byStatus['Hoàn thành'] ?? 0);
     const pendingLeaves = hrm?.attendanceAndLeave.pendingLeaves ?? 0;
     const expiringContracts = hrm?.contracts.expiringSoon30Days.length ?? 0;
     const scope = viewer.role === 'DIRECTOR' ? 'COMPANY' : viewer.role === 'MANAGER' ? 'DEPARTMENT' : 'SELF';

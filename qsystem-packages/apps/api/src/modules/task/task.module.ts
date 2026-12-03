@@ -1,5 +1,6 @@
 import { Module } from '@nestjs/common';
 import { IamModule } from '../../iam';
+import { ProjectOperationsService } from './application/project-operations.service';
 import { ProjectService } from './application/project.service';
 import { TagService } from './application/tag.service';
 import { TaskAccessHelper } from './application/task-access.helper';
@@ -23,6 +24,7 @@ import { TaskController } from './presentation/task.controller';
     TaskDependencyService,
     TaskService,
     ProjectService,
+    ProjectOperationsService,
     TagService,
   ],
   exports: [TaskService, ProjectService, TagService],

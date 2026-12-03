@@ -45,6 +45,7 @@ import { formatRole } from '../../lib/adapters/notifications.adapter';
 import { getLocalDateIso } from '../../lib/date';
 import { EmptyState, ErrorState, KpiGrid, LoadingSkeleton, PageHeader, toast } from '../ui';
 import { CreateUserModal } from './CreateUserModal';
+import { RecordsPanel } from '../../features/hrm';
 import { HrmEmployeeProfileDrawer } from './HrmEmployeeProfileDrawer';
 import { HrmOrgChart } from './HrmOrgChart';
 
@@ -403,7 +404,8 @@ type OrgMuc =
   | 'bang-luong'
   | 'tuyen-dung'
   | 'hieu-suat'
-  | 'bao-cao';
+  | 'bao-cao'
+  | 'ho-so';
 
 const MUC_META: Record<
   OrgMuc,
@@ -451,6 +453,7 @@ const MUC_META: Record<
     cardPrefix: 'Hiệu suất',
     badge: 'KPI/OKR & Đào tạo',
   },
+  'ho-so': { heading:'Hợp đồng & quyết định',sub:'Quy trình và cảnh báo',cardPrefix:'Hồ sơ',badge:'QHRM' },
   'bao-cao': {
     heading: 'Báo cáo & Phân tích HRM',
     sub: 'Dashboard chỉ số nhân sự tổng hợp và quản trị lưu trữ dữ liệu',
@@ -641,6 +644,7 @@ export function QhrmDirectory({ me }: { me: MeResponse }) {
     rawMuc === 'bang-luong' ||
     rawMuc === 'tuyen-dung' ||
     rawMuc === 'hieu-suat' ||
+    rawMuc === 'ho-so' ||
     rawMuc === 'bao-cao'
       ? rawMuc
       : null;
@@ -1406,6 +1410,8 @@ export function QhrmDirectory({ me }: { me: MeResponse }) {
   if (activeMuc === 'hieu-suat') {
     return <QhrmPerformance me={me} users={usersForStore} />;
   }
+
+  if (activeMuc === 'ho-so') return <><RecordsPanel me={me} departments={departments} onProfile={setHrmProfileUserId}/><HrmEmployeeProfileDrawer userId={hrmProfileUserId} me={me} onClose={()=>setHrmProfileUserId(null)}/></>;
 
   if (activeMuc === 'bao-cao') {
     return <QhrmAnalytics me={me} />;

@@ -21,6 +21,8 @@ export const CreateCashAccountSchema = z.object({
 export type CreateCashAccountInput = z.infer<typeof CreateCashAccountSchema>;
 
 export const CreateCashVoucherSchema = z.object({
+  projectId: z.string().min(1).optional(),
+  taskId: z.string().min(1).optional(),
   type: CashVoucherTypeSchema,
   accountId: z.string().trim().min(1).optional(),
   amountVnd: z.number().int().positive('Số tiền phải lớn hơn 0'),

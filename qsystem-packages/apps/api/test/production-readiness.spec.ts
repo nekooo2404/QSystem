@@ -294,6 +294,21 @@ describe('Production Readiness: Hardening, QTask, Missing APIs & RLS', () => {
       .expect(403);
 
     // Manager A creates two tasks in Dept A for pagination & filter tests
+    // Supplying an in-scope task department must not make an inaccessible recipient eligible.
+    await request(app.getHttpServer())
+      .post('/org/tasks')
+      .set('Authorization', `Bearer ${managerToken}`)
+      .send({
+        what: `Giao sai nguoi ${runId}`,
+        who: employeeBId,
+        when: '2026-11-25',
+        where: 'QTask',
+        assigneeId: employeeBId,
+        departmentId: deptAId,
+        projectId,
+      })
+      .expect(403);
+
     const mgrCreate1 = await request(app.getHttpServer())
       .post('/org/tasks')
       .set('Authorization', `Bearer ${managerToken}`)
@@ -311,6 +326,19 @@ describe('Production Readiness: Hardening, QTask, Missing APIs & RLS', () => {
       .expect(201);
     const taskA1Id = mgrCreate1.body.task.id as string;
     createdTaskIds.push(taskA1Id);
+
+    // The same scope rule applies to workload transfers of existing work.
+    await request(app.getHttpServer())
+      .patch(`/org/tasks/${taskA1Id}`)
+      .set('Authorization', `Bearer ${managerToken}`)
+      .send({ assigneeId: employeeBId })
+      .expect(403);
+    await request(app.getHttpServer())
+      .patch(`/org/tasks/${taskA1Id}`)
+      .set('Authorization', `Bearer ${empAToken}`)
+      .send({ assigneeId: employeeBId })
+      .expect(403);
+    expect((await ownerPrisma.task.findUniqueOrThrow({ where: { id: taskA1Id } })).assigneeId).toBe(employeeAId);
 
     const mgrCreate2 = await request(app.getHttpServer())
       .post('/org/tasks')

@@ -45,6 +45,7 @@ import {
   type StoredProjectItem,
   type StoredProjectTab,
 } from './qtask.storage';
+import { ProjectOperationsPanel, WorkloadPanel } from '../../features/task';
 import { qtaskStyles } from './qtask.styles';
 
 type ProjectTab = StoredProjectTab;
@@ -197,7 +198,8 @@ export function ProjectsView() {
   );
   const [projects, setProjects] = React.useState<ProjectItem[]>(() => baseSampleProjects);
   const [tab, setTab] = React.useState<ProjectTab>('all');
-  const [layout, setLayout] = React.useState<'grid' | 'list'>('grid');
+  const [layout, setLayout] = React.useState<'grid' | 'list'>('list');
+  const [showWorkload, setShowWorkload] = React.useState(false);
   const [filterOpen, setFilterOpen] = React.useState(false);
   const [statusFilter, setStatusFilter] = React.useState('');
   const [creating, setCreating] = React.useState(false);
@@ -227,8 +229,10 @@ export function ProjectsView() {
         id: string;
         name: string;
         description: string | null;
+        archived?: boolean;
+        milestones?: ProjectItem['milestones'];
         workPackages?: { status: string; progress: number }[];
-        tasks?: { id: string; status: string; assigneeName?: string | null }[];
+        tasks?: { id: string; status: string; assigneeName?: string | null; dueDate?: string }[];
       }[]
     >('/api/org/projects', { useCache: true })
       .then((rows) => {
@@ -249,9 +253,9 @@ export function ProjectsView() {
               : pkgs.filter((pkg) => pkg.status === 'COMPLETED').length;
             const progress = totalTasks === 0 ? 0 : Math.round((doneTasks / totalTasks) * 100);
             const category: ProjectItem['category'] =
-              totalTasks > 0 && progress >= 100 ? 'done' : 'active';
+              row.archived ? 'archived' : totalTasks > 0 && progress >= 100 ? 'done' : 'active';
             const statusLabel =
-              totalTasks > 0 && progress >= 100
+              row.archived ? 'Đã lưu trữ' : totalTasks > 0 && progress >= 100
                 ? 'Hoàn thành'
                 : progress >= 85
                   ? 'Sắp hoàn thành'
@@ -259,7 +263,7 @@ export function ProjectsView() {
                     ? 'Đang triển khai'
                     : 'Chưa bắt đầu';
             const badgeVariant: ProjectItem['badgeVariant'] =
-              totalTasks > 0 && progress >= 85 ? 'green' : totalTasks > 0 ? 'blue' : 'amber';
+              taskRows?.some(t => t.status !== 'Hoàn thành' && t.dueDate && t.dueDate < addLocalDaysIso(0)) ? 'amber' : totalTasks > 0 && progress >= 85 ? 'green' : 'blue';
             const memberInitials = taskRows
               ? Array.from(
                   new Set(taskRows.map((t) => toMemberInitials(t.assigneeName)).filter(Boolean)),
@@ -277,7 +281,7 @@ export function ProjectsView() {
               totalTasks,
               members: memberInitials,
               category,
-              milestones: [],
+              milestones: row.milestones ?? [],
             } satisfies ProjectItem;
           }),
         );
@@ -517,6 +521,8 @@ export function ProjectsView() {
     closeCreateModal();
   }
 
+  if (showWorkload) return <WorkloadPanel onBack={() => setShowWorkload(false)} />;
+
   if (skeletonLoading) {
     return (
       <section aria-label="Dự án" {...stylex.props(qtaskStyles.page)}>
@@ -579,6 +585,7 @@ export function ProjectsView() {
         subtitle="Tổng quan danh mục dự án, tiến độ và nhóm phụ trách"
         actions={
           <>
+            <Button variant="secondary" label="Phân bổ công việc" onClick={() => setShowWorkload(true)} />
             <Popover
               isOpen={filterOpen}
               onOpenChange={setFilterOpen}
@@ -860,11 +867,13 @@ export function ProjectsView() {
         onOpenChange={(nextOpen) => {
           if (!nextOpen) closeDetailModal();
         }}
-        width={560}
+        width={projectsAvailable ? 560 : 1100}
         padding={5}
         purpose="info"
       >
-        {selectedProject ? (
+        {selectedProject && !projectsAvailable ? (
+          <Layout header={<DialogHeader title={selectedProject.name} subtitle={selectedProject.description} onOpenChange={next => { if (!next) closeDetailModal(); }} hasDivider />} content={<LayoutContent padding={4}><ProjectOperationsPanel id={selectedProject.id} onChanged={() => setReloadTick(tick => tick+1)} /></LayoutContent>} />
+        ) : selectedProject ? (
           <Layout
             header={
               <DialogHeader

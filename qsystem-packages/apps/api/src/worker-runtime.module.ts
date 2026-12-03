@@ -1,4 +1,4 @@
-import { Inject, Module, OnModuleInit } from '@nestjs/common';
+import { Inject, Module, OnModuleInit, OnModuleDestroy } from '@nestjs/common';
 import type { BackgroundJob } from '@prisma/client';
 import { HealthModule } from './health';
 import { IamModule } from './iam';
@@ -14,6 +14,7 @@ import { TaskModule } from './modules/task';
 import { WorkflowModule } from './modules/workflow';
 import { NotifyModule } from './notify';
 import { AbilitiesFactory } from './common/abilities.factory';
+import { PrismaService } from './prisma/prisma.service';
 import { HrmPayrollService } from './modules/hrm';
 import { OrgModule } from './org';
 import { SearchModule } from './search';
@@ -40,8 +41,11 @@ import { SearchSyncWorker } from './search';
     SearchModule,
   ],
 })
-export class WorkerRuntimeModule implements OnModuleInit {
+export class WorkerRuntimeModule implements OnModuleInit, OnModuleDestroy {
+  private reminderTimer: ReturnType<typeof setInterval> | undefined;
+  private reminderRunning = false;
   constructor(
+    @Inject(PrismaService) private readonly prisma: PrismaService,
     @Inject(BackgroundJobsService) private readonly jobs: BackgroundJobsService,
     @Inject(AbilitiesFactory) private readonly abilities: AbilitiesFactory,
     @Inject(ReportingService) private readonly reporting: ReportingService,
@@ -50,7 +54,19 @@ export class WorkerRuntimeModule implements OnModuleInit {
     @Inject(HrmPayrollService) private readonly payroll: HrmPayrollService,
   ) {}
 
+  onModuleDestroy(): void { if(this.reminderTimer)clearInterval(this.reminderTimer); }
   onModuleInit(): void {
+    const runReminders=async()=>{
+      if(this.reminderRunning)return;
+      this.reminderRunning=true;
+      try{await this.prisma.$queryRaw`SELECT app_hrm_reminders()`;}
+      catch(error){console.warn('HRM reminder sweep failed:',error instanceof Error?error.message:'unknown');}
+      finally{this.reminderRunning=false;}
+    };
+    void runReminders();
+    this.reminderTimer=setInterval(()=>void runReminders(),60*60*1000);
+    this.reminderTimer.unref();
+
     this.jobs.registerHandler('REPORT_EXPORT', async (job: BackgroundJob) => {
       const viewer = await this.abilities.resolveViewer({ id: job.actorId, role: 'EMPLOYEE' });
       const payload = (job.payload && typeof job.payload === 'object'

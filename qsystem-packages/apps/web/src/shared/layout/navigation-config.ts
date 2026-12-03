@@ -88,6 +88,7 @@ export const MODULE_NAV_BY_ID: Record<ModuleId, { navLabel: string; nav: NavItem
     navLabel: 'Điều hướng',
     nav: [
       { label: 'Tổng quan', href: '/org?muc=tong-quan', icon: Home, match: '/org?tong-quan' },
+      { label: 'Hợp đồng & Quyết định', href: '/org?muc=ho-so', icon: FileText, match: '/org?ho-so' },
       { label: 'Danh bạ nhân sự', href: '/org', icon: UserRound, match: '/org' },
       { label: 'Phòng ban', href: '/org?muc=phong-ban', icon: Building2, match: '/org?phong-ban' },
       { label: 'Chấm công', href: '/org?muc=cham-cong', icon: Clock, match: '/org?cham-cong' },

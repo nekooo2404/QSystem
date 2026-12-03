@@ -1,5 +1,7 @@
 import { Module } from '@nestjs/common';
 import { IamModule } from '../../iam';
+import { HrmRecordsController } from './hrm-records.controller';
+import { HrmRecordsService } from './hrm-records.service';
 import { HrmAnalyticsController } from './hrm-analytics.controller';
 import { HrmAnalyticsService } from './hrm-analytics.service';
 import { HrmAttendanceController } from './hrm-attendance.controller';
@@ -20,6 +22,7 @@ import { HrmCoreService } from './hrm-core.service';
 @Module({
   imports: [IamModule],
   controllers: [
+    HrmRecordsController,
     HrmCoreController,
     HrmProfilesController,
     HrmAttendanceController,
@@ -30,6 +33,7 @@ import { HrmCoreService } from './hrm-core.service';
     HrmAnalyticsController,
   ],
   providers: [
+    HrmRecordsService,
     HrmCoreService,
     HrmProfilesService,
     HrmAttendanceService,

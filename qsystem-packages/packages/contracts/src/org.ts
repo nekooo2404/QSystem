@@ -46,12 +46,12 @@ export type CreateUserInput = z.infer<typeof CreateUserSchema>;
 export const HrmContractTypeSchema = z.enum(['PROBATION', 'FIXED_TERM', 'INDEFINITE', 'SEASONAL']);
 export type HrmContractType = z.infer<typeof HrmContractTypeSchema>;
 
-export const HrmContractStatusSchema = z.enum(['ACTIVE', 'EXPIRED', 'TERMINATED']);
+export const HrmContractStatusSchema = z.enum(['DRAFT', 'SUBMITTED', 'APPROVED', 'REJECTED', 'ACTIVE', 'EXPIRED', 'TERMINATED']);
 export type HrmContractStatus = z.infer<typeof HrmContractStatusSchema>;
 
 const OptionalDateYmd = z
   .string()
-  .regex(/^\d{4}-\d{2}-\d{2}$/, 'Invalid YYYY-MM-DD date')
+  .date()
   .nullable()
   .optional();
 
@@ -64,6 +64,10 @@ export const UpdateHrmProfileSchema = z.object({
   nationalIdIssuedPlace: z.string().trim().max(160).nullable().optional(),
   taxCode: z.string().trim().max(30).nullable().optional(),
   socialInsuranceNo: z.string().trim().max(30).nullable().optional(),
+  insuranceExpiresAt: OptionalDateYmd,
+  benefitsSummary: z.string().trim().max(2000).nullable().optional(),
+  workHistory: z.string().trim().max(5000).nullable().optional(),
+  educationHistory: z.string().trim().max(5000).nullable().optional(),
   bankName: z.string().trim().max(120).nullable().optional(),
   bankAccount: z.string().trim().max(50).nullable().optional(),
   bankBranch: z.string().trim().max(120).nullable().optional(),
@@ -79,7 +83,7 @@ export type UpdateHrmProfileInput = z.infer<typeof UpdateHrmProfileSchema>;
 export const CreateHrmContractSchema = z.object({
   contractNo: z.string().trim().min(1).max(60),
   type: HrmContractTypeSchema.default('FIXED_TERM'),
-  startDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Invalid YYYY-MM-DD date'),
+  startDate: z.string().date(),
   endDate: OptionalDateYmd,
   baseSalaryVnd: z.coerce.number().int().min(0).max(2_000_000_000),
   allowanceVnd: z.coerce.number().int().min(0).max(500_000_000).default(0),
@@ -90,6 +94,8 @@ export type CreateHrmContractInput = z.infer<typeof CreateHrmContractSchema>;
 
 export const UpdateHrmContractStatusSchema = z.object({
   status: HrmContractStatusSchema,
+  signedDocumentId: z.string().min(1).optional(),
+  attestExternalSignature: z.literal(true).optional(),
 });
 export type UpdateHrmContractStatusInput = z.infer<typeof UpdateHrmContractStatusSchema>;
 
@@ -124,7 +130,7 @@ export const HrmRequestStatusSchema = z.enum(['PENDING', 'APPROVED', 'REJECTED']
 export type HrmRequestStatus = z.infer<typeof HrmRequestStatusSchema>;
 
 export const CreateHrmOvertimeSchema = z.object({
-  date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Invalid YYYY-MM-DD date'),
+  date: z.string().date(),
   startTime: TimeHm,
   endTime: TimeHm,
   dayType: HrmOvertimeDayTypeSchema.default('WEEKDAY'),
@@ -149,7 +155,7 @@ export const UpdateHrmLeaveBalanceSchema = z.object({
 export type UpdateHrmLeaveBalanceInput = z.infer<typeof UpdateHrmLeaveBalanceSchema>;
 
 export const CreateHrmHolidaySchema = z.object({
-  date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Invalid YYYY-MM-DD date'),
+  date: z.string().date(),
   name: z.string().trim().min(2).max(160),
   paidDays: z.coerce.number().int().min(1).max(10).default(1),
   isStatutory: z.boolean().default(false),
@@ -293,7 +299,7 @@ export const CreateHrmOnboardingPlanSchema = z.object({
   userId: z.string().min(1),
   type: HrmLifecycleTypeSchema.default('ONBOARDING'),
   title: z.string().trim().min(2).max(180).optional(),
-  startDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Invalid YYYY-MM-DD date'),
+  startDate: z.string().date(),
   targetDate: OptionalDateYmd,
   mentorId: z.string().min(1).nullable().optional(),
   notes: z.string().trim().max(1000).nullable().optional(),
@@ -369,8 +375,8 @@ export type HrmEnrollmentStatus = z.infer<typeof HrmEnrollmentStatusSchema>;
 export const CreateHrmReviewCycleSchema = z.object({
   name: z.string().trim().min(2).max(160),
   periodLabel: z.string().trim().min(2).max(40),
-  startDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Invalid YYYY-MM-DD date'),
-  endDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Invalid YYYY-MM-DD date'),
+  startDate: z.string().date(),
+  endDate: z.string().date(),
   description: z.string().trim().max(1000).nullable().optional(),
   autoSeedEmployees: z.boolean().default(true),
 });
@@ -384,6 +390,7 @@ export const UpdateHrmReviewCycleSchema = z.object({
 export type UpdateHrmReviewCycleInput = z.infer<typeof UpdateHrmReviewCycleSchema>;
 
 export const CreateHrmGoalSchema = z.object({
+  sourceProjectId: z.string().min(1).nullable().optional(),
   type: HrmGoalTypeSchema.default('KPI'),
   title: z.string().trim().min(2).max(200),
   targetMetric: z.string().trim().min(2).max(240),
@@ -524,6 +531,8 @@ export const CreateTaskSchema = TaskPayload4WSchema.extend({
   status: TaskStatusSchema.optional(),
   priority: TaskPrioritySchema.optional(),
   dueDate: z.string().min(1).optional(),
+  startDate: z.string().date().nullable().optional(),
+  estimatedHours: z.number().positive().max(10000).nullable().optional(),
   assigneeId: z.string().min(1).optional(),
   assigneeName: z.string().min(1).optional(),
   departmentId: z.string().nullable().optional(),
@@ -548,6 +557,8 @@ export const UpdateTaskSchema = z
     status: TaskStatusSchema.optional(),
     priority: TaskPrioritySchema.optional(),
     dueDate: z.string().min(1).optional(),
+    startDate: z.string().date().nullable().optional(),
+    estimatedHours: z.number().positive().max(10000).nullable().optional(),
     assigneeId: z.string().nullable().optional(),
     assigneeName: z.string().min(1).optional(),
     departmentId: z.string().nullable().optional(),
@@ -652,13 +663,29 @@ export const CreateWorkPackageSchema = z.object({
 });
 export type CreateWorkPackageInput = z.infer<typeof CreateWorkPackageSchema>;
 
-export const CreateProjectSchema = z.object({
+export const ProjectMethodologySchema = z.enum(['WATERFALL', 'AGILE', 'HYBRID']);
+export const ProjectMilestoneSchema = z.object({
+  id: z.string().min(1).max(100),
+  title: z.string().trim().min(1).max(200),
+  due: z.string().date(),
+  done: z.boolean(),
+});
+export const ProjectPlanSchema = z.object({
+  methodology: ProjectMethodologySchema.optional(),
+  archived: z.boolean().optional(),
+  milestones: z.array(ProjectMilestoneSchema).max(100).refine(
+    rows => new Set(rows.map(row => row.id)).size === rows.length,
+    'Duplicate milestone IDs',
+  ).optional(),
+  budgetVnd: z.number().int().min(0).max(2_000_000_000).optional(),
+});
+export const CreateProjectSchema = ProjectPlanSchema.extend({
   name: z.string().min(1),
   description: z.string().optional(),
 });
 export type CreateProjectInput = z.infer<typeof CreateProjectSchema>;
 
-export const UpdateProjectSchema = z.object({
+export const UpdateProjectSchema = ProjectPlanSchema.extend({
   name: z.string().min(1).optional(),
   description: z.string().nullable().optional(),
   version: z.coerce.number().int().min(1).optional(),
@@ -675,3 +702,23 @@ export const UpdateWorkPackageSchema = z.object({
   version: z.coerce.number().int().min(1).optional(),
 });
 export type UpdateWorkPackageInput = z.infer<typeof UpdateWorkPackageSchema>;
+
+export const CreateHrmDecisionSchema = z.object({
+  userId: z.string().min(1), code: z.string().trim().min(1).max(80),
+  type: z.enum(['REWARD','DISCIPLINE','TRANSFER','APPOINTMENT','OTHER']),
+  title: z.string().trim().min(1).max(200),
+  effectiveDate: z.string().date(), notes: z.string().trim().max(2000).optional(),
+  jobTitle: z.string().trim().max(120).optional(),
+  departmentId: z.string().min(1).optional(),
+});
+export const TransitionHrmDecisionSchema = z.object({
+  action: z.enum(['SUBMIT','APPROVE','REJECT','APPLY']),
+  version: z.number().int().positive(),
+});
+export const PresignHrmDocumentSchema = z.object({
+  title: z.string().trim().min(1).max(160),
+  category: z.enum(['ID_CARD','CONTRACT','DEGREE','CERTIFICATE','OTHER']),
+  fileName: z.string().trim().min(1).max(255),
+  mimeType: z.enum(['application/pdf','image/jpeg','image/png','application/vnd.openxmlformats-officedocument.wordprocessingml.document']),
+  sizeBytes: z.number().int().positive().max(20*1024*1024),
+});

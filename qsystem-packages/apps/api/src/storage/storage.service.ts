@@ -151,6 +151,7 @@ export class StorageService {
       throw new InvalidBucketError(input.bucket);
     }
     const key = input.key;
+    if (key.startsWith('hrm-private/')) throw new InvalidKeyError();
     // An empty key presigns the bucket root and permanently blocks it via
     // the (bucket,key) unique constraint; cap the length before any write.
     if (typeof key !== 'string' || key.trim().length === 0 || key.length > 1024) {

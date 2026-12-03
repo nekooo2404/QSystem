@@ -6,3 +6,5 @@ export { TaskListCollection } from './components/TaskListCollection';
 export { TaskWorkflowCanvas } from './components/TaskWorkflowCanvas';
 export { useTaskWorkspace } from './hooks/useTaskWorkspace';
 export * from './types/task-workspace.types';
+export { ProjectOperationsPanel } from './components/ProjectOperationsPanel';
+export { WorkloadPanel } from './components/WorkloadPanel';
