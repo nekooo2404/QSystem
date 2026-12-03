@@ -42,6 +42,25 @@ export class TaskService {
     return this.repo.scoped(viewer);
   }
 
+  /** A scoped lookup cannot distinguish another department's user from a missing user. */
+  private assertAccessibleAssignee(
+    viewer: ScopeViewer,
+    assignee: { id: string; departmentId: string | null } | null,
+  ): void {
+    if (!assignee) {
+      if (viewer.role === 'DIRECTOR') {
+        throw taskError('BAD_REQUEST', 'Unknown assignee', HttpStatus.BAD_REQUEST);
+      }
+      throw taskError('FORBIDDEN', 'Insufficient permission to assign this user', HttpStatus.FORBIDDEN);
+    }
+    if (
+      viewer.role === 'MANAGER' && assignee.id !== viewer.id &&
+      (!assignee.departmentId || !viewer.managedDepartmentIds.includes(assignee.departmentId))
+    ) {
+      throw taskError('FORBIDDEN', 'Cannot assign task outside managed departments', HttpStatus.FORBIDDEN);
+    }
+  }
+
   private async assertValidParentTask(
     viewer: ScopeViewer,
     taskId: string | null,
@@ -205,7 +224,12 @@ export class TaskService {
           select: { id: true, name: true, email: true, departmentId: true, status: true },
         })
       : null;
-    if (body.assigneeId && (!matchedAssignee || matchedAssignee.status !== 'ACTIVE')) throw taskError('INVALID_INPUT','Người nhận không còn hoạt động',HttpStatus.BAD_REQUEST);
+    if (body.assigneeId || matchedAssignee) {
+      this.assertAccessibleAssignee(viewer, matchedAssignee);
+      if (matchedAssignee?.status !== 'ACTIVE') {
+        throw taskError('INVALID_INPUT', 'Người nhận không còn hoạt động', HttpStatus.BAD_REQUEST);
+      }
+    }
     if (!body.parentTaskId && viewer.role === 'MANAGER' && matchedAssignee?.id === viewer.id) {
       throw taskError(
         'FORBIDDEN',
@@ -420,26 +444,23 @@ export class TaskService {
 
     const nextDepartmentId = body.departmentId !== undefined ? body.departmentId : existing.departmentId;
     const nextAssigneeId = body.assigneeId !== undefined ? body.assigneeId : existing.assigneeId;
+    if (viewer.role === 'EMPLOYEE' && body.assigneeId !== undefined && body.assigneeId !== existing.assigneeId) {
+      throw taskError('FORBIDDEN', 'Employees cannot reassign tasks', HttpStatus.FORBIDDEN);
+    }
+    if (existing.flow === 'DIRECT' && viewer.role === 'MANAGER') {
+      throw taskError('FLOW2_MONITOR_ONLY', 'Direct-flow tasks are monitor-only for managers', HttpStatus.FORBIDDEN);
+    }
     const nextAssignee = nextAssigneeId
       ? await this.client(viewer).user.findUnique({
           where: { id: nextAssigneeId },
           select: { id: true, name: true, email: true, departmentId: true, status: true },
         })
       : null;
-    if (body.assigneeId !== undefined && body.assigneeId !== existing.assigneeId && nextAssignee?.status !== 'ACTIVE') {
+    if (nextAssigneeId) {
+      this.assertAccessibleAssignee(viewer, nextAssignee);
+    }
+    if (nextAssigneeId && body.assigneeId !== undefined && body.assigneeId !== existing.assigneeId && nextAssignee?.status !== 'ACTIVE') {
       throw taskError('BAD_REQUEST', 'Người nhận không còn hoạt động', HttpStatus.BAD_REQUEST);
-    }
-    if (nextAssigneeId && !nextAssignee) {
-      throw taskError('BAD_REQUEST', 'Unknown assignee', HttpStatus.BAD_REQUEST);
-    }
-    if (viewer.role === 'EMPLOYEE' && body.assigneeId !== undefined && body.assigneeId !== existing.assigneeId) {
-      throw taskError('FORBIDDEN', 'Employees cannot reassign tasks', HttpStatus.FORBIDDEN);
-    }
-    if (viewer.role === 'MANAGER' && nextAssignee?.departmentId && !viewer.managedDepartmentIds.includes(nextAssignee.departmentId)) {
-      throw taskError('FORBIDDEN', 'Cannot assign task outside managed departments', HttpStatus.FORBIDDEN);
-    }
-    if (existing.flow === 'DIRECT' && viewer.role === 'MANAGER') {
-      throw taskError('FLOW2_MONITOR_ONLY', 'Direct-flow tasks are monitor-only for managers', HttpStatus.FORBIDDEN);
     }
     if (body.flow !== undefined && body.flow !== existing.flow && viewer.role !== 'DIRECTOR') {
       throw taskError('FORBIDDEN', 'Only DIRECTOR may change task flow', HttpStatus.FORBIDDEN);
