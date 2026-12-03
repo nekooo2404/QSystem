@@ -1,0 +1,1 @@
+ALTER TABLE hrm_contracts ALTER COLUMN status SET DEFAULT 'DRAFT';

@@ -71,9 +71,9 @@ export function readStoredPreference(): ThemePreference {
   try {
     const raw = localStorage.getItem(THEME_STORAGE_KEY);
     if (raw === 'light' || raw === 'dark' || raw === 'system') return raw;
-    return 'dark';
+    return 'light';
   } catch {
-    return 'dark';
+    return 'light';
   }
 }
 
@@ -153,8 +153,8 @@ export interface ThemeProviderProps {
 
 export function ThemeProvider({
   children,
-  initialPreference = 'dark',
-  initialTheme = 'dark',
+  initialPreference = 'light',
+  initialTheme = 'light',
   initialPreset = 'qsystem',
   initialTextScale = 'normal',
 }: ThemeProviderProps) {

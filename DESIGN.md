@@ -86,7 +86,7 @@ Chủ đề `qsystemTheme` (`apps/web/src/themes/qsystem.ts`) kế thừa `stone
 | `--color-error` / `--color-text-red` | `#B91C1C` | Cân bằng OKLCH AA | Từ chối, Lưu giữ pháp lý, Hành động xóa |
 | `--color-info` / `--color-text-blue` | `#2C568F` | Cân bằng OKLCH AA | Thông tin, Đã chốt, Đang diễn ra |
 
-- **Chế độ hiển thị (`apps/web/src/lib/theme.tsx`):** Mặc định `'dark'` + preset `'qsystem'`; hỗ trợ `'dark' | 'light' | 'system'` và 3 preset `'qsystem' | 'stone' | 'neutral'` với thẻ xem trước giao diện (dùng `color-scheme: only light / only dark` kèm nền và chữ tường minh) tại `/setting` cùng script chặn FOUC (`THEME_SCRIPT`) và `:root { color-scheme: light dark; }`.
+- **Chế độ hiển thị (`apps/web/src/lib/theme.tsx`):** Mặc định `'light'` + preset `'qsystem'`; hỗ trợ `'dark' | 'light' | 'system'` và 3 preset `'qsystem' | 'stone' | 'neutral'` với thẻ xem trước giao diện (dùng `color-scheme: only light / only dark` kèm nền và chữ tường minh) tại `/setting` cùng script chặn FOUC (`THEME_SCRIPT`) và `:root { color-scheme: light dark; }`.
 - **Quy tắc bắt buộc:** Chỉ sử dụng token `--color-*` hợp lệ trong `src/themes/qsystem.css`. Tuyệt đối không dùng biến không tồn tại (`--astryx-*`, `--color-border-subtle`) hay mã màu hex cứng từ nền tảng ngoài.
 
 ---

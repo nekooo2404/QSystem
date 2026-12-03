@@ -109,6 +109,10 @@ export const HRM_CONTRACT_TYPE_LABELS: Record<HrmContractType, string> = {
 };
 
 export const HRM_CONTRACT_STATUS_LABELS: Record<HrmContractStatus, string> = {
+  DRAFT: 'Bản nháp',
+  SUBMITTED: 'Chờ duyệt',
+  APPROVED: 'Chờ ký',
+  REJECTED: 'Từ chối',
   ACTIVE: 'Đang hiệu lực',
   EXPIRED: 'Hết hạn',
   TERMINATED: 'Đã chấm dứt',
@@ -895,6 +899,7 @@ export interface HrmReviewCycleItem {
 }
 
 export interface HrmPerformanceGoalItem {
+  sourceProjectId?: string | null;
   id: string;
   reviewId: string;
   type: HrmGoalType;
@@ -1084,6 +1089,7 @@ export async function listHrmPerformanceReviews(cycleId?: string): Promise<{
 export async function addHrmGoal(
   reviewId: string,
   payload: {
+    sourceProjectId?: string | null;
     type: HrmGoalType;
     title: string;
     targetMetric: string;

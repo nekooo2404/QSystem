@@ -8,6 +8,7 @@ import {
 import { CurrentUser } from '../../../iam';
 import type { RequestViewer } from '../../../iam';
 import { AbilitiesFactory } from '../../../common/abilities.factory';
+import { ProjectOperationsService } from '../application/project-operations.service';
 import { ProjectService } from '../application/project.service';
 
 function parseBody<T>(
@@ -27,6 +28,7 @@ function parseBody<T>(
 @Controller(['api/v1', 'org'])
 export class ProjectController {
   constructor(
+    @Inject(ProjectOperationsService) private readonly operations: ProjectOperationsService,
     @Inject(ProjectService) private readonly projects: ProjectService,
     @Inject(AbilitiesFactory) private readonly abilities: AbilitiesFactory,
   ) {}
@@ -73,6 +75,16 @@ export class ProjectController {
   @Get('projects')
   async listProjects(@CurrentUser() user: RequestViewer | undefined) {
     return this.projects.listProjects(await this.viewer(user));
+  }
+
+  @Get('projects/:id/operations')
+  async operationsOverview(@CurrentUser() user: RequestViewer | undefined, @Param('id') id: string) {
+    return this.operations.overview(await this.viewer(user), id);
+  }
+
+  @Get('workload')
+  async workload(@CurrentUser() user: RequestViewer | undefined, @Query('from') from?: string, @Query('to') to?: string) {
+    return this.operations.workload(await this.viewer(user), from, to);
   }
 
   @Post('projects')

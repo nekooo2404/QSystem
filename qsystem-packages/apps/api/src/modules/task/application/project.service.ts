@@ -31,15 +31,18 @@ export class ProjectService {
   }
 
   async listProjects(viewer: ScopeViewer) {
-    return this.client(viewer).project.findMany({
+    const rows = await this.client(viewer).project.findMany({
       orderBy: { createdAt: 'desc' },
       include: {
         workPackages: true,
         tasks: {
-          select: { id: true, status: true, assigneeName: true },
+          select: { id: true, status: true, assigneeName: true, dueDate: true },
         },
       },
     });
+    return rows.map(({ budgetVnd, ...project }) => ({
+      ...project, ...(viewer.role === 'DIRECTOR' || project.ownerId === viewer.id ? { budgetVnd } : {}),
+    }));
   }
 
   async createProject(viewer: ScopeViewer, raw: unknown) {
@@ -58,8 +61,12 @@ export class ProjectService {
         data: {
           name: parsed.data.name.trim(),
           description: parsed.data.description?.trim() || null,
+          methodology: parsed.data.methodology,
+          archived: parsed.data.archived,
+          milestones: parsed.data.milestones,
+          budgetVnd: parsed.data.budgetVnd,
           ownerId: viewer.id,
-          tenantId: null,
+          tenantId: viewer.tenantId ?? null,
         },
       });
       await this.audit.writeAuditInTx(tx, {
@@ -75,11 +82,8 @@ export class ProjectService {
 
   private assertProjectWrite(viewer: ScopeViewer, existing: { id: string; ownerId: string } | null) {
     if (!existing) throw taskError('NOT_FOUND', 'Project not found', HttpStatus.NOT_FOUND);
-    if (viewer.role === 'EMPLOYEE' && existing.ownerId !== viewer.id) {
-      throw taskError('FORBIDDEN', 'Insufficient permission for project', HttpStatus.FORBIDDEN);
-    }
-    if (viewer.role === 'MANAGER' && existing.ownerId !== viewer.id) {
-      throw taskError('FORBIDDEN', 'Only the project owner may edit this project', HttpStatus.FORBIDDEN);
+    if (viewer.role !== 'DIRECTOR' && !(viewer.role === 'MANAGER' && existing.ownerId === viewer.id)) {
+      throw taskError('FORBIDDEN','Chỉ giám đốc hoặc quản lý sở hữu dự án được chỉnh sửa',HttpStatus.FORBIDDEN);
     }
   }
 
@@ -101,12 +105,20 @@ export class ProjectService {
         data: {
           ...(body.name !== undefined ? { name: body.name.trim() } : {}),
           ...(body.description !== undefined ? { description: body.description?.trim() || null } : {}),
+          ...(body.methodology !== undefined ? { methodology: body.methodology } : {}),
+          ...(body.archived !== undefined ? { archived: body.archived } : {}),
+          ...(body.milestones !== undefined ? { milestones: body.milestones } : {}),
+          ...(body.budgetVnd !== undefined ? { budgetVnd: body.budgetVnd } : {}),
           version: { increment: 1 },
         },
       });
       if (claimed.count === 0) {
         throw taskError('VERSION_CONFLICT', 'Project was modified by another user', HttpStatus.CONFLICT);
       }
+      await this.audit.writeAuditInTx(tx, {
+        actorId: viewer.id, action: 'UPDATE', entity: 'Project', entityId: id,
+        newData: { fields: Object.keys(body).filter(key => key !== 'version') },
+      });
       return tx.project.findUniqueOrThrow({ where: { id } });
     });
   }
@@ -142,6 +154,7 @@ export class ProjectService {
       throw taskError('FORBIDDEN', 'Only DIRECTOR may assign work packages', HttpStatus.FORBIDDEN);
     }
     const body = parsed.data;
+    if (!await this.client(viewer).project.findUnique({where:{id:body.projectId},select:{id:true}})) throw taskError('NOT_FOUND','Không tìm thấy dự án',HttpStatus.NOT_FOUND);
     const manager = await this.client(viewer).user.findUnique({
       where: { id: body.managerId },
       select: { id: true, role: true },
@@ -158,6 +171,7 @@ export class ProjectService {
           description: body.description?.trim() || null,
           managerId: body.managerId,
           assignedById: viewer.id,
+          tenantId: viewer.tenantId ?? null,
           dueDate: body.dueDate ?? null,
         },
       });
@@ -194,7 +208,7 @@ export class ProjectService {
     }
     const existing = await this.client(viewer).workPackage.findUnique({ where: { id } });
     if (!existing) throw taskError('NOT_FOUND', 'Work package not found', HttpStatus.NOT_FOUND);
-    if (viewer.role === 'EMPLOYEE' || (viewer.role === 'MANAGER' && existing.managerId !== viewer.id)) {
+    if (viewer.role !== 'DIRECTOR' && !(viewer.role === 'MANAGER' && existing.managerId === viewer.id)) {
       throw taskError('FORBIDDEN', 'Insufficient permission for work package', HttpStatus.FORBIDDEN);
     }
     const { version, ...updateFields } = parsed.data;

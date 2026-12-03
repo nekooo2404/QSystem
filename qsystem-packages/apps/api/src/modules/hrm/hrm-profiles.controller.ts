@@ -68,6 +68,16 @@ export class HrmProfilesController {
     return this.hrm.addDocument(await this.viewer(user), userId, body);
   }
 
+  @Post('profiles/:userId/documents/presign')
+  async presignDocument(@CurrentUser() user: RequestViewer | undefined, @Param('userId') userId: string, @Body() body: unknown) {
+    return this.hrm.presignDocument(await this.viewer(user), userId, body);
+  }
+
+  @Get('documents/:id/download')
+  async downloadDocument(@CurrentUser() user: RequestViewer | undefined, @Param('id') id: string) {
+    return this.hrm.downloadDocument(await this.viewer(user),id);
+  }
+
   @Delete('documents/:id')
   async deleteDocument(
     @CurrentUser() user: RequestViewer | undefined,

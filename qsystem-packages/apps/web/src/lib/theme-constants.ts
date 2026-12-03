@@ -11,7 +11,7 @@ export const THEME_PRESET_STORAGE_KEY = 'qsystem-theme-preset';
 export const TEXT_SCALE_STORAGE_KEY = 'qsystem-text-scale';
 
 export function parseThemePreference(raw: string | undefined): ThemePreference {
-  return raw === 'light' || raw === 'dark' || raw === 'system' ? raw : 'dark';
+  return raw === 'light' || raw === 'dark' || raw === 'system' ? raw : 'light';
 }
 
 export function parseThemeMode(raw: string | undefined, fallback: ThemeMode): ThemeMode {

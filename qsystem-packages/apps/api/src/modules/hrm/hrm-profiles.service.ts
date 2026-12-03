@@ -1,13 +1,15 @@
 import { HttpException, HttpStatus, Inject, Injectable } from '@nestjs/common';
+import { randomUUID } from 'node:crypto';
+import { presignUrl, s3ConfigFromEnv } from '../../storage';
 import type { HrmContractStatus, HrmContractType, Role } from '@prisma/client';
 import {
   CreateHrmContractSchema,
-  CreateHrmDocumentSchema,
+  PresignHrmDocumentSchema,
   UpdateHrmContractStatusSchema,
   UpdateHrmProfileSchema,
 } from '@qsystem/contracts';
 import { AuditService } from '../../common/audit.service';
-import { PrismaService, type ScopeViewer } from '../../prisma/prisma.service';
+import { DEFAULT_TENANT_ID, PrismaService, type ScopeViewer } from '../../prisma/prisma.service';
 
 interface SafeParseSchema<T> {
   safeParse(
@@ -78,6 +80,10 @@ export interface HrmEmployeeDetailDto {
     nationalIdIssuedPlace: string | null;
     taxCode: string | null;
     socialInsuranceNo: string | null;
+    insuranceExpiresAt: string | null;
+    benefitsSummary: string | null;
+    workHistory: string | null;
+    educationHistory: string | null;
     bankName: string | null;
     bankAccount: string | null;
     bankBranch: string | null;
@@ -131,7 +137,7 @@ export class HrmProfilesService {
       );
     }
     const target = await tx.user.findUnique({
-      where: { id: targetUserId },
+      where: { id: targetUserId, OR: [{tenantId:viewer.tenantId ?? DEFAULT_TENANT_ID}, ...((viewer.tenantId ?? DEFAULT_TENANT_ID)===DEFAULT_TENANT_ID?[{tenantId:null}]:[])] },
       select: { id: true, departmentId: true, reportsToId: true },
     });
     if (!target) {
@@ -164,7 +170,7 @@ export class HrmProfilesService {
   }
 
   async getEmployeeDetail(viewer: ScopeViewer, userId: string): Promise<HrmEmployeeDetailDto> {
-    const user = await this.prisma.withIdentity(viewer.id, async (tx) => {
+    const user = await this.prisma.withIdentity(viewer, async (tx) => {
       await this.assertCanReadEmployee(tx, viewer, userId);
 
       return tx.user.findUniqueOrThrow({
@@ -180,6 +186,7 @@ export class HrmProfilesService {
     });
 
     const p = user.hrmProfile;
+    const privateAccess = viewer.id === userId || viewer.role === 'DIRECTOR' || viewer.role === 'HR';
     return {
       userId: user.id,
       email: user.email,
@@ -188,30 +195,34 @@ export class HrmProfilesService {
       status: user.status,
       jobTitle: user.jobTitle,
       avatarUrl: user.avatarUrl,
-      birthDate: ymd(user.birthDate),
+      birthDate: privateAccess ? ymd(user.birthDate) : null,
       departmentId: user.departmentId,
       departmentName: user.department?.name ?? null,
       reportsToId: user.reportsToId,
       reportsToName: user.reportsTo?.name ?? null,
       profile: {
         employeeCode: p?.employeeCode ?? null,
-        phone: p?.phone ?? null,
-        nationalId: p?.nationalId ?? null,
-        nationalIdIssuedAt: ymd(p?.nationalIdIssuedAt),
-        nationalIdIssuedPlace: p?.nationalIdIssuedPlace ?? null,
-        taxCode: p?.taxCode ?? null,
-        socialInsuranceNo: p?.socialInsuranceNo ?? null,
-        bankName: p?.bankName ?? null,
-        bankAccount: p?.bankAccount ?? null,
-        bankBranch: p?.bankBranch ?? null,
-        permanentAddress: p?.permanentAddress ?? null,
-        currentAddress: p?.currentAddress ?? null,
-        emergencyContactName: p?.emergencyContactName ?? null,
-        emergencyContactPhone: p?.emergencyContactPhone ?? null,
+        phone: privateAccess ? p?.phone ?? null : null,
+        nationalId: privateAccess ? p?.nationalId ?? null : null,
+        nationalIdIssuedAt: privateAccess ? ymd(p?.nationalIdIssuedAt) : null,
+        nationalIdIssuedPlace: privateAccess ? p?.nationalIdIssuedPlace ?? null : null,
+        taxCode: privateAccess ? p?.taxCode ?? null : null,
+        socialInsuranceNo: privateAccess ? p?.socialInsuranceNo ?? null : null,
+        insuranceExpiresAt: privateAccess ? ymd(p?.insuranceExpiresAt) : null,
+        benefitsSummary: privateAccess ? p?.benefitsSummary ?? null : null,
+        workHistory: privateAccess ? p?.workHistory ?? null : null,
+        educationHistory: privateAccess ? p?.educationHistory ?? null : null,
+        bankName: privateAccess ? p?.bankName ?? null : null,
+        bankAccount: privateAccess ? p?.bankAccount ?? null : null,
+        bankBranch: privateAccess ? p?.bankBranch ?? null : null,
+        permanentAddress: privateAccess ? p?.permanentAddress ?? null : null,
+        currentAddress: privateAccess ? p?.currentAddress ?? null : null,
+        emergencyContactName: privateAccess ? p?.emergencyContactName ?? null : null,
+        emergencyContactPhone: privateAccess ? p?.emergencyContactPhone ?? null : null,
         hireDate: ymd(p?.hireDate),
-        dependentsCount: p?.dependentsCount ?? 0,
+        dependentsCount: privateAccess ? p?.dependentsCount ?? 0 : 0,
       },
-      contracts: user.hrmContracts.map((c) => ({
+      contracts: (privateAccess ? user.hrmContracts : []).map((c) => ({
         id: c.id,
         userId: c.userId,
         contractNo: c.contractNo,
@@ -225,12 +236,12 @@ export class HrmProfilesService {
         notes: c.notes,
         createdAt: c.createdAt.toISOString(),
       })),
-      documents: user.hrmDocuments.map((d) => ({
+      documents: (privateAccess ? user.hrmDocuments : []).map((d) => ({
         id: d.id,
         userId: d.userId,
         title: d.title,
         category: d.category,
-        fileUrl: d.fileUrl,
+        fileUrl: d.fileUrl.startsWith('hrm-private/') ? 'PRIVATE' : 'LEGACY_BLOCKED',
         fileName: d.fileName,
         mimeType: d.mimeType,
         sizeBytes: d.sizeBytes,
@@ -255,7 +266,7 @@ export class HrmProfilesService {
     const toDate = (val: string | null | undefined) =>
       val === undefined ? undefined : val === null ? null : new Date(`${val}T00:00:00.000Z`);
 
-    await this.prisma.withIdentity(viewer.id, async (tx) => {
+    await this.prisma.withIdentity(viewer, async (tx) => {
       await this.assertCanReadEmployee(tx, viewer, userId);
 
       if (!isRestrictedSelfEdit && input.birthDate !== undefined) {
@@ -265,6 +276,9 @@ export class HrmProfilesService {
         });
       }
 
+      if (viewer.role === 'MANAGER' && viewer.id !== userId) {
+        throw new HttpException({ code: 'FORBIDDEN', message: 'Chỉ HR hoặc giám đốc được chỉnh sửa hồ sơ riêng tư' }, HttpStatus.FORBIDDEN);
+      }
       const data = isRestrictedSelfEdit
         ? {
             ...(input.phone !== undefined ? { phone: input.phone } : {}),
@@ -290,6 +304,10 @@ export class HrmProfilesService {
             ...(input.socialInsuranceNo !== undefined
               ? { socialInsuranceNo: input.socialInsuranceNo }
               : {}),
+            ...(input.insuranceExpiresAt !== undefined ? {insuranceExpiresAt:toDate(input.insuranceExpiresAt)} : {}),
+            ...(input.benefitsSummary !== undefined ? {benefitsSummary:input.benefitsSummary} : {}),
+            ...(input.workHistory !== undefined ? {workHistory:input.workHistory} : {}),
+            ...(input.educationHistory !== undefined ? {educationHistory:input.educationHistory} : {}),
             ...(input.bankName !== undefined ? { bankName: input.bankName } : {}),
             ...(input.bankAccount !== undefined ? { bankAccount: input.bankAccount } : {}),
             ...(input.bankBranch !== undefined ? { bankBranch: input.bankBranch } : {}),
@@ -305,18 +323,8 @@ export class HrmProfilesService {
             ...(input.dependentsCount !== undefined ? { dependentsCount: input.dependentsCount } : {}),
           };
 
-      await tx.hrmEmployeeProfile.upsert({
-        where: { userId },
-        create: { userId, ...data },
-        update: data,
-      });
-    });
-
-    await this.audit.writeAudit({
-      actorId: viewer.id,
-      action: 'HRM_PROFILE_UPDATE',
-      entity: 'HrmEmployeeProfile',
-      entityId: userId,
+      await tx.hrmEmployeeProfile.upsert({where:{userId},create:{userId,...data},update:data});
+      await this.audit.writeAuditInTx(tx,{actorId:viewer.id,action:'HRM_PROFILE_UPDATE',entity:'HrmEmployeeProfile',entityId:userId,newData:{fields:Object.keys(data)}});
     });
 
     return this.getEmployeeDetail(viewer, userId);
@@ -328,8 +336,10 @@ export class HrmProfilesService {
     raw: unknown,
   ): Promise<HrmContractDto> {
     const input = parseOrBadRequest(CreateHrmContractSchema, raw);
+    if (!['DIRECTOR','HR'].includes(viewer.role)) throw new HttpException('Chỉ HR hoặc giám đốc được lập hợp đồng', HttpStatus.FORBIDDEN);
+    if (input.endDate && input.endDate < input.startDate) throw new HttpException('Ngày kết thúc phải sau ngày bắt đầu', HttpStatus.BAD_REQUEST);
 
-    const created = await this.prisma.withIdentity(viewer.id, async (tx) => {
+    const created = await this.prisma.withIdentity(viewer, async (tx) => {
       await this.assertCanManageEmployee(tx, viewer, userId);
 
       return tx.hrmContract.create({
@@ -337,7 +347,7 @@ export class HrmProfilesService {
           userId,
           contractNo: input.contractNo,
           type: input.type,
-          status: 'ACTIVE',
+          status: 'DRAFT',
           startDate: new Date(`${input.startDate}T00:00:00.000Z`),
           endDate: input.endDate ? new Date(`${input.endDate}T00:00:00.000Z`) : null,
           baseSalaryVnd: input.baseSalaryVnd,
@@ -379,27 +389,36 @@ export class HrmProfilesService {
     raw: unknown,
   ): Promise<HrmContractDto> {
     const input = parseOrBadRequest(UpdateHrmContractStatusSchema, raw);
-    const { existing, updated } = await this.prisma.withIdentity(viewer.id, async (tx) => {
+    if (!['DIRECTOR','HR'].includes(viewer.role)) throw new HttpException('Không có quyền xử lý hợp đồng', HttpStatus.FORBIDDEN);
+    const updated = await this.prisma.withIdentity(viewer, async (tx) => {
       const ex = await tx.hrmContract.findUnique({ where: { id: contractId } });
       if (!ex) {
         throw new HttpException({ code: 'NOT_FOUND', message: 'Contract not found' }, HttpStatus.NOT_FOUND);
       }
       await this.assertCanManageEmployee(tx, viewer, ex.userId);
 
-      const upd = await tx.hrmContract.update({
-        where: { id: contractId },
-        data: { status: input.status },
+      const allowed =
+        (ex.status === 'DRAFT' && input.status === 'SUBMITTED') ||
+        (ex.status === 'REJECTED' && input.status === 'DRAFT') ||
+        (ex.status === 'SUBMITTED' && ['APPROVED','REJECTED'].includes(input.status) && viewer.role === 'DIRECTOR' && ex.createdById !== viewer.id) ||
+        (ex.status === 'ACTIVE' && viewer.role === 'DIRECTOR' && (input.status === 'TERMINATED' || (input.status === 'EXPIRED' && ex.endDate && ymd(ex.endDate)! < new Date(Date.now()+7*3600000).toISOString().slice(0,10)))) ||
+        (ex.status === 'APPROVED' && input.status === 'ACTIVE' && viewer.role === 'DIRECTOR' && input.attestExternalSignature && input.signedDocumentId);
+      if (!allowed) throw new HttpException({code:'INVALID_TRANSITION',message:'Bước xử lý hợp đồng không hợp lệ'},HttpStatus.CONFLICT);
+      if (input.status === 'ACTIVE') {
+        const doc = await tx.hrmDocument.findFirst({ where: { id: input.signedDocumentId, userId: ex.userId, category: 'CONTRACT' } });
+        if (!doc || !doc.fileUrl.startsWith('hrm-private/')) throw new HttpException('Cần tài liệu hợp đồng đã ký lưu riêng tư', HttpStatus.BAD_REQUEST);
+        const response = await fetch(presignUrl(s3ConfigFromEnv(), 'HEAD', 'qsystem-docs', doc.fileUrl, 60), {method:'HEAD',signal:AbortSignal.timeout(5000)});
+        if (!response.ok) throw new HttpException('Không tìm thấy tệp hợp đồng đã ký', HttpStatus.BAD_REQUEST);
+      }
+      const claimed = await tx.hrmContract.updateMany({
+        where: { id: contractId, status: ex.status },
+        data: { status: input.status, ...(input.status === 'APPROVED' ? {approvedById: viewer.id} : {}),
+          ...(input.status === 'ACTIVE' ? {signedDocumentId: input.signedDocumentId, signedAt: new Date()} : {}) },
       });
-      return { existing: ex, updated: upd };
-    });
-
-    await this.audit.writeAudit({
-      actorId: viewer.id,
-      action: 'HRM_CONTRACT_STATUS',
-      entity: 'HrmContract',
-      entityId: contractId,
-      oldData: { status: existing.status },
-      newData: { status: updated.status },
+      if (!claimed.count) throw new HttpException('Hợp đồng đã thay đổi', HttpStatus.CONFLICT);
+      const upd = await tx.hrmContract.findUniqueOrThrow({where:{id:contractId}});
+      await this.audit.writeAuditInTx(tx,{actorId:viewer.id,action:'HRM_CONTRACT_STATUS',entity:'HrmContract',entityId:contractId,oldData:{status:ex.status},newData:{status:upd.status}});
+      return upd;
     });
 
     return {
@@ -423,45 +442,42 @@ export class HrmProfilesService {
     userId: string,
     raw: unknown,
   ): Promise<HrmDocumentDto> {
-    const input = parseOrBadRequest(CreateHrmDocumentSchema, raw);
+    void viewer; void userId; void raw;
+    throw new HttpException('Tệp nhân sự phải được tải qua kho tài liệu riêng tư', HttpStatus.BAD_REQUEST);
+  }
 
-    const created = await this.prisma.withIdentity(viewer.id, async (tx) => {
+  async presignDocument(viewer: ScopeViewer, userId: string, raw: unknown) {
+    if (!['DIRECTOR','HR'].includes(viewer.role)) throw new HttpException('Không có quyền tải hồ sơ', HttpStatus.FORBIDDEN);
+    const input = parseOrBadRequest(PresignHrmDocumentSchema, raw);
+    const key = `hrm-private/${randomUUID()}`;
+    const uploadUrl = presignUrl(s3ConfigFromEnv(), 'PUT', 'qsystem-docs', key, 300);
+    const doc = await this.prisma.withIdentity(viewer, async tx => {
       await this.assertCanManageEmployee(tx, viewer, userId);
-
-      return tx.hrmDocument.create({
-        data: {
-          userId,
-          title: input.title,
-          category: input.category,
-          fileUrl: input.fileUrl,
-          fileName: input.fileName,
-          mimeType: input.mimeType ?? null,
-          sizeBytes: input.sizeBytes ?? null,
-          uploadedById: viewer.id,
-        },
-      });
+      return tx.hrmDocument.create({data:{userId,title:input.title,category:input.category,
+        fileName:input.fileName,mimeType:input.mimeType,sizeBytes:input.sizeBytes,fileUrl:key,uploadedById:viewer.id}});
     });
+    return { id:doc.id, uploadUrl };
+  }
 
-    return {
-      id: created.id,
-      userId: created.userId,
-      title: created.title,
-      category: created.category,
-      fileUrl: created.fileUrl,
-      fileName: created.fileName,
-      mimeType: created.mimeType,
-      sizeBytes: created.sizeBytes,
-      createdAt: created.createdAt.toISOString(),
-    };
+  async downloadDocument(viewer: ScopeViewer, id: string) {
+    return this.prisma.withIdentity(viewer, async tx => {
+      const doc = await tx.hrmDocument.findUnique({where:{id}});
+      if (!doc || !doc.fileUrl.startsWith('hrm-private/')) throw new HttpException('Tài liệu cần được đưa vào kho riêng tư', HttpStatus.NOT_FOUND);
+      await this.assertCanReadEmployee(tx,viewer,doc.userId);
+      if (viewer.id !== doc.userId && !['HR','DIRECTOR'].includes(viewer.role)) throw new HttpException('Không có quyền xem tài liệu',HttpStatus.FORBIDDEN);
+      return {url:presignUrl(s3ConfigFromEnv(),'GET','qsystem-docs',doc.fileUrl,120,{'response-content-disposition':'attachment'})};
+    });
   }
 
   async deleteDocument(viewer: ScopeViewer, docId: string): Promise<{ deleted: true; id: string }> {
-    await this.prisma.withIdentity(viewer.id, async (tx) => {
+    await this.prisma.withIdentity(viewer, async (tx) => {
       const existing = await tx.hrmDocument.findUnique({ where: { id: docId } });
       if (!existing) {
         throw new HttpException({ code: 'NOT_FOUND', message: 'Document not found' }, HttpStatus.NOT_FOUND);
       }
       await this.assertCanManageEmployee(tx, viewer, existing.userId);
+      if (!(['DIRECTOR','HR'].includes(viewer.role))) throw new HttpException('Không có quyền xóa tài liệu',HttpStatus.FORBIDDEN);
+      if (await tx.hrmContract.findFirst({where:{signedDocumentId:docId}})) throw new HttpException('Tài liệu đã gắn với hợp đồng',HttpStatus.CONFLICT);
       await tx.hrmDocument.delete({ where: { id: docId } });
     });
     return { deleted: true, id: docId };
@@ -493,7 +509,7 @@ export class HrmProfilesService {
         }),
       ]);
     const [departments, users] = viewer
-      ? await this.prisma.withIdentity(viewer.id, (tx) => run(tx))
+      ? await this.prisma.withIdentity(viewer, (tx) => run(tx))
       : await run(this.prisma);
 
     const nodes: HrmOrgChartNode[] = users.map((u) => ({

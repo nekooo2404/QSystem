@@ -73,7 +73,7 @@ import {
   type HrmReviewCycleItem,
   type HrmTrainingCourseItem,
 } from '../../lib/adapters/hrm.adapter';
-import { ApiError } from '../../lib/api/client';
+import { ApiError, apiFetch } from '../../lib/api/client';
 import { humanizeApiError } from '../../lib/errors/humanize';
 import type { OrgUser } from './qhrm.types';
 
@@ -148,6 +148,9 @@ export function QhrmPerformance({ me, users }: QhrmPerformanceProps) {
   // Review Detail Drawer
   const [detailReviewId, setDetailReviewId] = React.useState<string | null>(null);
   const [goalType, setGoalType] = React.useState<HrmGoalType>('KPI');
+  const [projectOptions,setProjectOptions]=React.useState<{id:string;name:string}[]>([]);
+  const [sourceProjectId,setSourceProjectId]=React.useState('');
+  React.useEffect(()=>{let active=true;apiFetch<{id:string;name:string}[]>('/api/org/projects').then(r=>{if(active)setProjectOptions(r);}).catch(()=>{});return()=>{active=false;};},[]);
   const [goalTitle, setGoalTitle] = React.useState('');
   const [goalMetric, setGoalMetric] = React.useState('');
   const [goalWeight, setGoalWeight] = React.useState('25');
@@ -295,6 +298,7 @@ export function QhrmPerformance({ me, users }: QhrmPerformanceProps) {
         type: goalType,
         title: goalTitle.trim(),
         targetMetric: goalMetric.trim(),
+        sourceProjectId: sourceProjectId || undefined,
         weightPct: Math.max(1, Math.min(100, Number(goalWeight) || 25)),
       });
       setReviews((cur) => cur.map((r) => (r.id === updated.id ? updated : r)));
@@ -1360,7 +1364,8 @@ export function QhrmPerformance({ me, users }: QhrmPerformanceProps) {
                         <Button
                           variant="ghost"
                           size="sm"
-                          label="100%"
+                          label={g.sourceProjectId ? 'Tự động từ QTask' : '100%'}
+                          isDisabled={Boolean(g.sourceProjectId)}
                           onClick={() => void handleUpdateGoalProgress(g.id, 100)}
                         />
                       </div>
@@ -1404,6 +1409,7 @@ export function QhrmPerformance({ me, users }: QhrmPerformanceProps) {
                       onChange={setGoalWeight}
                     />
                   </div>
+                  <Selector label="Nguồn tiến độ" value={sourceProjectId || '__manual__'} onChange={v=>setSourceProjectId(v==='__manual__'?'':v)} options={[{value:'__manual__',label:'Cập nhật thủ công'},...projectOptions.map(p=>({value:p.id,label:p.name}))]}/>
                   <TextInput
                     label="Chỉ tiêu đo lường *"
                     value={goalMetric}

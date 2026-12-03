@@ -86,7 +86,7 @@ describe('ThemeProvider', () => {
     expect(document.documentElement.dataset.theme).toBe('light');
   });
 
-  it('defaults to dark mode and qsystem built preset when nothing is stored, and persists every toggle', async () => {
+  it('defaults to light mode and qsystem built preset when nothing is stored, and persists every toggle', async () => {
     const user = userEvent.setup();
     const { container } = render(
       <ThemeProvider>
@@ -95,20 +95,20 @@ describe('ThemeProvider', () => {
     );
 
     expect(qsystemTheme.__built).toBe(true);
-    expect(screen.getByTestId('pref')).toHaveTextContent('dark');
+    expect(screen.getByTestId('pref')).toHaveTextContent('light');
     expect(screen.getByTestId('preset')).toHaveTextContent('qsystem');
-    expect(screen.getByRole('button', { name: 'dark' })).toHaveTextContent('dark');
-    expect(document.documentElement.dataset.theme).toBe('dark');
+    expect(screen.getByRole('button', { name: 'light' })).toHaveTextContent('light');
+    expect(document.documentElement.dataset.theme).toBe('light');
     expect(document.documentElement.dataset.astryxTheme).toBe('qsystem');
     expect(container.querySelector('[data-astryx-theme="qsystem"]')).toBeInTheDocument();
-
-    await user.click(screen.getByRole('button', { name: 'dark' }));
-    expect(document.documentElement.dataset.theme).toBe('light');
-    expect(localStorage.getItem(THEME_STORAGE_KEY)).toBe('light');
 
     await user.click(screen.getByRole('button', { name: 'light' }));
     expect(document.documentElement.dataset.theme).toBe('dark');
     expect(localStorage.getItem(THEME_STORAGE_KEY)).toBe('dark');
+
+    await user.click(screen.getByRole('button', { name: 'dark' }));
+    expect(document.documentElement.dataset.theme).toBe('light');
+    expect(localStorage.getItem(THEME_STORAGE_KEY)).toBe('light');
   });
 
   it('syncs system preference with color-scheme meta, matchMedia changes, and cross-tab storage events', async () => {

@@ -31,6 +31,9 @@ export class SupplyController {
     return this.supply.createWarehouse(await this.viewer(user), body);
   }
 
+  @Get('purchase-catalog')
+  async purchaseCatalog(@CurrentUser() user: RequestViewer | undefined) { return this.supply.purchaseCatalog(await this.viewer(user)); }
+
   @Get('products')
   async listProducts(
     @CurrentUser() user: RequestViewer | undefined,
@@ -97,8 +100,9 @@ export class SupplyController {
   async approvePurchaseRequest(
     @CurrentUser() user: RequestViewer | undefined,
     @Param('id') id: string,
+    @Body() body: unknown,
   ) {
-    return this.supply.approvePurchaseRequest(await this.viewer(user), id);
+    return this.supply.approvePurchaseRequest(await this.viewer(user), id, body);
   }
 
   @Get('purchase-orders')

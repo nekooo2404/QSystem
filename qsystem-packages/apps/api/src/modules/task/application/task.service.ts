@@ -202,9 +202,10 @@ export class TaskService {
     const matchedAssignee = candidateUserId
       ? await this.client(viewer).user.findUnique({
           where: { id: candidateUserId },
-          select: { id: true, name: true, email: true, departmentId: true },
+          select: { id: true, name: true, email: true, departmentId: true, status: true },
         })
       : null;
+    if (body.assigneeId && (!matchedAssignee || matchedAssignee.status !== 'ACTIVE')) throw taskError('INVALID_INPUT','Người nhận không còn hoạt động',HttpStatus.BAD_REQUEST);
     if (!body.parentTaskId && viewer.role === 'MANAGER' && matchedAssignee?.id === viewer.id) {
       throw taskError(
         'FORBIDDEN',
@@ -214,7 +215,11 @@ export class TaskService {
     }
 
     assertIsoDate(body.dueDate);
+    assertIsoDate(body.startDate);
     assertIsoDate(body.recurrenceEndDate);
+    if (body.startDate && body.startDate > (body.dueDate ?? body.when)) {
+      throw taskError('INVALID_INPUT', 'Ngày bắt đầu phải trước hoặc bằng hạn chót', HttpStatus.BAD_REQUEST);
+    }
     await this.assertValidParentTask(viewer, null, body.parentTaskId);
     const ownerId = viewer.id;
     const departmentId =
@@ -293,11 +298,13 @@ export class TaskService {
             priority: body.priority ?? 'NORMAL',
             flow: body.flow ?? null,
             dueDate: body.dueDate?.trim() || body.when,
+            startDate: body.startDate ?? null,
+            estimatedHours: body.estimatedHours ?? null,
             assigneeId: body.assigneeId ?? matchedAssignee?.id ?? null,
             assigneeName: body.assigneeName?.trim() || matchedAssignee?.name || body.who,
             ownerId,
             departmentId,
-            tenantId: null,
+            tenantId: viewer.tenantId ?? null,
             projectId: resolvedProjectId,
             workPackageId: body.workPackageId ?? null,
             assignmentMode: body.assignmentMode ?? 'TASK_TO_EMPLOYEE',
@@ -394,6 +401,7 @@ export class TaskService {
     }
     const body = parsed.data;
     assertIsoDate(body.dueDate);
+    assertIsoDate(body.startDate);
     assertIsoDate(body.recurrenceEndDate);
     const existing = await this.repo.findById(viewer, id);
     if (!existing) {
@@ -401,6 +409,10 @@ export class TaskService {
         throw taskError('NOT_FOUND', 'Task not found', HttpStatus.NOT_FOUND);
       }
       throw taskError('FORBIDDEN', 'Insufficient permission', HttpStatus.FORBIDDEN);
+    }
+    const starts = body.startDate === undefined ? existing.startDate : body.startDate;
+    if (starts && starts > (body.dueDate ?? existing.dueDate)) {
+      throw taskError('INVALID_INPUT', 'Ngày bắt đầu phải trước hoặc bằng hạn chót', HttpStatus.BAD_REQUEST);
     }
     if (body.parentTaskId !== undefined) {
       await this.assertValidParentTask(viewer, id, body.parentTaskId);
@@ -411,9 +423,12 @@ export class TaskService {
     const nextAssignee = nextAssigneeId
       ? await this.client(viewer).user.findUnique({
           where: { id: nextAssigneeId },
-          select: { id: true, name: true, email: true, departmentId: true },
+          select: { id: true, name: true, email: true, departmentId: true, status: true },
         })
       : null;
+    if (body.assigneeId !== undefined && body.assigneeId !== existing.assigneeId && nextAssignee?.status !== 'ACTIVE') {
+      throw taskError('BAD_REQUEST', 'Người nhận không còn hoạt động', HttpStatus.BAD_REQUEST);
+    }
     if (nextAssigneeId && !nextAssignee) {
       throw taskError('BAD_REQUEST', 'Unknown assignee', HttpStatus.BAD_REQUEST);
     }
@@ -454,6 +469,16 @@ export class TaskService {
         throw taskError('NOT_FOUND', 'Project not found', HttpStatus.NOT_FOUND);
       }
     }
+    if ((body.startDate !== undefined || body.estimatedHours !== undefined || body.workPackageId !== undefined) && !['DIRECTOR','MANAGER'].includes(viewer.role)) {
+      throw taskError('FORBIDDEN','Chỉ người quản lý được lập lịch và phân giai đoạn',HttpStatus.FORBIDDEN);
+    }
+    const nextPackageId = body.workPackageId === undefined ? existing.workPackageId : body.workPackageId;
+    if (nextPackageId && (body.workPackageId !== undefined || body.projectId !== undefined)) {
+      const pkg = await this.client(viewer).workPackage.findUnique({where:{id:nextPackageId},select:{projectId:true,managerId:true}});
+      if (!pkg || pkg.projectId !== (body.projectId ?? existing.projectId)) throw taskError('INVALID_INPUT','Giai đoạn không thuộc dự án',HttpStatus.BAD_REQUEST);
+      if (viewer.role === 'MANAGER' && pkg.managerId !== viewer.id) throw taskError('FORBIDDEN','Không quản lý giai đoạn này',HttpStatus.FORBIDDEN);
+    }
+
     if (
       body.progress !== undefined &&
       viewer.role === 'EMPLOYEE' &&
@@ -493,6 +518,8 @@ export class TaskService {
             ...(body.priority !== undefined ? { priority: body.priority } : {}),
             ...(body.flow !== undefined ? { flow: body.flow } : {}),
             ...(body.dueDate !== undefined ? { dueDate: body.dueDate } : {}),
+            ...(body.startDate !== undefined ? { startDate: body.startDate } : {}),
+            ...(body.estimatedHours !== undefined ? { estimatedHours: body.estimatedHours } : {}),
             ...(body.assigneeId !== undefined ? { assigneeId: body.assigneeId } : {}),
             ...(body.assigneeName !== undefined
               ? { assigneeName: body.assigneeName }

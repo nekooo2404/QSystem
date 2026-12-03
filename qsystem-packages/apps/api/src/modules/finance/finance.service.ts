@@ -362,6 +362,12 @@ export class FinanceService {
     const tenantId = this.tenantIdOf(viewer);
 
     const result = await this.prisma.runAsUser(viewer, async (tx) => {
+      if (input.projectId && !await tx.project.findUnique({ where: { id: input.projectId } })) {
+        throw error('NOT_FOUND', 'Không tìm thấy dự án', HttpStatus.NOT_FOUND);
+      }
+      if (input.taskId && (!input.projectId || !await tx.task.findFirst({ where: { id: input.taskId, projectId: input.projectId } }))) {
+        throw error('INVALID_INPUT', 'Công việc không thuộc dự án đã chọn', HttpStatus.BAD_REQUEST);
+      }
       const accountId = await this.resolveAccountIdInTx(tx, viewer, input.accountId);
       const created = await tx.cashVoucher.create({
         data: {
@@ -375,6 +381,8 @@ export class FinanceService {
           counterpartyName: input.counterpartyName ?? null,
           description: input.description,
           voucherDate: input.voucherDate ? new Date(input.voucherDate) : new Date(),
+          projectId: input.projectId ?? null,
+          taskId: input.taskId ?? null,
           referenceType: input.referenceType ?? 'MANUAL',
           referenceId: input.referenceId ?? null,
           referenceCode: input.referenceCode ?? null,
@@ -661,7 +669,7 @@ export class FinanceService {
     const voucher = await this.prisma.runAsUser(viewer, async (tx) => {
       const po = await tx.purchaseOrder.findUnique({
         where: { id: poId },
-        include: { supplier: { select: { name: true } } },
+        include: { supplier: { select: { name: true } },purchaseRequest:{select:{projectId:true}} },
       });
       if (!po) throw error('NOT_FOUND', 'Không tìm thấy đơn mua hàng QSupply.', HttpStatus.NOT_FOUND);
       if (po.status === 'CANCELLED') {
@@ -685,6 +693,7 @@ export class FinanceService {
           category: 'Thanh toán NCC (QSupply)',
           counterpartyName: po.supplier.name,
           description: `Thanh toán đơn mua hàng ${po.code} — ${po.supplier.name}`,
+          projectId: po.purchaseRequest?.projectId ?? null,
           referenceType: 'PURCHASE_ORDER',
           referenceId: po.id,
           referenceCode: po.code,
