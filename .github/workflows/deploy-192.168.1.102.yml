@@ -24,18 +24,21 @@ jobs:
             --exclude='qsystem-packages/infra/deploy-192.168.1.102/' \
             "${{ github.workspace }}/" /home/dev/QSystem/
 
-      - name: Rebuild and restart web, api, worker
+      - name: Rebuild, migrate, and restart web, api, worker
         working-directory: /home/dev/QSystem/qsystem-packages/infra/deploy-192.168.1.102
         run: |
           docker compose -p infra \
             --env-file .env.192.168.1.102 \
-            -f ../docker-compose.yml \
             -f ../docker-compose.prod.yml \
             -f docker-compose.192.168.1.102.yml \
-            build web api worker
+            build migrate web api worker
           docker compose -p infra \
             --env-file .env.192.168.1.102 \
-            -f ../docker-compose.yml \
+            -f ../docker-compose.prod.yml \
+            -f docker-compose.192.168.1.102.yml \
+            run --rm --no-deps migrate
+          docker compose -p infra \
+            --env-file .env.192.168.1.102 \
             -f ../docker-compose.prod.yml \
             -f docker-compose.192.168.1.102.yml \
             up -d --no-deps web api worker
