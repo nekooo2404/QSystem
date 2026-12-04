@@ -903,6 +903,28 @@ export function FlowWorkspace() {
               </div>
             )}
           </Card>
+        ) : definitions.length === 0 ? (
+          <Card padding={0} xstyle={flowStyles.sectionCard}>
+            <div {...stylex.props(flowStyles.emptyPad)}>
+              <EmptyState
+                inline
+                icon={<GitBranch size={20} strokeWidth={1.6} aria-hidden="true" />}
+                title="Chưa có quy trình phê duyệt nào"
+                description="Ban Giám đốc có thể thiết lập quy trình phê duyệt theo nhu cầu vận hành thực tế của doanh nghiệp."
+                action={
+                  isDirector ? (
+                    <Button
+                      variant="primary"
+                      size="sm"
+                      icon={<Plus size={14} strokeWidth={1.7} aria-hidden="true" />}
+                      label="Tạo quy trình mới"
+                      onClick={() => setDefOpen(true)}
+                    />
+                  ) : undefined
+                }
+              />
+            </div>
+          </Card>
         ) : (
           <div {...stylex.props(flowStyles.defGrid)}>
             {definitions.map((def) => (

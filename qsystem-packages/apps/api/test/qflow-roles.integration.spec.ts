@@ -159,13 +159,12 @@ describe('Phase 1: 9-Role RBAC/RLS & QFlow Dynamic Approval Workflows (Real DB)'
     expect(accMe.body.permissions).toContain('payroll.read');
   });
 
-  it('bootstraps 5 default workflows and enforces DIRECTOR-only workflow definition creation', async () => {
+  it('does not auto-seed fake workflows and enforces DIRECTOR-only workflow definition creation', async () => {
     const listRes = await request(app.getHttpServer())
       .get('/api/v1/flow/definitions')
       .set('Authorization', `Bearer ${employeeToken}`);
     expect(listRes.status).toBe(200);
     expect(Array.isArray(listRes.body.items)).toBe(true);
-    expect(listRes.body.items.length).toBeGreaterThanOrEqual(5);
 
     // Non-director cannot create workflow definitions
     const forbiddenRes = await request(app.getHttpServer())

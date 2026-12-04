@@ -25,77 +25,6 @@ function parseOrBadRequest<T>(
   return result.data;
 }
 
-const DEFAULT_WORKFLOW_DEFINITIONS: Array<{
-  code: string;
-  name: string;
-  category: FlowCategory;
-  description: string;
-  allowSelfApproval: boolean;
-  steps: Array<{
-    name: string;
-    requiredRole: Role;
-    minAmountVnd?: number | null;
-    allowDelegation: boolean;
-  }>;
-}> = [
-  {
-    code: 'EXPENSE_CLAIM',
-    name: 'Đề nghị thanh toán chi phí',
-    category: 'EXPENSE_CLAIM',
-    description: 'Trưởng phòng xác nhận, Kế toán kiểm tra chứng từ; khoản từ 10.000.000 ₫ cần Giám đốc phê duyệt.',
-    allowSelfApproval: false,
-    steps: [
-      { name: 'Trưởng phòng xác nhận', requiredRole: 'MANAGER', minAmountVnd: null, allowDelegation: true },
-      { name: 'Kế toán kiểm tra chứng từ', requiredRole: 'ACCOUNTANT', minAmountVnd: null, allowDelegation: true },
-      { name: 'Giám đốc duyệt hạn mức cao', requiredRole: 'DIRECTOR', minAmountVnd: 10_000_000, allowDelegation: true },
-    ],
-  },
-  {
-    code: 'ADVANCE_PAYMENT',
-    name: 'Đề nghị tạm ứng',
-    category: 'ADVANCE_PAYMENT',
-    description: 'Đề nghị tạm ứng công tác hoặc chi phí dự án có xác nhận trưởng bộ phận và kế toán.',
-    allowSelfApproval: false,
-    steps: [
-      { name: 'Trưởng phòng phê duyệt', requiredRole: 'MANAGER', minAmountVnd: null, allowDelegation: true },
-      { name: 'Kế toán duyệt giải ngân tạm ứng', requiredRole: 'ACCOUNTANT', minAmountVnd: null, allowDelegation: true },
-    ],
-  },
-  {
-    code: 'BUSINESS_TRIP',
-    name: 'Đơn đăng ký công tác',
-    category: 'BUSINESS_TRIP',
-    description: 'Đăng ký lịch công tác ngoài văn phòng, đồng bộ ghi nhận với phòng Nhân sự.',
-    allowSelfApproval: false,
-    steps: [
-      { name: 'Quản lý trực tiếp duyệt', requiredRole: 'MANAGER', minAmountVnd: null, allowDelegation: true },
-      { name: 'Nhân sự (HR) ghi nhận công tác', requiredRole: 'HR', minAmountVnd: null, allowDelegation: true },
-    ],
-  },
-  {
-    code: 'PROCUREMENT_REQUEST',
-    name: 'Yêu cầu mua sắm vật tư / hàng hóa',
-    category: 'PROCUREMENT_REQUEST',
-    description: 'Bộ phận Mua hàng thẩm định nhà cung cấp; giá trị từ 5.000.000 ₫ cần Giám đốc phê duyệt.',
-    allowSelfApproval: false,
-    steps: [
-      { name: 'Bộ phận Mua hàng thẩm định', requiredRole: 'BUYER', minAmountVnd: null, allowDelegation: true },
-      { name: 'Giám đốc duyệt ngân sách mua sắm', requiredRole: 'DIRECTOR', minAmountVnd: 5_000_000, allowDelegation: false },
-    ],
-  },
-  {
-    code: 'ASSET_REQUEST',
-    name: 'Đề xuất cấp phát / bảo trì tài sản',
-    category: 'ASSET_REQUEST',
-    description: 'Xin cấp phát mới, thay thế hoặc sửa chữa máy tính, thiết bị làm việc.',
-    allowSelfApproval: false,
-    steps: [
-      { name: 'Quản lý tài sản kiểm tra tồn thiết bị', requiredRole: 'ASSET_MANAGER', minAmountVnd: null, allowDelegation: true },
-      { name: 'Quản lý phòng ban xác nhận', requiredRole: 'MANAGER', minAmountVnd: null, allowDelegation: true },
-    ],
-  },
-];
-
 function serializeDefinition(
   row: Prisma.WorkflowDefinitionGetPayload<{ include: { steps: true } }>,
 ) {
@@ -271,40 +200,6 @@ export class WorkflowService {
     return viewer.tenantId ?? DEFAULT_TENANT_ID;
   }
 
-  /** Lazily bootstrap the 5 standard Vietnamese enterprise workflows if a tenant has none. */
-  async ensureDefaultDefinitions(viewer: ScopeViewer): Promise<void> {
-    const tenantId = this.tenantIdOf(viewer);
-    await this.prisma.runAsUser(viewer, async (tx) => {
-      const count = await tx.workflowDefinition.count({ where: { tenantId } });
-      if (count > 0 || viewer.role !== 'DIRECTOR') return;
-
-      for (const tpl of DEFAULT_WORKFLOW_DEFINITIONS) {
-        await tx.workflowDefinition.upsert({
-          where: { tenantId_code: { tenantId, code: tpl.code } },
-          update: {},
-          create: {
-            tenantId,
-            code: tpl.code,
-            name: tpl.name,
-            category: tpl.category,
-            description: tpl.description,
-            allowSelfApproval: tpl.allowSelfApproval,
-            isActive: true,
-            steps: {
-              create: tpl.steps.map((s, idx) => ({
-                stepIndex: idx,
-                name: s.name,
-                requiredRole: s.requiredRole,
-                minAmountVnd: s.minAmountVnd != null ? BigInt(s.minAmountVnd) : null,
-                allowDelegation: s.allowDelegation,
-              })),
-            },
-          },
-        });
-      }
-    });
-  }
-
   private async loadActiveDelegationsTo(
     tx: Prisma.TransactionClient,
     viewerId: string,
@@ -331,11 +226,10 @@ export class WorkflowService {
 
   async listDefinitions(viewer: ScopeViewer, activeOnly = false) {
     const tenantId = this.tenantIdOf(viewer);
-    await this.ensureDefaultDefinitions(viewer);
 
     const rows = await this.prisma.runAsUser(viewer, (tx) =>
       tx.workflowDefinition.findMany({
-        where: activeOnly ? { isActive: true } : undefined,
+        where: activeOnly ? { tenantId, isActive: true } : { tenantId },
         include: { steps: true },
         orderBy: [{ isActive: 'desc' }, { createdAt: 'asc' }],
       }),
@@ -583,7 +477,6 @@ export class WorkflowService {
   async createRequest(viewer: ScopeViewer, raw: unknown) {
     const input = parseOrBadRequest(CreateFlowRequestSchema, raw);
     const tenantId = this.tenantIdOf(viewer);
-    await this.ensureDefaultDefinitions(viewer);
 
     const { created, delegations } = await this.prisma.runAsUser(viewer, async (tx) => {
       const definition = await tx.workflowDefinition.findUnique({
