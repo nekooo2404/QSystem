@@ -131,6 +131,14 @@ export const workflowCanvasStyles = stylex.create({
     backgroundColor: colorVars['--color-background-muted'],
     borderStyle: 'solid',
   },
+  nodeCardProject: {
+    backgroundColor: colorVars['--color-background-muted'],
+    borderColor: colorVars['--color-accent'],
+  },
+  nodeCardSubtask: {
+    backgroundColor: colorVars['--color-background-surface'],
+    borderColor: colorVars['--color-border'],
+  },
   nodeCardOutput: {
     backgroundColor: colorVars['--color-background-muted'],
   },

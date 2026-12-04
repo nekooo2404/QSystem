@@ -214,15 +214,6 @@ export const roleDashboardStyles = stylex.create({
     borderRadius: radiusVars['--radius-inner'],
     backgroundColor: colorVars['--color-error-muted'],
     color: colorVars['--color-text-error'],
-    fontFamily: 'inherit',
-    textAlign: 'start',
-    cursor: 'pointer',
-    ':focus-visible': {
-      outlineWidth: '2px',
-      outlineStyle: 'solid',
-      outlineColor: colorVars['--color-text-error'],
-      outlineOffset: '2px',
-    },
   },
   dueSoonDue: {
     color: colorVars['--color-text-error'],

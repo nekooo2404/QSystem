@@ -351,11 +351,9 @@ export function RoleDashboard({
                 const remainLabel =
                   daysLeft === 0 ? 'Hạn hôm nay' : daysLeft === 1 ? 'Còn 1 ngày' : `Còn ${daysLeft} ngày`;
                 return (
-                  <button
+                  <div
                     key={task.id}
-                    type="button"
                     {...stylex.props(roleDashboardStyles.dueSoonItem)}
-                    onClick={() => onSelectTask(task)}
                   >
                     <span {...stylex.props(roleDashboardStyles.listCopy)}>
                       <span {...stylex.props(roleDashboardStyles.listTitle)}>{task.title}</span>
@@ -364,7 +362,7 @@ export function RoleDashboard({
                       </span>
                     </span>
                     <Badge variant="error" label={remainLabel} />
-                  </button>
+                  </div>
                 );
               })
             )}

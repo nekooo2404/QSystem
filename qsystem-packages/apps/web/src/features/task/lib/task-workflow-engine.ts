@@ -1,7 +1,7 @@
 import type { WorkflowDependencyLink, WorkflowTaskItem } from '../api/task-workflow.api';
 
 export type WorkflowLayoutMode = 'auto' | 'status' | 'group';
-export type WorkflowNodeKind = 'trigger' | 'task' | 'approval' | 'output';
+export type WorkflowNodeKind = 'project' | 'trigger' | 'task' | 'approval' | 'subtask' | 'output';
 export type WorkflowEdgeKind = 'dependency' | 'subtask' | 'suggested' | 'system';
 export type WorkflowRunNodeState = 'idle' | 'done' | 'running' | 'ready' | 'blocked';
 
@@ -22,6 +22,10 @@ export interface GeneratedWorkflowNode {
   column: number;
   groupLabel?: string;
   task?: WorkflowTaskItem;
+  projectTaskCount?: number;
+  projectDoneCount?: number;
+  projectProgress?: number;
+  actionStatus?: string;
 }
 
 export interface GeneratedWorkflowEdge {
@@ -162,7 +166,211 @@ export function generateTaskWorkflowGraph(
     }
   }
 
-  // 2. Mode-specific auto-wiring + column assignment
+  if (mode === 'auto') {
+    // Hierarchical Project Tree: Dự án -> Công việc -> Công việc con
+    const projectGroups = new Map<
+      string,
+      { title: string; tasks: WorkflowTaskItem[] }
+    >();
+    for (const t of tasks) {
+      const key = t.projectId ? `proj:${t.projectId}` : `dept:${taskGroupName(t)}`;
+      const existing = projectGroups.get(key);
+      if (existing) {
+        existing.tasks.push(t);
+      } else {
+        projectGroups.set(key, { title: taskGroupName(t), tasks: [t] });
+      }
+    }
+
+    const nodes: GeneratedWorkflowNode[] = [];
+    let cursorY = CANVAS_PAD_Y;
+    let maxCol = 2;
+
+    for (const [groupKey, group] of projectGroups) {
+      const groupTaskIds = new Set(group.tasks.map((t) => t.id));
+      const parentTasks = group.tasks
+        .filter((t) => !t.parentTaskId || !groupTaskIds.has(t.parentTaskId))
+        .sort(sortByChronology);
+
+      const parentIds = new Set(parentTasks.map((t) => t.id));
+      // Topological column depth among parent tasks in this project if explicit dependencies exist
+      const parentLayer = new Map<string, number>();
+      const parentInDegree = new Map<string, number>();
+      const parentOutgoing = new Map<string, string[]>();
+      for (const p of parentTasks) {
+        parentInDegree.set(p.id, 0);
+        parentOutgoing.set(p.id, []);
+      }
+      for (const dep of dependencies) {
+        if (parentIds.has(dep.fromTaskId) && parentIds.has(dep.toTaskId)) {
+          parentOutgoing.get(dep.fromTaskId)?.push(dep.toTaskId);
+          parentInDegree.set(dep.toTaskId, (parentInDegree.get(dep.toTaskId) ?? 0) + 1);
+        }
+      }
+      const q: string[] = [];
+      for (const [pid, deg] of parentInDegree) {
+        if (deg === 0) {
+          parentLayer.set(pid, 1);
+          q.push(pid);
+        }
+      }
+      while (q.length > 0) {
+        const curr = q.shift()!;
+        const currCol = parentLayer.get(curr) ?? 1;
+        for (const nxt of parentOutgoing.get(curr) ?? []) {
+          parentLayer.set(nxt, Math.max(parentLayer.get(nxt) ?? 1, currCol + 1));
+          const nxtDeg = (parentInDegree.get(nxt) ?? 1) - 1;
+          parentInDegree.set(nxt, nxtDeg);
+          if (nxtDeg === 0) q.push(nxt);
+        }
+      }
+
+      const projectNodeId = `__project__:${groupKey}`;
+      const doneParents = parentTasks.filter((t) => t.status === 'Hoàn thành').length;
+      const avgProgress =
+        parentTasks.length > 0
+          ? Math.round(
+              parentTasks.reduce((sum, t) => {
+                if (typeof t.progress === 'number') return sum + t.progress;
+                if (t.status === 'Hoàn thành') return sum + 100;
+                if (t.status === 'Chờ duyệt') return sum + 80;
+                if (t.status === 'Đang làm') return sum + 50;
+                return sum;
+              }, 0) / parentTasks.length,
+            )
+          : 0;
+
+      const parentCoords: Array<{ y: number }> = [];
+      let projTopY = cursorY;
+
+      for (const parent of parentTasks) {
+        const pCol = parentLayer.get(parent.id) ?? 1;
+        const childCol = pCol + 1;
+        if (childCol > maxCol) maxCol = childCol;
+
+        // Collect child tasks + subtaskItems + checklistItems as "Công việc con" nodes
+        const childTaskRows = group.tasks
+          .filter((t) => t.parentTaskId === parent.id)
+          .sort(sortByChronology);
+        const existingChildIds = new Set(childTaskRows.map((c) => c.id));
+
+        const childNodesSpec: Array<Omit<GeneratedWorkflowNode, 'x' | 'y' | 'column'>> = [
+          ...childTaskRows.map((child) => ({
+            id: child.id,
+            kind: 'subtask' as const,
+            title: child.title,
+            subtitle: `${child.code} · ${child.assigneeName}`,
+            groupLabel: group.title,
+            task: child,
+            actionStatus: child.status,
+          })),
+          ...(parent.subtaskItems ?? [])
+            .filter((sub) => !existingChildIds.has(sub.id))
+            .map((sub) => ({
+              id: sub.id,
+              kind: 'subtask' as const,
+              title: sub.title,
+              subtitle: sub.code,
+              groupLabel: group.title,
+              actionStatus: sub.status,
+            })),
+          ...(parent.checklistItems ?? []).map((item) => ({
+            id: `__chk__:${item.id}`,
+            kind: 'subtask' as const,
+            title: item.title,
+            subtitle: 'Việc cần làm',
+            groupLabel: group.title,
+            actionStatus: item.isDone ? 'Hoàn thành' : 'Cần làm',
+          })),
+        ];
+
+        // Connect Dự án -> Công việc (if root task in this project has no incoming parent-task dependency)
+        const hasParentDep = (parentInDegree.get(parent.id) ?? 0) > 0 ||
+          dependencies.some((d) => parentIds.has(d.fromTaskId) && d.toTaskId === parent.id);
+        if (!hasParentDep) {
+          pushEdge(projectNodeId, parent.id, 'system', 'Công việc');
+        }
+
+        const childStartY = cursorY;
+        const childCount = childNodesSpec.length;
+        childNodesSpec.forEach((spec, idx) => {
+          const cy = childStartY + idx * (NODE_HEIGHT + ROW_GAP);
+          nodes.push({
+            ...spec,
+            column: childCol,
+            x: CANVAS_PAD_X + childCol * (NODE_WIDTH + COL_GAP),
+            y: cy,
+          });
+          pushEdge(parent.id, spec.id, 'subtask', 'Công việc con');
+        });
+
+        const parentY =
+          childCount > 0
+            ? childStartY + Math.round(((childCount - 1) * (NODE_HEIGHT + ROW_GAP)) / 2)
+            : childStartY;
+        parentCoords.push({ y: parentY });
+
+        nodes.push({
+          id: parent.id,
+          kind: nodeKindForTask(parent),
+          title: parent.title,
+          subtitle: `${parent.code} · ${parent.assigneeName}`,
+          column: pCol,
+          groupLabel: group.title,
+          task: parent,
+          x: CANVAS_PAD_X + pCol * (NODE_WIDTH + COL_GAP),
+          y: parentY,
+        });
+
+        const blockHeight = Math.max(1, childCount) * NODE_HEIGHT + Math.max(0, childCount - 1) * ROW_GAP;
+        cursorY += blockHeight + ROW_GAP;
+      }
+
+      const projectY =
+        parentCoords.length > 0
+          ? Math.round((parentCoords[0].y + parentCoords[parentCoords.length - 1].y) / 2)
+          : projTopY;
+
+      nodes.push({
+        id: projectNodeId,
+        kind: 'project',
+        title: group.title,
+        subtitle: `${parentTasks.length} công việc · ${doneParents}/${parentTasks.length} hoàn thành`,
+        column: 0,
+        groupLabel: group.title,
+        projectTaskCount: parentTasks.length,
+        projectDoneCount: doneParents,
+        projectProgress: avgProgress,
+        x: CANVAS_PAD_X,
+        y: projectY,
+      });
+
+      cursorY += ROW_GAP;
+    }
+
+    const totalCols = Math.max(2, maxCol + 1);
+    const width = CANVAS_PAD_X * 2 + totalCols * NODE_WIDTH + (totalCols - 1) * COL_GAP;
+    const maxY = nodes.reduce((m, n) => Math.max(m, n.y + NODE_HEIGHT), CANVAS_PAD_Y + NODE_HEIGHT);
+    const height = maxY + CANVAS_PAD_Y;
+
+    return {
+      mode,
+      nodes,
+      edges,
+      width,
+      height,
+      stats: {
+        taskCount: tasks.length,
+        explicitEdgeCount,
+        suggestedEdgeCount: 0,
+        blockedCount: tasks.filter((t) => (t.blockedByCount ?? 0) > 0 && t.status !== 'Hoàn thành').length,
+        overdueCount: tasks.filter((t) => Boolean(t.isOverdue) && t.status !== 'Hoàn thành').length,
+        doneCount: tasks.filter((t) => t.status === 'Hoàn thành').length,
+      },
+    };
+  }
+
+  // 2. Legacy non-auto layout modes (status / group)
   let suggestedEdgeCount = 0;
   const columnByNodeId = new Map<string, number>();
   columnByNodeId.set(triggerId, 0);
@@ -531,7 +739,7 @@ export function buildN8nExportJson(
     const name = uniqueName(node.task ? `${node.task.code} - ${node.title}` : node.title);
     idToName.set(node.id, name);
 
-    if (node.kind === 'trigger') {
+    if (node.kind === 'trigger' || node.kind === 'project') {
       return {
         id: node.id,
         name,

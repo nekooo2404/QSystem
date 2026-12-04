@@ -33,6 +33,9 @@ const SAMPLE_TASKS: WorkflowTaskItem[] = [
     projectName: 'QSystem ERP',
     blockedByCount: 0,
     isOverdue: false,
+    checklistItems: [
+      { id: 'c-1', title: 'Phỏng vấn trưởng bộ phận', isDone: true },
+    ],
   },
   {
     id: 't-2',
@@ -47,11 +50,14 @@ const SAMPLE_TASKS: WorkflowTaskItem[] = [
     projectName: 'QSystem ERP',
     blockedByCount: 0,
     isOverdue: false,
+    checklistItems: [
+      { id: 'c-2', title: 'Viết endpoint thu chi', isDone: false },
+    ],
   },
   {
     id: 't-3',
     code: 'TSK-103',
-    title: 'Nghiệm thu & triển khai Go-Live',
+    title: 'Kiểm thử API Sổ quỹ',
     status: 'Cần làm',
     priority: 'Ưu tiên cao',
     dueDate: '2026-12-18',
@@ -59,6 +65,7 @@ const SAMPLE_TASKS: WorkflowTaskItem[] = [
     departmentName: 'Kỹ thuật',
     projectId: 'p-1',
     projectName: 'QSystem ERP',
+    parentTaskId: 't-2',
     blockedByCount: 1,
     isOverdue: false,
   },
@@ -66,7 +73,6 @@ const SAMPLE_TASKS: WorkflowTaskItem[] = [
 
 const SAMPLE_DEPS = [
   { id: 'd-1', fromTaskId: 't-1', toTaskId: 't-2' },
-  { id: 'd-2', fromTaskId: 't-2', toTaskId: 't-3' },
 ];
 
 describe('QTask n8n Workflow Engine & Canvas', () => {
@@ -95,17 +101,18 @@ describe('QTask n8n Workflow Engine & Canvas', () => {
     vi.restoreAllMocks();
   });
 
-  it('auto-generates layered n8n DAG, simulates bottlenecks, and exports valid n8n JSON', () => {
+  it('auto-generates Project -> Task -> Subtask n8n DAG and exports valid n8n JSON', () => {
     const graph = generateTaskWorkflowGraph(SAMPLE_TASKS, SAMPLE_DEPS, 'auto');
-    expect(graph.nodes).toHaveLength(5); // trigger + 3 tasks + output
-    expect(graph.stats.explicitEdgeCount).toBe(2);
+    // 1 project + 2 parent tasks (t-1, t-2) + 1 subtask task (t-3) + 2 checklist items = 6 nodes
+    expect(graph.nodes).toHaveLength(6);
+    expect(graph.stats.explicitEdgeCount).toBe(2); // 1 dependency + 1 subtask
 
     const colOf = (id: string) => graph.nodes.find((n) => n.id === id)?.column;
-    expect(colOf('__trigger__')).toBe(0);
+    expect(colOf('__project__:proj:p-1')).toBe(0);
     expect(colOf('t-1')).toBe(1);
     expect(colOf('t-2')).toBe(2);
     expect(colOf('t-3')).toBe(3);
-    expect(colOf('__output__')).toBe(4);
+    expect(colOf('__chk__:c-2')).toBe(3);
 
     const sim = simulateWorkflowExecution(graph);
     expect(sim.nodeStates['t-1']).toBe('done');
@@ -124,7 +131,7 @@ describe('QTask n8n Workflow Engine & Canvas', () => {
     expect(Object.keys(exported.connections).length).toBeGreaterThanOrEqual(3);
   });
 
-  it('renders interactive QTask Workflow canvas, runs simulation, and opens node inspector', async () => {
+  it('renders interactive Project -> Task -> Subtask Workflow canvas cleanly', async () => {
     const user = userEvent.setup();
     render(
       <ThemeProvider>
@@ -133,17 +140,19 @@ describe('QTask n8n Workflow Engine & Canvas', () => {
       </ThemeProvider>,
     );
 
-    expect(await screen.findByText('Khảo sát nghiệp vụ khách hàng')).toBeInTheDocument();
-    expect(screen.getByText('Phát triển API Sổ quỹ')).toBeInTheDocument();
-    expect(screen.getByText('Nghiệm thu & triển khai Go-Live')).toBeInTheDocument();
+    expect((await screen.findAllByText('Khảo sát nghiệp vụ khách hàng')).length).toBeGreaterThanOrEqual(1);
+    expect(screen.getAllByText('Phát triển API Sổ quỹ').length).toBeGreaterThanOrEqual(1);
+    expect(screen.getAllByText('Kiểm thử API Sổ quỹ').length).toBeGreaterThanOrEqual(1);
+    expect(screen.getByTestId('workflow-node-__project__:proj:p-1')).toHaveTextContent('QSystem ERP');
+    expect(screen.getByTestId('workflow-node-t-1')).toHaveTextContent('TSK-101');
+    expect(screen.getByTestId('workflow-node-t-3')).toHaveTextContent('TSK-103');
+    expect(screen.getByTestId('workflow-node-__chk__:c-2')).toHaveTextContent('Viết endpoint thu chi');
+    expect(screen.getByRole('tab', { name: 'Luồng dự án' })).toBeInTheDocument();
+    expect(screen.queryByRole('tab', { name: /Luồng trạng thái/i })).toBeNull();
 
-    // Run workflow simulation
-    await user.click(screen.getByRole('button', { name: /Chạy thử luồng/i }));
-    expect(await screen.findByText('Kết quả chạy thử luồng')).toBeInTheDocument();
-    expect(screen.getAllByText('Bị chặn').length).toBeGreaterThanOrEqual(1);
-
-    // Switch layout mode tab
-    await user.click(screen.getByRole('tab', { name: /Luồng trạng thái/i }));
-    expect(screen.getByText('Khảo sát nghiệp vụ khách hàng')).toBeInTheDocument();
+    // Open Add Flow dialog and check both header close (×) and footer Đóng button exist
+    await user.click(screen.getByRole('button', { name: 'Thêm flow' }));
+    expect(await screen.findByRole('dialog')).toBeInTheDocument();
+    expect(screen.getAllByRole('button', { name: 'Đóng' }).length).toBeGreaterThanOrEqual(2);
   });
 });

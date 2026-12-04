@@ -8,6 +8,7 @@ import {
   CheckCircle2,
   Download,
   Flag,
+  Folder,
   GitBranch,
   Link2,
   Maximize2,
@@ -587,11 +588,9 @@ export function TaskWorkflowCanvas({
             onChange={(v) => setMode(v as WorkflowLayoutMode)}
             size="sm"
             role="tablist"
-            aria-label="Chế độ tự sinh workflow"
+            aria-label="Chế độ hiển thị workflow"
           >
-            <Tab value="auto" label="Tự động (n8n)" panelId={panelId} />
-            <Tab value="status" label="Luồng trạng thái" panelId={panelId} />
-            <Tab value="group" label="Nhánh dự án / phòng ban" panelId={panelId} />
+            <Tab value="auto" label="Luồng dự án" panelId={panelId} />
           </TabList>
 
           <div {...stylex.props(s.filterGroup)}>
@@ -773,6 +772,8 @@ export function TaskWorkflowCanvas({
                     data-testid={`workflow-node-${node.id}`}
                     {...stylex.props(
                       s.nodeCard,
+                      node.kind === 'project' && s.nodeCardProject,
+                      node.kind === 'subtask' && s.nodeCardSubtask,
                       node.kind === 'trigger' && s.nodeCardTrigger,
                       node.kind === 'output' && s.nodeCardOutput,
                       isSelected && s.nodeCardSelected,
@@ -781,7 +782,7 @@ export function TaskWorkflowCanvas({
                     onPointerDown={(e) => handleNodePointerDown(e, node)}
                   >
                     {/* Input Port (left) */}
-                    {node.kind !== 'trigger' ? (
+                    {node.kind !== 'trigger' && node.kind !== 'project' ? (
                       <button
                         type="button"
                         aria-label={`Cổng đầu vào của ${node.title}`}
@@ -806,11 +807,11 @@ export function TaskWorkflowCanvas({
                     ) : null}
 
                     {/* Output Port (right) */}
-                    {node.kind !== 'output' ? (
+                    {node.kind !== 'output' && (node.kind !== 'subtask' || Boolean(task)) ? (
                       <button
                         type="button"
                         aria-label={`Cổng đầu ra của ${node.title}`}
-                        title={task ? 'Bấm để kéo nối phụ thuộc sang công việc khác' : 'Cổng kích hoạt'}
+                        title={task ? 'Bấm để kéo nối phụ thuộc sang công việc khác' : 'Nhánh dự án'}
                         {...stylex.props(
                           s.portButton,
                           s.portOutput,
@@ -829,7 +830,9 @@ export function TaskWorkflowCanvas({
                     {/* Header row */}
                     <div {...stylex.props(s.nodeHeader)}>
                       <HStack gap={1.5} vAlign="center">
-                        {node.kind === 'trigger' ? (
+                        {node.kind === 'project' ? (
+                          <Folder size={14} strokeWidth={1.8} aria-hidden="true" />
+                        ) : node.kind === 'trigger' ? (
                           <Zap size={14} strokeWidth={1.8} aria-hidden="true" />
                         ) : node.kind === 'output' ? (
                           <CheckCircle2 size={14} strokeWidth={1.8} aria-hidden="true" />
@@ -839,17 +842,51 @@ export function TaskWorkflowCanvas({
                           <GitBranch size={13} strokeWidth={1.8} aria-hidden="true" />
                         )}
                         <span {...stylex.props(s.nodeCode)}>
-                          {task ? task.code : node.kind === 'trigger' ? 'TRIGGER' : 'OUTPUT'}
+                          {task
+                            ? task.code
+                            : node.kind === 'project'
+                              ? 'DỰ ÁN'
+                              : node.kind === 'subtask'
+                                ? 'CÔNG VIỆC CON'
+                                : node.kind === 'trigger'
+                                  ? 'TRIGGER'
+                                  : 'OUTPUT'}
                         </span>
                       </HStack>
 
                       {task ? (
                         <Badge variant={statusBadgeVariant(task.status)} label={task.status} />
+                      ) : node.kind === 'project' ? (
+                        <Badge
+                          variant={(node.projectProgress ?? 0) === 100 ? 'success' : 'info'}
+                          label={`${node.projectDoneCount ?? 0}/${node.projectTaskCount ?? 0} việc`}
+                        />
+                      ) : node.actionStatus ? (
+                        <Badge variant={statusBadgeVariant(node.actionStatus)} label={node.actionStatus} />
                       ) : null}
                     </div>
 
                     {/* Node Title */}
                     <div {...stylex.props(s.nodeTitle)}>{node.title}</div>
+
+                    {node.kind === 'project' ? (
+                      <div {...stylex.props(s.nodeProgressRow)}>
+                        <HStack gap={1.5} hAlign="between" vAlign="center">
+                          <Text type="supporting" color="secondary" hasTabularNumbers>
+                            Tiến độ dự án
+                          </Text>
+                          <Text type="supporting" weight="medium" hasTabularNumbers>
+                            {node.projectProgress ?? 0}%
+                          </Text>
+                        </HStack>
+                        <ProgressBar
+                          label={`Tiến độ ${node.title}`}
+                          isLabelHidden
+                          value={node.projectProgress ?? 0}
+                          max={100}
+                        />
+                      </div>
+                    ) : null}
 
                     {task ? (() => {
                       const taskSummary = summarizeTaskActions(task);
