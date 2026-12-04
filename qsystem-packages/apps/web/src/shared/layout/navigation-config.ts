@@ -78,7 +78,7 @@ export const MODULE_NAV_BY_ID: Record<ModuleId, { navLabel: string; nav: NavItem
       { label: 'Tổng quan', href: '/?muc=tong-quan', icon: Home, match: '/?tong-quan' },
       { label: 'Tất cả công việc', href: '/', icon: SquareCheck, match: '/' },
       { label: 'Công việc của tôi', href: '/tasks', icon: Check, match: '/tasks' },
-      { label: 'Workflow (n8n)', href: '/workflow', icon: GitBranch, match: '/workflow' },
+      { label: 'Luồng công việc', href: '/workflow', icon: GitBranch, match: '/workflow' },
       { label: 'Lịch biểu', href: '/calendar', icon: CalendarDays, match: '/calendar' },
       { label: 'Phân tích', href: '/analytics', icon: BarChart3, match: '/analytics' },
       { label: 'Dự án', href: '/projects', icon: Folder, match: '/projects' },

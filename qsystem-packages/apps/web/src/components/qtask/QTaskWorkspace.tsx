@@ -297,7 +297,7 @@ function AllTasksWorkspace({ initialView }: { initialView?: ViewId }) {
             <Link href="/workflow">
               <Button
                 variant="secondary"
-                label="Workflow (n8n)"
+                label="Luồng công việc"
                 icon={<GitBranch size={15} strokeWidth={1.6} aria-hidden="true" />}
               />
             </Link>

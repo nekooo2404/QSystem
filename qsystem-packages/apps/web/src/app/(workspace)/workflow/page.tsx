@@ -4,7 +4,7 @@ import { LoadingSkeleton } from '../../../components/ui';
 import { TaskWorkflowCanvas } from '../../../features/task';
 
 export const metadata: Metadata = {
-  title: 'Workflow Công việc (n8n)',
+  title: 'Luồng công việc',
 };
 
 export default function TaskWorkflowPage() {

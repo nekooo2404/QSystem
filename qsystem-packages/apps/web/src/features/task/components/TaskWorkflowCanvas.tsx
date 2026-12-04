@@ -567,8 +567,8 @@ export function TaskWorkflowCanvas({
     <section {...stylex.props(s.page)} aria-label="Sơ đồ Workflow tự sinh kiểu n8n cho QTask">
       {!embedded ? (
         <PageHeader
-          title="Workflow Công việc (n8n)"
-          subtitle="Tự động sinh sơ đồ luồng thực thi từ danh sách công việc, phụ thuộc và dự án hiện có trên QTask. Hỗ trợ kéo-thả, nối dây phụ thuộc trực tiếp, thêm flow vào dự án và xuất JSON chuẩn n8n."
+          title="Luồng công việc"
+          subtitle="Tự động sinh sơ đồ luồng công việc từ danh sách dự án, công việc, công việc con và nhánh điều kiện trên QTask. Hỗ trợ kéo-thả, nối dây phụ thuộc trực tiếp, thêm nhánh và xuất JSON."
           actions={
             <HStack gap={2} wrap="wrap">
               <Link href="/">
@@ -1239,7 +1239,7 @@ export function TaskWorkflowCanvas({
           <Layout
             header={
               <DialogHeader
-                title="Thêm flow vào Workflow (n8n)"
+                title="Thêm vào Luồng công việc"
                 onOpenChange={(nextOpen) => {
                   if (!nextOpen && !savingFlow) setAddingFlow(false);
                 }}
