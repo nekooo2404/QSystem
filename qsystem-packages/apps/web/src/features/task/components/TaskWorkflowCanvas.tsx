@@ -11,7 +11,6 @@ import {
   GitBranch,
   Link2,
   Maximize2,
-  Play,
   Plus,
   RefreshCw,
   ShieldCheck,
@@ -52,11 +51,9 @@ import {
   generateTaskWorkflowGraph,
   NODE_HEIGHT,
   NODE_WIDTH,
-  simulateWorkflowExecution,
   type GeneratedWorkflowEdge,
   type GeneratedWorkflowNode,
   type WorkflowLayoutMode,
-  type WorkflowSimulationResult,
 } from '../lib/task-workflow-engine';
 import { workflowCanvasStyles as s } from './task-workflow.styles';
 
@@ -67,22 +64,6 @@ function statusBadgeVariant(status?: string): BadgeVariant {
   if (status === 'Đang làm') return 'info';
   if (status === 'Chờ duyệt') return 'warning';
   return 'neutral';
-}
-
-function simBadgeVariant(state: string): BadgeVariant {
-  if (state === 'done') return 'success';
-  if (state === 'running') return 'info';
-  if (state === 'ready') return 'warning';
-  if (state === 'blocked') return 'error';
-  return 'neutral';
-}
-
-function simStateLabel(state: string): string {
-  if (state === 'done') return 'Hoàn tất';
-  if (state === 'running') return 'Đang chạy';
-  if (state === 'ready') return 'Sẵn sàng';
-  if (state === 'blocked') return 'Bị chặn';
-  return 'Chờ';
 }
 
 function errMsg(err: unknown): string {
@@ -154,11 +135,10 @@ export function TaskWorkflowCanvas({
     origY: number;
   } | null>(null);
 
-  // Selection, edge-connecting & simulation
+  // Selection & edge-connecting
   const [selectedNodeId, setSelectedNodeId] = React.useState<string | null>(null);
   const [selectedEdgeId, setSelectedEdgeId] = React.useState<string | null>(null);
   const [connectFromTaskId, setConnectFromTaskId] = React.useState<string | null>(null);
-  const [simulation, setSimulation] = React.useState<WorkflowSimulationResult | null>(null);
   const [busyAction, setBusyAction] = React.useState(false);
 
   const panelId = React.useId();
@@ -222,10 +202,9 @@ export function TaskWorkflowCanvas({
     [data, mode],
   );
 
-  // Reset custom dragged node positions & simulation when mode or filters change
+  // Reset custom dragged node positions when mode or filters change
   React.useEffect(() => {
     setNodePositions({});
-    setSimulation(null);
   }, [mode, projectFilter, deptFilter, data?.generatedAt]);
 
   const resolvedNodes = React.useMemo<GeneratedWorkflowNode[]>(() => {
@@ -243,7 +222,7 @@ export function TaskWorkflowCanvas({
   const selectedEdge = selectedEdgeId ? graph.edges.find((e) => e.id === selectedEdgeId) ?? null : null;
   const connectFromNode = connectFromTaskId ? nodeMap.get(connectFromTaskId) ?? null : null;
 
-  const showInspector = Boolean(selectedEdge || simulation);
+  const showInspector = Boolean(selectedEdge);
 
   // Canvas background pan
   function handleCanvasPointerDown(e: React.PointerEvent<HTMLDivElement>) {
@@ -390,16 +369,6 @@ export function TaskWorkflowCanvas({
     }
   }
 
-  function handleRunSimulation() {
-    const res = simulateWorkflowExecution(graph);
-    setSimulation(res);
-    setSelectedNodeId(null);
-    setSelectedEdgeId(null);
-    toast.success(
-      `Chạy thử luồng xong: ${res.summary.doneCount} hoàn tất · ${res.summary.runningCount} đang chạy · ${res.summary.readyCount} sẵn sàng · ${res.summary.blockedCount} bị chặn.`,
-    );
-  }
-
   function handleExportN8nJson() {
     const payload = buildN8nExportJson(
       { ...graph, nodes: resolvedNodes },
@@ -427,12 +396,6 @@ export function TaskWorkflowCanvas({
 
   function edgeStrokeColor(edge: GeneratedWorkflowEdge): string {
     if (selectedEdgeId === edge.id) return 'var(--color-text-primary)';
-    if (simulation) {
-      const targetState = simulation.nodeStates[edge.targetId];
-      if (targetState === 'done') return 'var(--color-success)';
-      if (targetState === 'blocked') return 'var(--color-error)';
-      if (targetState === 'running') return 'var(--color-info)';
-    }
     if (edge.kind === 'dependency' || edge.kind === 'subtask') {
       return 'var(--color-text-primary)';
     }
@@ -473,7 +436,7 @@ export function TaskWorkflowCanvas({
       {!embedded ? (
         <PageHeader
           title="Workflow Công việc (n8n)"
-          subtitle="Tự động sinh sơ đồ luồng thực thi từ danh sách công việc, phụ thuộc và dự án hiện có trên QTask. Hỗ trợ kéo-thả, nối dây phụ thuộc trực tiếp, thêm flow vào dự án, chạy thử luồng và xuất JSON chuẩn n8n."
+          subtitle="Tự động sinh sơ đồ luồng thực thi từ danh sách công việc, phụ thuộc và dự án hiện có trên QTask. Hỗ trợ kéo-thả, nối dây phụ thuộc trực tiếp, thêm flow vào dự án và xuất JSON chuẩn n8n."
           actions={
             <HStack gap={2} wrap="wrap">
               <Link href="/">
@@ -485,7 +448,7 @@ export function TaskWorkflowCanvas({
                 />
               </Link>
               <Button
-                variant="secondary"
+                variant="primary"
                 size="sm"
                 icon={<Plus size={14} strokeWidth={1.7} aria-hidden="true" />}
                 label="Thêm flow"
@@ -499,14 +462,6 @@ export function TaskWorkflowCanvas({
                 label="Xuất JSON n8n"
                 isDisabled={loading}
                 onClick={handleExportN8nJson}
-              />
-              <Button
-                variant="primary"
-                size="sm"
-                icon={<Play size={14} strokeWidth={1.8} aria-hidden="true" />}
-                label="Chạy thử luồng"
-                isDisabled={loading}
-                onClick={handleRunSimulation}
               />
             </HStack>
           }
@@ -604,14 +559,6 @@ export function TaskWorkflowCanvas({
                   label="Xuất JSON n8n"
                   isDisabled={loading}
                   onClick={handleExportN8nJson}
-                />
-                <Button
-                  variant="secondary"
-                  size="sm"
-                  icon={<Play size={14} strokeWidth={1.8} aria-hidden="true" />}
-                  label="Chạy thử"
-                  isDisabled={loading}
-                  onClick={handleRunSimulation}
                 />
                 <Button
                   variant="primary"
@@ -742,7 +689,6 @@ export function TaskWorkflowCanvas({
               {/* Draggable n8n Node Cards */}
               {resolvedNodes.map((node) => {
                 const isSelected = selectedNodeId === node.id;
-                const simState = simulation?.nodeStates[node.id] ?? 'idle';
                 const task = node.task;
 
                 return (
@@ -753,10 +699,6 @@ export function TaskWorkflowCanvas({
                       s.nodeCard,
                       node.kind === 'trigger' && s.nodeCardTrigger,
                       node.kind === 'output' && s.nodeCardOutput,
-                      simState === 'done' && s.nodeCardStateDone,
-                      simState === 'running' && s.nodeCardStateRunning,
-                      simState === 'blocked' && s.nodeCardStateBlocked,
-                      simState === 'ready' && s.nodeCardStateReady,
                       isSelected && s.nodeCardSelected,
                     )}
                     style={{ left: `${node.x}px`, top: `${node.y}px` }}
@@ -825,9 +767,7 @@ export function TaskWorkflowCanvas({
                         </span>
                       </HStack>
 
-                      {simulation && simState !== 'idle' ? (
-                        <Badge variant={simBadgeVariant(simState)} label={simStateLabel(simState)} />
-                      ) : task ? (
+                      {task ? (
                         <Badge variant={statusBadgeVariant(task.status)} label={task.status} />
                       ) : null}
                     </div>
@@ -900,12 +840,10 @@ export function TaskWorkflowCanvas({
           </div>
 
           {/* Right Inspector Drawer */}
-          {showInspector ? (
+          {showInspector && selectedEdge ? (
             <Card padding={0} xstyle={s.inspectorCard}>
               <div {...stylex.props(s.inspectorHeader)}>
-                <Text weight="semibold">
-                  {selectedEdge ? 'Chi tiết liên kết' : 'Kết quả chạy thử luồng'}
-                </Text>
+                <Text weight="semibold">Chi tiết liên kết</Text>
                 <IconButton
                   size="sm"
                   variant="ghost"
@@ -914,76 +852,51 @@ export function TaskWorkflowCanvas({
                   onClick={() => {
                     setSelectedNodeId(null);
                     setSelectedEdgeId(null);
-                    setSimulation(null);
                   }}
                 />
               </div>
 
               <div {...stylex.props(s.inspectorBody)}>
-                {selectedEdge ? (
-                  <VStack gap={3}>
-                    <VStack gap={1}>
-                      <Badge
-                        variant={selectedEdge.kind === 'dependency' ? 'info' : 'neutral'}
-                        label={
-                          selectedEdge.kind === 'dependency'
-                            ? 'Phụ thuộc thật (PostgreSQL)'
-                            : selectedEdge.kind === 'subtask'
-                              ? 'Quan hệ Cha – Con'
-                              : 'Liên kết tự sinh đề xuất'
-                        }
-                      />
-                      <Text type="supporting" color="secondary">
-                        Từ: <strong>{nodeMap.get(selectedEdge.sourceId)?.title}</strong>
-                      </Text>
-                      <Text type="supporting" color="secondary">
-                        Đến: <strong>{nodeMap.get(selectedEdge.targetId)?.title}</strong>
-                      </Text>
-                    </VStack>
-
-                    {selectedEdge.kind === 'suggested' ? (
-                      <Button
-                        variant="primary"
-                        size="sm"
-                        icon={<Link2 size={14} strokeWidth={1.7} aria-hidden="true" />}
-                        label="Chốt thành phụ thuộc thật"
-                        isLoading={busyAction}
-                        onClick={() => void handleConnectNodes(selectedEdge.sourceId, selectedEdge.targetId)}
-                      />
-                    ) : selectedEdge.kind === 'dependency' ? (
-                      <Button
-                        variant="secondary"
-                        size="sm"
-                        icon={<Trash2 size={14} strokeWidth={1.7} aria-hidden="true" />}
-                        label="Gỡ liên kết phụ thuộc"
-                        isLoading={busyAction}
-                        onClick={() => void handleDeleteDependency(selectedEdge.sourceId, selectedEdge.targetId)}
-                      />
-                    ) : null}
-                  </VStack>
-                ) : simulation ? (
-                  <VStack gap={2}>
+                <VStack gap={3}>
+                  <VStack gap={1}>
+                    <Badge
+                      variant={selectedEdge.kind === 'dependency' ? 'info' : 'neutral'}
+                      label={
+                        selectedEdge.kind === 'dependency'
+                          ? 'Phụ thuộc thật (PostgreSQL)'
+                          : selectedEdge.kind === 'subtask'
+                            ? 'Quan hệ Cha – Con'
+                            : 'Liên kết tự sinh đề xuất'
+                      }
+                    />
                     <Text type="supporting" color="secondary">
-                      {simulation.summary.doneCount} hoàn tất · {simulation.summary.runningCount} đang chạy ·{' '}
-                      {simulation.summary.readyCount} sẵn sàng · {simulation.summary.blockedCount} bị chặn
+                      Từ: <strong>{nodeMap.get(selectedEdge.sourceId)?.title}</strong>
                     </Text>
-                    {simulation.steps.map((step) => (
-                      <div key={step.nodeId} {...stylex.props(s.simStepRow)}>
-                        <div {...stylex.props(s.simStepHead)}>
-                          <Text type="supporting" weight="medium">
-                            {step.title}
-                          </Text>
-                          <div {...stylex.props(s.simStepBadge)}>
-                            <Badge variant={simBadgeVariant(step.state)} label={simStateLabel(step.state)} />
-                          </div>
-                        </div>
-                        <Text type="supporting" color="secondary">
-                          {step.detail}
-                        </Text>
-                      </div>
-                    ))}
+                    <Text type="supporting" color="secondary">
+                      Đến: <strong>{nodeMap.get(selectedEdge.targetId)?.title}</strong>
+                    </Text>
                   </VStack>
-                ) : null}
+
+                  {selectedEdge.kind === 'suggested' ? (
+                    <Button
+                      variant="primary"
+                      size="sm"
+                      icon={<Link2 size={14} strokeWidth={1.7} aria-hidden="true" />}
+                      label="Chốt thành phụ thuộc thật"
+                      isLoading={busyAction}
+                      onClick={() => void handleConnectNodes(selectedEdge.sourceId, selectedEdge.targetId)}
+                    />
+                  ) : selectedEdge.kind === 'dependency' ? (
+                    <Button
+                      variant="secondary"
+                      size="sm"
+                      icon={<Trash2 size={14} strokeWidth={1.7} aria-hidden="true" />}
+                      label="Gỡ liên kết phụ thuộc"
+                      isLoading={busyAction}
+                      onClick={() => void handleDeleteDependency(selectedEdge.sourceId, selectedEdge.targetId)}
+                    />
+                  ) : null}
+                </VStack>
               </div>
             </Card>
           ) : null}
@@ -1000,66 +913,78 @@ export function TaskWorkflowCanvas({
         purpose="form"
       >
         <form onSubmit={(e) => void handleCreateFlow(e)}>
-          <Layout>
-            <DialogHeader title="Thêm flow vào Workflow (n8n)" />
-            <LayoutContent>
-              <VStack gap={3}>
-                <TextArea
-                  label="Các bước trong flow (mỗi dòng 1 bước — tự động nối tiếp theo thứ tự)"
-                  placeholder={'Ví dụ:\nKhảo sát yêu cầu\nThiết kế giao diện\nKiểm thử & bàn giao'}
-                  rows={4}
-                  value={flowStepsText}
-                  onChange={setFlowStepsText}
-                />
-                {!projectId ? (
+          <Layout
+            header={
+              <DialogHeader
+                title="Thêm flow vào Workflow (n8n)"
+                onOpenChange={(nextOpen) => {
+                  if (!nextOpen && !savingFlow) setAddingFlow(false);
+                }}
+                hasDivider
+              />
+            }
+            content={
+              <LayoutContent padding={5}>
+                <VStack gap={3}>
+                  <TextArea
+                    label="Các bước trong flow (mỗi dòng 1 bước — tự động nối tiếp theo thứ tự)"
+                    placeholder={'Ví dụ:\nKhảo sát yêu cầu\nThiết kế giao diện\nKiểm thử & bàn giao'}
+                    rows={4}
+                    value={flowStepsText}
+                    onChange={setFlowStepsText}
+                  />
+                  {!projectId ? (
+                    <Selector
+                      label="Cập nhật vào dự án"
+                      width="100%"
+                      value={flowProjectId}
+                      options={projectOptions}
+                      onChange={(v) => setFlowProjectId(String(v))}
+                    />
+                  ) : null}
+                  <HStack gap={2} wrap="wrap">
+                    <Selector
+                      label="Người phụ trách"
+                      value={flowAssigneeId}
+                      options={userOptions}
+                      onChange={(v) => setFlowAssigneeId(String(v))}
+                    />
+                    <TextInput
+                      label="Hạn hoàn thành (YYYY-MM-DD)"
+                      value={flowDueDate}
+                      onChange={setFlowDueDate}
+                    />
+                  </HStack>
                   <Selector
-                    label="Cập nhật vào dự án"
+                    label="Nối tiếp sau bước có sẵn"
                     width="100%"
-                    value={flowProjectId}
-                    options={projectOptions}
-                    onChange={(v) => setFlowProjectId(String(v))}
+                    value={flowAfterTaskId}
+                    options={afterTaskOptions}
+                    onChange={(v) => setFlowAfterTaskId(String(v))}
                   />
-                ) : null}
-                <HStack gap={2} wrap="wrap">
-                  <Selector
-                    label="Người phụ trách"
-                    value={flowAssigneeId}
-                    options={userOptions}
-                    onChange={(v) => setFlowAssigneeId(String(v))}
+                </VStack>
+              </LayoutContent>
+            }
+            footer={
+              <LayoutFooter hasDivider>
+                <HStack gap={2} hAlign="end">
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    label="Đóng"
+                    isDisabled={savingFlow}
+                    onClick={() => setAddingFlow(false)}
                   />
-                  <TextInput
-                    label="Hạn hoàn thành (YYYY-MM-DD)"
-                    value={flowDueDate}
-                    onChange={setFlowDueDate}
+                  <Button
+                    type="submit"
+                    variant="primary"
+                    label="Lưu vào Workflow & Dự án"
+                    isLoading={savingFlow}
                   />
                 </HStack>
-                <Selector
-                  label="Nối tiếp sau bước có sẵn"
-                  width="100%"
-                  value={flowAfterTaskId}
-                  options={afterTaskOptions}
-                  onChange={(v) => setFlowAfterTaskId(String(v))}
-                />
-              </VStack>
-            </LayoutContent>
-            <LayoutFooter>
-              <HStack gap={2} hAlign="end">
-                <Button
-                  type="button"
-                  variant="secondary"
-                  label="Hủy"
-                  isDisabled={savingFlow}
-                  onClick={() => setAddingFlow(false)}
-                />
-                <Button
-                  type="submit"
-                  variant="primary"
-                  label="Lưu vào Workflow & Dự án"
-                  isLoading={savingFlow}
-                />
-              </HStack>
-            </LayoutFooter>
-          </Layout>
+              </LayoutFooter>
+            }
+          />
         </form>
       </Dialog>
     </section>
