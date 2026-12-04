@@ -21,6 +21,7 @@ import {
   type TableDensity,
 } from '@astryxdesign/core/Table';
 import { Text } from '@astryxdesign/core/Text';
+import { VStack } from '@astryxdesign/core/VStack';
 import * as stylex from '@stylexjs/stylex';
 import {
   ArrowRight,
@@ -157,8 +158,7 @@ export function TaskListCollection({
                     </TableHeaderCell>
                     <TableHeaderCell>Mã</TableHeaderCell>
                     <TableHeaderCell>Công việc</TableHeaderCell>
-                    <TableHeaderCell>Dự án</TableHeaderCell>
-                    <TableHeaderCell>Gói thầu</TableHeaderCell>
+                    <TableHeaderCell>Dự án / Gói thầu</TableHeaderCell>
                     <TableHeaderCell>Người phụ trách</TableHeaderCell>
                     <TableHeaderCell>Thời hạn</TableHeaderCell>
                     <TableHeaderCell>Trạng thái</TableHeaderCell>
@@ -272,20 +272,18 @@ export function TaskListCollection({
                           ) : null}
                         </TableCell>
                         <TableCell>
-                          <Text size="sm">
-                            {task.project ?? departmentName(task.departmentId, task.departmentName)}
-                          </Text>
-                        </TableCell>
-                        <TableCell>
-                          {workPackage ? (
-                            <span title={workPackage.project?.name ?? ''}>
-                              <Text size="sm">{workPackage.name}</Text>
-                            </span>
-                          ) : (
-                            <Text size="sm" color="secondary">
-                              —
+                          <VStack gap={0.5}>
+                            <Text size="sm">
+                              {task.project ??
+                                workPackage?.project?.name ??
+                                departmentName(task.departmentId, task.departmentName)}
                             </Text>
-                          )}
+                            {workPackage ? (
+                              <Text type="supporting" color="secondary">
+                                {workPackage.name}
+                              </Text>
+                            ) : null}
+                          </VStack>
                         </TableCell>
                         <TableCell>
                           <HStack gap={2} vAlign="center">

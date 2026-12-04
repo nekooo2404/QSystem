@@ -49,7 +49,7 @@ interface ProjectOption {
   name: string;
 }
 
-const NO_WORK_PACKAGE = '__none__';
+const WORK_PACKAGE_PREFIX = 'wp:';
 
 const DEMO_PROJECT_OPTIONS: ProjectOption[] = SAMPLE_PROJECTS.map((name, idx) => ({
   id: `sample-proj-${idx + 1}`,
@@ -127,7 +127,6 @@ export function CreateTaskModal({
   );
   const [workPackages, setWorkPackages] = React.useState<WorkPackageRow[]>([]);
   const [workPackageId, setWorkPackageId] = React.useState<string>('');
-  const [workPackageLocked, setWorkPackageLocked] = React.useState(false);
   const [dueDate, setDueDate] = React.useState(() => getDefaultDue());
   const [status, setStatus] = React.useState<TaskStatus>('Cần làm');
   const [priority, setPriority] = React.useState<TaskPriorityOption>('Ưu tiên cao');
@@ -164,7 +163,6 @@ export function CreateTaskModal({
         : (projectsList[0]?.id ?? (canUseDevPersistence() ? DEMO_PROJECT_OPTIONS[0].id : '')),
     );
     setWorkPackageId('');
-    setWorkPackageLocked(false);
     setDueDate(getDefaultDue());
     setStatus('Cần làm');
     setPriority('Ưu tiên cao');
@@ -226,33 +224,41 @@ export function CreateTaskModal({
   const selectedProject = projectsList.find((row) => row.id === projectId) ?? null;
 
   const projectOptions = React.useMemo(
-    () => projectsList.map((proj) => ({ value: proj.id, label: proj.name })),
-    [projectsList],
+    () => [
+      ...projectsList.map((proj) => ({ value: proj.id, label: proj.name })),
+      ...workPackages.map((row) => ({
+        value: `${WORK_PACKAGE_PREFIX}${row.id}`,
+        label: row.project?.name ? `${row.project.name} · ${row.name}` : row.name,
+      })),
+    ],
+    [projectsList, workPackages],
   );
 
-  const handleWorkPackageChange = React.useCallback(
+  const handleProjectOrPackageChange = React.useCallback(
     (nextVal: string) => {
-      const nextId = nextVal === NO_WORK_PACKAGE ? '' : nextVal;
-      setWorkPackageId(nextId);
-      const next = workPackages.find((row) => row.id === nextId) ?? null;
-      if (next) {
-        const nextProjectId = next.project?.id ?? next.projectId;
-        const nextProjectName = next.project?.name?.trim() || 'Dự án';
-        if (nextProjectId) {
-          setProjectsList((prev) =>
-            prev.some((p) => p.id === nextProjectId)
-              ? prev
-              : [...prev, { id: nextProjectId, name: nextProjectName }],
-          );
-          setProjectId(nextProjectId);
-          setErrors((prev) => ({ ...prev, project: undefined }));
+      if (nextVal.startsWith(WORK_PACKAGE_PREFIX)) {
+        const pkgId = nextVal.slice(WORK_PACKAGE_PREFIX.length);
+        setWorkPackageId(pkgId);
+        const next = workPackages.find((row) => row.id === pkgId) ?? null;
+        if (next) {
+          const nextProjectId = next.project?.id ?? next.projectId;
+          const nextProjectName = next.project?.name?.trim() || 'Dự án';
+          if (nextProjectId) {
+            setProjectsList((prev) =>
+              prev.some((p) => p.id === nextProjectId)
+                ? prev
+                : [...prev, { id: nextProjectId, name: nextProjectName }],
+            );
+            setProjectId(nextProjectId);
+          }
         }
-        setWorkPackageLocked(true);
       } else {
-        setWorkPackageLocked(false);
+        setWorkPackageId('');
+        setProjectId(nextVal);
       }
+      if (errors.project) setErrors((prev) => ({ ...prev, project: undefined }));
     },
-    [workPackages],
+    [workPackages, errors.project],
   );
 
   const close = React.useCallback(() => {
@@ -455,39 +461,17 @@ export function CreateTaskModal({
                 <div {...stylex.props(qtaskStyles.modalField)}>
                   <Selector
                     ref={projectRef}
-                    label="Dự án"
+                    label="Dự án / Gói thầu"
                     isRequired
                     width="100%"
-                    value={projectId || undefined}
-                    onChange={(val) => {
-                      setProjectId(val);
-                      if (errors.project) setErrors((prev) => ({ ...prev, project: undefined }));
-                    }}
+                    value={workPackageId ? `${WORK_PACKAGE_PREFIX}${workPackageId}` : projectId || undefined}
+                    onChange={handleProjectOrPackageChange}
                     options={projectOptions}
-                    placeholder="Chọn dự án"
+                    placeholder="Chọn dự án hoặc gói thầu"
                     status={errors.project ? { type: 'error', message: errors.project } : undefined}
-                    isDisabled={workPackageLocked || projectsList.length === 0}
-                    disabledMessage={
-                      workPackageLocked ? 'Dự án được tự động đồng bộ theo gói thầu đã chọn' : undefined
-                    }
-                  />
-                </div>
-
-                <div {...stylex.props(qtaskStyles.modalField)}>
-                  <Selector
-                    label="Gói thầu"
-                    width="100%"
-                    value={workPackageId || NO_WORK_PACKAGE}
-                    onChange={handleWorkPackageChange}
-                    options={[
-                      { value: NO_WORK_PACKAGE, label: 'Không thuộc gói thầu' },
-                      ...workPackages.map((row) => ({
-                        value: row.id,
-                        label: row.name,
-                      })),
-                    ]}
+                    isDisabled={projectOptions.length === 0}
                     description={
-                      selectedWorkPackage ? `Thuộc gói thầu “${selectedWorkPackage.name}”` : undefined
+                      selectedWorkPackage ? `Thuộc dự án ${selectedProject?.name ?? ''} · ${selectedWorkPackage.name}` : undefined
                     }
                   />
                 </div>
