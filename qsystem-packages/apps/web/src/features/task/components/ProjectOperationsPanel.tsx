@@ -15,6 +15,7 @@ import { useSession } from '../../../lib/auth/session-context';
 import { ErrorState, LoadingSkeleton, toast } from '../../../components/ui';
 import { getLocalDateIso, addLocalDaysIso } from '../../../lib/date';
 import { loadProjectOperations, mutateOperation, type OperationsSnapshot, type ScheduledTask } from '../api/operations.api';
+import { TaskWorkflowCanvas } from './TaskWorkflowCanvas';
 import { apiFetch } from '../../../lib/api/client';
 
 const money = (n: number) => n.toLocaleString('vi-VN') + ' đ';
@@ -88,9 +89,11 @@ export function ProjectOperationsPanel({ id, onChanged }: { id: string; onChange
     </HStack>
     <TabList value={tab} onChange={setTab} size="sm" hasDivider>
       <Tab value="tasks" label="Danh sách"/><Tab value="kanban" label="Kanban"/><Tab value="gantt" label="Gantt"/>
+      <Tab value="workflow" label="Workflow"/>
       <Tab value="plan" label="Giai đoạn & mốc"/><Tab value="materials" label="Vật tư"/>
       {finance ? <Tab value="finance" label="Tài chính"/> : null}
     </TabList>
+    {tab === 'workflow' && <TaskWorkflowCanvas projectId={id} embedded onWorkflowChanged={() => { void reload(); onChanged(); }}/>}
     {tab === 'tasks' && <VStack gap={3}>
       <Table><TableHeader><TableRow isHeaderRow>{['Công việc','Người thực hiện','Hạn chót','Giờ dự kiến','Trạng thái','Lịch'].map(t => <TableHeaderCell key={t}>{t}</TableHeaderCell>)}</TableRow></TableHeader>
         <TableBody>{tasks.map(t => <TableRow key={t.id}>

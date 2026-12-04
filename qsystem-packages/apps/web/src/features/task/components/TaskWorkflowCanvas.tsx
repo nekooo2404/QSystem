@@ -12,6 +12,7 @@ import {
   Link2,
   Maximize2,
   Play,
+  Plus,
   RefreshCw,
   ShieldCheck,
   Trash2,
@@ -23,15 +24,22 @@ import {
 import { Badge, type BadgeVariant } from '@astryxdesign/core/Badge';
 import { Button } from '@astryxdesign/core/Button';
 import { Card } from '@astryxdesign/core/Card';
+import { Dialog, DialogHeader } from '@astryxdesign/core/Dialog';
 import { HStack } from '@astryxdesign/core/HStack';
 import { IconButton } from '@astryxdesign/core/IconButton';
+import { Layout, LayoutContent, LayoutFooter } from '@astryxdesign/core/Layout';
 import { Selector } from '@astryxdesign/core/Selector';
 import { Tab, TabList } from '@astryxdesign/core/TabList';
 import { Text } from '@astryxdesign/core/Text';
+import { TextArea } from '@astryxdesign/core/TextArea';
+import { TextInput } from '@astryxdesign/core/TextInput';
 import { VStack } from '@astryxdesign/core/VStack';
 import * as stylex from '@stylexjs/stylex';
 import { EmptyState, ErrorState, KpiGrid, LoadingSkeleton, PageHeader, toast } from '../../../components/ui';
-import { ApiError } from '../../../lib/api/client';
+import { createTask } from '../../../lib/adapters/tasks.adapter';
+import { apiFetch, ApiError } from '../../../lib/api/client';
+import { useSession } from '../../../lib/auth/session-context';
+import { addLocalDaysIso } from '../../../lib/date';
 import { humanizeApiError } from '../../../lib/errors/humanize';
 import {
   createTaskWorkflowDependency,
@@ -99,14 +107,37 @@ function formatDueShort(raw?: string | null): string {
   return `${String(d.getDate()).padStart(2, '0')}/${String(d.getMonth() + 1).padStart(2, '0')}`;
 }
 
-export function TaskWorkflowCanvas() {
+export interface TaskWorkflowCanvasProps {
+  projectId?: string;
+  embedded?: boolean;
+  onWorkflowChanged?: () => void;
+}
+
+export function TaskWorkflowCanvas({
+  projectId,
+  embedded = false,
+  onWorkflowChanged,
+}: TaskWorkflowCanvasProps = {}) {
+  const { me } = useSession();
   const [data, setData] = React.useState<WorkflowGraphResponse | null>(null);
   const [loading, setLoading] = React.useState(true);
   const [loadError, setLoadError] = React.useState<string | null>(null);
 
   const [mode, setMode] = React.useState<WorkflowLayoutMode>('auto');
-  const [projectFilter, setProjectFilter] = React.useState(FILTER_ALL);
+  const [projectFilter, setProjectFilter] = React.useState(projectId ?? FILTER_ALL);
   const [deptFilter, setDeptFilter] = React.useState(FILTER_ALL);
+
+  // Add flow modal state
+  const [addingFlow, setAddingFlow] = React.useState(false);
+  const [flowStepsText, setFlowStepsText] = React.useState('');
+  const [flowProjectId, setFlowProjectId] = React.useState(projectId ?? FILTER_ALL);
+  const [flowAssigneeId, setFlowAssigneeId] = React.useState('');
+  const [flowDueDate, setFlowDueDate] = React.useState(() => addLocalDaysIso(3));
+  const [flowAfterTaskId, setFlowAfterTaskId] = React.useState('__none__');
+  const [orgUsers, setOrgUsers] = React.useState<Array<{ id: string; name: string }>>([]);
+  const [savingFlow, setSavingFlow] = React.useState(false);
+
+  const effectiveProjectId = projectId ?? (projectFilter !== FILTER_ALL ? projectFilter : undefined);
 
   // Interactive canvas state
   const [zoom, setZoom] = React.useState(1);
@@ -137,7 +168,7 @@ export function TaskWorkflowCanvas() {
     setLoadError(null);
     try {
       const res = await fetchTaskWorkflowGraph({
-        projectId: projectFilter !== FILTER_ALL ? projectFilter : undefined,
+        projectId: effectiveProjectId,
         departmentId: deptFilter !== FILTER_ALL ? deptFilter : undefined,
       });
       setData(res);
@@ -146,11 +177,35 @@ export function TaskWorkflowCanvas() {
     } finally {
       setLoading(false);
     }
-  }, [projectFilter, deptFilter]);
+  }, [effectiveProjectId, deptFilter]);
 
   React.useEffect(() => {
     void loadGraph();
   }, [loadGraph]);
+
+  React.useEffect(() => {
+    if (!addingFlow) return;
+    let active = true;
+    setFlowProjectId(effectiveProjectId ?? FILTER_ALL);
+    if (!flowAssigneeId && me?.id) {
+      setFlowAssigneeId(me.id);
+    }
+    apiFetch<Array<{ id: string; name: string }>>('/api/org/users')
+      .then((users) => {
+        if (!active) return;
+        setOrgUsers(users);
+        if (!flowAssigneeId && users.length > 0) {
+          setFlowAssigneeId(me?.id ?? users[0]!.id);
+        }
+      })
+      .catch(() => {
+        if (!active) return;
+        if (me) setOrgUsers([{ id: me.id, name: me.name }]);
+      });
+    return () => {
+      active = false;
+    };
+  }, [addingFlow, effectiveProjectId, flowAssigneeId, me]);
 
   // Cancel connect mode on Escape
   React.useEffect(() => {
@@ -262,6 +317,7 @@ export function TaskWorkflowCanvas() {
       setSelectedEdgeId(null);
       toast.success('Đã lưu liên kết phụ thuộc trực tiếp vào sơ đồ QTask.');
       await loadGraph();
+      onWorkflowChanged?.();
     } catch (err) {
       toast.error(errMsg(err));
     } finally {
@@ -276,10 +332,61 @@ export function TaskWorkflowCanvas() {
       setSelectedEdgeId(null);
       toast.success('Đã gỡ liên kết phụ thuộc.');
       await loadGraph();
+      onWorkflowChanged?.();
     } catch (err) {
       toast.error(errMsg(err));
     } finally {
       setBusyAction(false);
+    }
+  }
+
+  async function handleCreateFlow(event: React.FormEvent) {
+    event.preventDefault();
+    const stepTitles = flowStepsText
+      .split('\n')
+      .map((line) => line.trim())
+      .filter(Boolean);
+    if (stepTitles.length === 0) {
+      toast.error('Nhập ít nhất một tên bước để thêm vào workflow.');
+      return;
+    }
+    const assignee = orgUsers.find((u) => u.id === flowAssigneeId) ?? (me ? { id: me.id, name: me.name } : null);
+    if (!assignee) {
+      toast.error('Vui lòng chọn người phụ trách.');
+      return;
+    }
+    const targetProjectId = projectId ?? (flowProjectId !== FILTER_ALL ? flowProjectId : undefined);
+    setSavingFlow(true);
+    try {
+      let prevTaskId = flowAfterTaskId !== '__none__' ? flowAfterTaskId : null;
+      for (const title of stepTitles) {
+        const created = await createTask({
+          title,
+          assigneeId: assignee.id,
+          assigneeName: assignee.name,
+          dueDate: flowDueDate || addLocalDaysIso(3),
+          status: 'Cần làm',
+          ...(targetProjectId ? { projectId: targetProjectId } : {}),
+        });
+        if (prevTaskId) {
+          await createTaskWorkflowDependency(created.id, prevTaskId);
+        }
+        prevTaskId = created.id;
+      }
+      toast.success(
+        targetProjectId
+          ? `Đã thêm ${stepTitles.length} bước vào workflow n8n và cập nhật vào dự án.`
+          : `Đã thêm ${stepTitles.length} bước vào workflow n8n.`,
+      );
+      setAddingFlow(false);
+      setFlowStepsText('');
+      setFlowAfterTaskId('__none__');
+      await loadGraph();
+      onWorkflowChanged?.();
+    } catch (err) {
+      toast.error(errMsg(err));
+    } finally {
+      setSavingFlow(false);
     }
   }
 
@@ -348,40 +455,63 @@ export function TaskWorkflowCanvas() {
     [data?.departments],
   );
 
+  const afterTaskOptions = React.useMemo(
+    () => [
+      { value: '__none__', label: 'Không nối (bắt đầu độc lập)' },
+      ...(data?.tasks ?? []).map((t) => ({ value: t.id, label: `${t.code} · ${t.title}` })),
+    ],
+    [data?.tasks],
+  );
+
+  const userOptions = React.useMemo(() => {
+    const list = orgUsers.length > 0 ? orgUsers : me ? [{ id: me.id, name: me.name }] : [];
+    return list.map((u) => ({ value: u.id, label: u.name }));
+  }, [orgUsers, me]);
+
   return (
     <section {...stylex.props(s.page)} aria-label="Sơ đồ Workflow tự sinh kiểu n8n cho QTask">
-      <PageHeader
-        title="Workflow Công việc (n8n)"
-        subtitle="Tự động sinh sơ đồ luồng thực thi từ danh sách công việc, phụ thuộc và dự án hiện có trên QTask. Hỗ trợ kéo-thả, nối dây phụ thuộc trực tiếp, chạy thử luồng và xuất JSON chuẩn n8n."
-        actions={
-          <HStack gap={2} wrap="wrap">
-            <Link href="/">
+      {!embedded ? (
+        <PageHeader
+          title="Workflow Công việc (n8n)"
+          subtitle="Tự động sinh sơ đồ luồng thực thi từ danh sách công việc, phụ thuộc và dự án hiện có trên QTask. Hỗ trợ kéo-thả, nối dây phụ thuộc trực tiếp, thêm flow vào dự án, chạy thử luồng và xuất JSON chuẩn n8n."
+          actions={
+            <HStack gap={2} wrap="wrap">
+              <Link href="/">
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  icon={<ArrowLeft size={14} strokeWidth={1.7} aria-hidden="true" />}
+                  label="Danh sách công việc"
+                />
+              </Link>
               <Button
-                variant="ghost"
+                variant="secondary"
                 size="sm"
-                icon={<ArrowLeft size={14} strokeWidth={1.7} aria-hidden="true" />}
-                label="Danh sách công việc"
+                icon={<Plus size={14} strokeWidth={1.7} aria-hidden="true" />}
+                label="Thêm flow"
+                isDisabled={loading}
+                onClick={() => setAddingFlow(true)}
               />
-            </Link>
-            <Button
-              variant="secondary"
-              size="sm"
-              icon={<Download size={14} strokeWidth={1.7} aria-hidden="true" />}
-              label="Xuất JSON n8n"
-              isDisabled={loading}
-              onClick={handleExportN8nJson}
-            />
-            <Button
-              variant="primary"
-              size="sm"
-              icon={<Play size={14} strokeWidth={1.8} aria-hidden="true" />}
-              label="Chạy thử luồng"
-              isDisabled={loading}
-              onClick={handleRunSimulation}
-            />
-          </HStack>
-        }
-      />
+              <Button
+                variant="secondary"
+                size="sm"
+                icon={<Download size={14} strokeWidth={1.7} aria-hidden="true" />}
+                label="Xuất JSON n8n"
+                isDisabled={loading}
+                onClick={handleExportN8nJson}
+              />
+              <Button
+                variant="primary"
+                size="sm"
+                icon={<Play size={14} strokeWidth={1.8} aria-hidden="true" />}
+                label="Chạy thử luồng"
+                isDisabled={loading}
+                onClick={handleRunSimulation}
+              />
+            </HStack>
+          }
+        />
+      ) : null}
 
       <KpiGrid
         ariaLabel="Tổng quan sơ đồ workflow QTask"
@@ -434,17 +564,19 @@ export function TaskWorkflowCanvas() {
           </TabList>
 
           <div {...stylex.props(s.filterGroup)}>
-            <div {...stylex.props(s.filterSelect)}>
-              <Selector
-                label="Lọc theo dự án"
-                isLabelHidden
-                size="sm"
-                width="100%"
-                value={projectFilter}
-                options={projectOptions}
-                onChange={(v) => setProjectFilter(String(v))}
-              />
-            </div>
+            {!projectId ? (
+              <div {...stylex.props(s.filterSelect)}>
+                <Selector
+                  label="Lọc theo dự án"
+                  isLabelHidden
+                  size="sm"
+                  width="100%"
+                  value={projectFilter}
+                  options={projectOptions}
+                  onChange={(v) => setProjectFilter(String(v))}
+                />
+              </div>
+            ) : null}
             <div {...stylex.props(s.filterSelect)}>
               <Selector
                 label="Lọc theo phòng ban"
@@ -463,6 +595,34 @@ export function TaskWorkflowCanvas() {
               label="Tự sắp xếp"
               onClick={handleResetLayout}
             />
+            {embedded ? (
+              <>
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  icon={<Download size={14} strokeWidth={1.7} aria-hidden="true" />}
+                  label="Xuất JSON n8n"
+                  isDisabled={loading}
+                  onClick={handleExportN8nJson}
+                />
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  icon={<Play size={14} strokeWidth={1.8} aria-hidden="true" />}
+                  label="Chạy thử"
+                  isDisabled={loading}
+                  onClick={handleRunSimulation}
+                />
+                <Button
+                  variant="primary"
+                  size="sm"
+                  icon={<Plus size={14} strokeWidth={1.7} aria-hidden="true" />}
+                  label="Thêm flow"
+                  isDisabled={loading}
+                  onClick={() => setAddingFlow(true)}
+                />
+              </>
+            ) : null}
           </div>
         </div>
 
@@ -482,12 +642,21 @@ export function TaskWorkflowCanvas() {
         <LoadingSkeleton rows={6} label="Đang tự sinh sơ đồ workflow từ công việc QTask" />
       ) : graph.stats.taskCount === 0 ? (
         <Card padding={6}>
-          <EmptyState
-            inline
-            icon={<GitBranch size={22} strokeWidth={1.6} aria-hidden="true" />}
-            title="Chưa có công việc để sinh sơ đồ workflow"
-            description="Hãy tạo ít nhất một công việc trong QTask (hoặc bỏ bộ lọc dự án/phòng ban) để hệ thống tự động dựng sơ đồ luồng kiểu n8n."
-          />
+          <VStack gap={3} hAlign="center">
+            <EmptyState
+              inline
+              icon={<GitBranch size={22} strokeWidth={1.6} aria-hidden="true" />}
+              title="Chưa có công việc để sinh sơ đồ workflow"
+              description="Hãy thêm bước/flow mới ngay tại đây hoặc tạo công việc trong QTask để hệ thống tự động dựng sơ đồ luồng kiểu n8n."
+            />
+            <Button
+              variant="primary"
+              size="sm"
+              icon={<Plus size={14} strokeWidth={1.7} aria-hidden="true" />}
+              label="Thêm flow vào workflow"
+              onClick={() => setAddingFlow(true)}
+            />
+          </VStack>
         </Card>
       ) : (
         <div
@@ -820,6 +989,79 @@ export function TaskWorkflowCanvas() {
           ) : null}
         </div>
       )}
+
+      <Dialog
+        isOpen={addingFlow}
+        onOpenChange={(nextOpen) => {
+          if (!nextOpen && !savingFlow) setAddingFlow(false);
+        }}
+        width={520}
+        padding={5}
+        purpose="form"
+      >
+        <form onSubmit={(e) => void handleCreateFlow(e)}>
+          <Layout>
+            <DialogHeader title="Thêm flow vào Workflow (n8n)" />
+            <LayoutContent>
+              <VStack gap={3}>
+                <TextArea
+                  label="Các bước trong flow (mỗi dòng 1 bước — tự động nối tiếp theo thứ tự)"
+                  placeholder={'Ví dụ:\nKhảo sát yêu cầu\nThiết kế giao diện\nKiểm thử & bàn giao'}
+                  rows={4}
+                  value={flowStepsText}
+                  onChange={setFlowStepsText}
+                />
+                {!projectId ? (
+                  <Selector
+                    label="Cập nhật vào dự án"
+                    width="100%"
+                    value={flowProjectId}
+                    options={projectOptions}
+                    onChange={(v) => setFlowProjectId(String(v))}
+                  />
+                ) : null}
+                <HStack gap={2} wrap="wrap">
+                  <Selector
+                    label="Người phụ trách"
+                    value={flowAssigneeId}
+                    options={userOptions}
+                    onChange={(v) => setFlowAssigneeId(String(v))}
+                  />
+                  <TextInput
+                    label="Hạn hoàn thành (YYYY-MM-DD)"
+                    value={flowDueDate}
+                    onChange={setFlowDueDate}
+                  />
+                </HStack>
+                <Selector
+                  label="Nối tiếp sau bước có sẵn"
+                  width="100%"
+                  value={flowAfterTaskId}
+                  options={afterTaskOptions}
+                  onChange={(v) => setFlowAfterTaskId(String(v))}
+                />
+              </VStack>
+            </LayoutContent>
+            <LayoutFooter>
+              <HStack gap={2} hAlign="end">
+                <Button
+                  type="button"
+                  variant="secondary"
+                  label="Hủy"
+                  isDisabled={savingFlow}
+                  onClick={() => setAddingFlow(false)}
+                />
+                <Button
+                  type="submit"
+                  variant="primary"
+                  label="Lưu vào Workflow & Dự án"
+                  isLoading={savingFlow}
+                />
+              </HStack>
+            </LayoutFooter>
+          </Layout>
+        </form>
+      </Dialog>
     </section>
   );
 }
