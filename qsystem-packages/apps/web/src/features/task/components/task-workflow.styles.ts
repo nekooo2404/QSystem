@@ -106,8 +106,9 @@ export const workflowCanvasStyles = stylex.create({
   },
   nodeCard: {
     position: 'absolute',
+    boxSizing: 'border-box',
     width: '252px',
-    minHeight: '146px',
+    height: '168px',
     borderRadius: radiusVars['--radius-element'],
     borderWidth: borderVars['--border-width'],
     borderStyle: 'solid',
@@ -198,7 +199,7 @@ export const workflowCanvasStyles = stylex.create({
   },
   portButton: {
     position: 'absolute',
-    top: '50%',
+    top: '84px',
     transform: 'translateY(-50%)',
     width: '14px',
     height: '14px',

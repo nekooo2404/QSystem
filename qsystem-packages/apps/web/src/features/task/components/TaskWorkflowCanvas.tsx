@@ -780,9 +780,9 @@ export function TaskWorkflowCanvas({
                   const src = nodeMap.get(edge.sourceId);
                   const tgt = nodeMap.get(edge.targetId);
                   if (!src || !tgt) return null;
-                  const sx = src.x + NODE_WIDTH;
+                  const sx = src.x + NODE_WIDTH + 6;
                   const sy = src.y + NODE_HEIGHT / 2;
-                  const tx = tgt.x;
+                  const tx = tgt.x - 8;
                   const ty = tgt.y + NODE_HEIGHT / 2;
                   const d = computeBezierPath(sx, sy, tx, ty);
                   const isSuggested = edge.kind === 'suggested';
