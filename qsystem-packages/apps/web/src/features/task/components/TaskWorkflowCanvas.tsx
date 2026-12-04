@@ -31,14 +31,12 @@ import { Text } from '@astryxdesign/core/Text';
 import { VStack } from '@astryxdesign/core/VStack';
 import * as stylex from '@stylexjs/stylex';
 import { EmptyState, ErrorState, KpiGrid, LoadingSkeleton, PageHeader, toast } from '../../../components/ui';
-import { TASK_STATUSES, type TaskStatus } from '../../../lib/adapters/tasks.adapter';
 import { ApiError } from '../../../lib/api/client';
 import { humanizeApiError } from '../../../lib/errors/humanize';
 import {
   createTaskWorkflowDependency,
   deleteTaskWorkflowDependency,
   fetchTaskWorkflowGraph,
-  updateWorkflowTaskStatus,
   type WorkflowGraphResponse,
 } from '../api/task-workflow.api';
 import {
@@ -187,11 +185,10 @@ export function TaskWorkflowCanvas() {
     [resolvedNodes],
   );
 
-  const selectedNode = selectedNodeId ? nodeMap.get(selectedNodeId) ?? null : null;
   const selectedEdge = selectedEdgeId ? graph.edges.find((e) => e.id === selectedEdgeId) ?? null : null;
   const connectFromNode = connectFromTaskId ? nodeMap.get(connectFromTaskId) ?? null : null;
 
-  const showInspector = Boolean(selectedNode || selectedEdge || simulation);
+  const showInspector = Boolean(selectedEdge || simulation);
 
   // Canvas background pan
   function handleCanvasPointerDown(e: React.PointerEvent<HTMLDivElement>) {
@@ -278,19 +275,6 @@ export function TaskWorkflowCanvas() {
       await deleteTaskWorkflowDependency(toTaskId, fromTaskId);
       setSelectedEdgeId(null);
       toast.success('Đã gỡ liên kết phụ thuộc.');
-      await loadGraph();
-    } catch (err) {
-      toast.error(errMsg(err));
-    } finally {
-      setBusyAction(false);
-    }
-  }
-
-  async function handleChangeNodeStatus(taskId: string, nextStatus: TaskStatus) {
-    setBusyAction(true);
-    try {
-      await updateWorkflowTaskStatus(taskId, nextStatus);
-      toast.success(`Đã chuyển trạng thái sang "${nextStatus}".`);
       await loadGraph();
     } catch (err) {
       toast.error(errMsg(err));
@@ -751,11 +735,7 @@ export function TaskWorkflowCanvas() {
             <Card padding={0} xstyle={s.inspectorCard}>
               <div {...stylex.props(s.inspectorHeader)}>
                 <Text weight="semibold">
-                  {selectedNode
-                    ? 'Chi tiết nút Workflow'
-                    : selectedEdge
-                      ? 'Chi tiết liên kết'
-                      : 'Kết quả chạy thử luồng'}
+                  {selectedEdge ? 'Chi tiết liên kết' : 'Kết quả chạy thử luồng'}
                 </Text>
                 <IconButton
                   size="sm"
@@ -771,96 +751,7 @@ export function TaskWorkflowCanvas() {
               </div>
 
               <div {...stylex.props(s.inspectorBody)}>
-                {selectedNode ? (
-                  selectedNode.task ? (
-                    <>
-                      <VStack gap={1}>
-                        <span {...stylex.props(s.nodeCode)}>{selectedNode.task.code}</span>
-                        <Text weight="semibold">{selectedNode.task.title}</Text>
-                        <Text type="supporting" color="secondary">
-                          {selectedNode.groupLabel} · Phụ trách: {selectedNode.task.assigneeName}
-                        </Text>
-                      </VStack>
-
-                      <Selector
-                        label="Trạng thái công việc"
-                        width="100%"
-                        value={selectedNode.task.status}
-                        options={TASK_STATUSES.map((st) => ({ value: st, label: st }))}
-                        onChange={(v) => void handleChangeNodeStatus(selectedNode.task!.id, v as TaskStatus)}
-                      />
-
-                      <Button
-                        variant="secondary"
-                        size="sm"
-                        icon={<Link2 size={14} strokeWidth={1.7} aria-hidden="true" />}
-                        label={
-                          connectFromTaskId === selectedNode.task.id
-                            ? 'Đang chọn đích nối...'
-                            : 'Nối phụ thuộc sang việc khác'
-                        }
-                        onClick={() =>
-                          setConnectFromTaskId((cur) =>
-                            cur === selectedNode.task!.id ? null : selectedNode.task!.id,
-                          )
-                        }
-                      />
-
-                      <VStack gap={2}>
-                        <Text type="supporting" weight="semibold">
-                          Liên kết phụ thuộc hiện tại
-                        </Text>
-                        {graph.edges.filter(
-                          (e) =>
-                            e.kind === 'dependency' &&
-                            (e.sourceId === selectedNode.id || e.targetId === selectedNode.id),
-                        ).length === 0 ? (
-                          <Text type="supporting" color="secondary">
-                            Chưa có phụ thuộc cố định. Bấm cổng tròn bên phải nút hoặc bấm vào đường nét đứt để chốt liên kết.
-                          </Text>
-                        ) : (
-                          graph.edges
-                            .filter(
-                              (e) =>
-                                e.kind === 'dependency' &&
-                                (e.sourceId === selectedNode.id || e.targetId === selectedNode.id),
-                            )
-                            .map((edge) => {
-                              const isOutgoing = edge.sourceId === selectedNode.id;
-                              const other = nodeMap.get(isOutgoing ? edge.targetId : edge.sourceId);
-                              return (
-                                <div key={edge.id} {...stylex.props(s.depRow)}>
-                                  <VStack gap={0.5}>
-                                    <Text type="supporting" color="secondary">
-                                      {isOutgoing ? 'Mở khóa cho →' : '← Phụ thuộc vào'}
-                                    </Text>
-                                    <Text type="supporting" weight="medium">
-                                      {other?.task?.code ?? ''} {other?.title ?? ''}
-                                    </Text>
-                                  </VStack>
-                                  <IconButton
-                                    size="sm"
-                                    variant="ghost"
-                                    label="Gỡ phụ thuộc"
-                                    icon={<Trash2 size={14} strokeWidth={1.6} aria-hidden="true" />}
-                                    isDisabled={busyAction}
-                                    onClick={() => void handleDeleteDependency(edge.sourceId, edge.targetId)}
-                                  />
-                                </div>
-                              );
-                            })
-                        )}
-                      </VStack>
-                    </>
-                  ) : (
-                    <VStack gap={2}>
-                      <Text weight="semibold">{selectedNode.title}</Text>
-                      <Text type="supporting" color="secondary">
-                        {selectedNode.subtitle}
-                      </Text>
-                    </VStack>
-                  )
-                ) : selectedEdge ? (
+                {selectedEdge ? (
                   <VStack gap={3}>
                     <VStack gap={1}>
                       <Badge
