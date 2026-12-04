@@ -24,9 +24,11 @@ import { Badge, type BadgeVariant } from '@astryxdesign/core/Badge';
 import { Button } from '@astryxdesign/core/Button';
 import { Card } from '@astryxdesign/core/Card';
 import { Dialog, DialogHeader } from '@astryxdesign/core/Dialog';
+import { Heading } from '@astryxdesign/core/Heading';
 import { HStack } from '@astryxdesign/core/HStack';
 import { IconButton } from '@astryxdesign/core/IconButton';
 import { Layout, LayoutContent, LayoutFooter } from '@astryxdesign/core/Layout';
+import { ProgressBar } from '@astryxdesign/core/ProgressBar';
 import { Selector } from '@astryxdesign/core/Selector';
 import { Tab, TabList } from '@astryxdesign/core/TabList';
 import { Text } from '@astryxdesign/core/Text';
@@ -64,6 +66,50 @@ function statusBadgeVariant(status?: string): BadgeVariant {
   if (status === 'Đang làm') return 'info';
   if (status === 'Chờ duyệt') return 'warning';
   return 'neutral';
+}
+
+interface ActionItemSummary {
+  id: string;
+  title: string;
+  statusLabel: string;
+}
+
+function summarizeTaskActions(task: {
+  status: string;
+  progress?: number;
+  checklistTotal?: number;
+  checklistDone?: number;
+  subtaskCount?: number;
+  subtaskDoneCount?: number;
+  checklistItems?: Array<{ id: string; title: string; isDone: boolean }>;
+  subtaskItems?: Array<{ id: string; code: string; title: string; status: string }>;
+}) {
+  const items: ActionItemSummary[] = [
+    ...(task.checklistItems ?? []).map((item) => ({
+      id: `chk-${item.id}`,
+      title: item.title,
+      statusLabel: item.isDone ? 'Hoàn thành' : 'Cần làm',
+    })),
+    ...(task.subtaskItems ?? []).map((sub) => ({
+      id: `sub-${sub.id}`,
+      title: `${sub.code}: ${sub.title}`,
+      statusLabel: sub.status,
+    })),
+  ];
+  const totalItems = items.length > 0 ? items.length : (task.checklistTotal ?? 0) + (task.subtaskCount ?? 0);
+  const doneItems =
+    items.length > 0
+      ? items.filter((i) => i.statusLabel === 'Hoàn thành').length
+      : (task.checklistDone ?? 0) + (task.subtaskDoneCount ?? 0);
+  const fallbackPct =
+    task.status === 'Hoàn thành' ? 100 : task.status === 'Chờ duyệt' ? 80 : task.status === 'Đang làm' ? 50 : 0;
+  const progressPct =
+    typeof task.progress === 'number'
+      ? task.progress
+      : totalItems > 0
+        ? Math.round((doneItems / totalItems) * 100)
+        : fallbackPct;
+  return { items, totalItems, doneItems, progressPct };
 }
 
 function errMsg(err: unknown): string {
@@ -431,6 +477,36 @@ export function TaskWorkflowCanvas({
     return list.map((u) => ({ value: u.id, label: u.name }));
   }, [orgUsers, me]);
 
+  const projectBreakdowns = React.useMemo(() => {
+    const groups = new Map<string, NonNullable<WorkflowGraphResponse['tasks']>[number][]>();
+    for (const task of data?.tasks ?? []) {
+      const label = task.projectName?.trim() || task.departmentName?.trim() || 'Chưa gắn dự án';
+      const list = groups.get(label) ?? [];
+      list.push(task);
+      groups.set(label, list);
+    }
+    return Array.from(groups.entries()).map(([projectName, tasks]) => {
+      const summaries = tasks.map((task) => ({ task, summary: summarizeTaskActions(task) }));
+      const totalTasks = tasks.length;
+      const doneTasks = tasks.filter((t) => t.status === 'Hoàn thành').length;
+      const totalActionItems = summaries.reduce((acc, row) => acc + row.summary.totalItems, 0);
+      const doneActionItems = summaries.reduce((acc, row) => acc + row.summary.doneItems, 0);
+      const progressPct =
+        totalTasks > 0
+          ? Math.round(summaries.reduce((acc, row) => acc + row.summary.progressPct, 0) / totalTasks)
+          : 0;
+      return {
+        projectName,
+        totalTasks,
+        doneTasks,
+        totalActionItems,
+        doneActionItems,
+        progressPct,
+        rows: summaries,
+      };
+    });
+  }, [data?.tasks]);
+
   return (
     <section {...stylex.props(s.page)} aria-label="Sơ đồ Workflow tự sinh kiểu n8n cho QTask">
       {!embedded ? (
@@ -775,6 +851,30 @@ export function TaskWorkflowCanvas({
                     {/* Node Title */}
                     <div {...stylex.props(s.nodeTitle)}>{node.title}</div>
 
+                    {task ? (() => {
+                      const taskSummary = summarizeTaskActions(task);
+                      return (
+                        <div {...stylex.props(s.nodeProgressRow)}>
+                          <HStack gap={1.5} hAlign="between" vAlign="center">
+                            <Text type="supporting" color="secondary" hasTabularNumbers>
+                              {taskSummary.totalItems > 0
+                                ? `Việc cần làm: ${taskSummary.doneItems}/${taskSummary.totalItems}`
+                                : 'Tiến độ công việc'}
+                            </Text>
+                            <Text type="supporting" weight="medium" hasTabularNumbers>
+                              {taskSummary.progressPct}%
+                            </Text>
+                          </HStack>
+                          <ProgressBar
+                            label={`Tiến độ ${task.title}`}
+                            isLabelHidden
+                            value={taskSummary.progressPct}
+                            max={100}
+                          />
+                        </div>
+                      );
+                    })() : null}
+
                     {/* Footer meta row */}
                     <div {...stylex.props(s.nodeMetaRow)}>
                       <span {...stylex.props(s.nodeMetaTrunc)}>
@@ -902,6 +1002,103 @@ export function TaskWorkflowCanvas({
           ) : null}
         </div>
       )}
+
+      {!loading && !loadError && projectBreakdowns.length > 0 ? (
+        <Card padding={0}>
+          <div {...stylex.props(s.projectTreeSection)}>
+            <VStack gap={1}>
+              <Heading level={3}>Cơ cấu &amp; Tiến độ Dự án → Công việc → Việc cần làm</Heading>
+              <Text type="supporting" color="secondary">
+                Theo dõi mỗi dự án được chia thành bao nhiêu công việc, các việc cần làm cụ thể bên trong và tiến độ hoàn thành từng đầu việc.
+              </Text>
+            </VStack>
+
+            {projectBreakdowns.map((group, idx) => (
+              <div
+                key={group.projectName}
+                {...stylex.props(s.projectGroupBlock, idx === 0 && s.projectGroupFirst)}
+              >
+                <HStack gap={3} wrap="wrap" hAlign="between" vAlign="center">
+                  <VStack gap={0.5}>
+                    <Heading level={4}>{group.projectName}</Heading>
+                    <Text type="supporting" color="secondary" hasTabularNumbers>
+                      Chia thành {group.totalTasks} công việc ({group.doneTasks}/{group.totalTasks} hoàn thành)
+                      {group.totalActionItems > 0
+                        ? ` · ${group.doneActionItems}/${group.totalActionItems} việc cần làm đã xong`
+                        : ''}
+                    </Text>
+                  </VStack>
+                  <HStack gap={2} vAlign="center">
+                    <Badge
+                      variant={group.progressPct === 100 ? 'success' : 'info'}
+                      label={`Tiến độ ${group.progressPct}%`}
+                    />
+                  </HStack>
+                </HStack>
+
+                <ProgressBar
+                  label={`Tiến độ dự án ${group.projectName}`}
+                  isLabelHidden
+                  value={group.progressPct}
+                  max={100}
+                />
+
+                <div {...stylex.props(s.taskBreakdownGrid)}>
+                  {group.rows.map(({ task, summary }) => (
+                    <div key={task.id} {...stylex.props(s.taskBreakdownBox)}>
+                      <HStack gap={2} hAlign="between" vAlign="start">
+                        <VStack gap={0.5}>
+                          <Text type="code" size="sm" color="secondary" hasTabularNumbers>
+                            {task.code} · {task.assigneeName}
+                          </Text>
+                          <Text weight="semibold">{task.title}</Text>
+                        </VStack>
+                        <Badge variant={statusBadgeVariant(task.status)} label={task.status} />
+                      </HStack>
+
+                      <HStack gap={2} hAlign="between" vAlign="center">
+                        <Text type="supporting" color="secondary" hasTabularNumbers>
+                          {summary.totalItems > 0
+                            ? `${summary.doneItems}/${summary.totalItems} việc cần làm`
+                            : 'Tiến độ công việc'}
+                        </Text>
+                        <Text type="supporting" weight="semibold" hasTabularNumbers>
+                          {summary.progressPct}%
+                        </Text>
+                      </HStack>
+
+                      <ProgressBar
+                        label={`Tiến độ ${task.title}`}
+                        isLabelHidden
+                        value={summary.progressPct}
+                        max={100}
+                      />
+
+                      {summary.items.length > 0 ? (
+                        <ul {...stylex.props(s.actionItemList)}>
+                          {summary.items.map((item) => (
+                            <li key={item.id} {...stylex.props(s.actionItemRow)}>
+                              <Text type="supporting">{item.title}</Text>
+                              <Badge
+                                variant={statusBadgeVariant(item.statusLabel)}
+                                label={item.statusLabel}
+                              />
+                            </li>
+                          ))}
+                        </ul>
+                      ) : (
+                        <Text type="supporting" color="secondary">
+                          Chưa tách việc cần làm con · Trạng thái hiện tại: {task.status} ({summary.progressPct}%)
+                        </Text>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              </div>
+            ))}
+          </div>
+        </Card>
+      ) : null}
 
       <Dialog
         isOpen={addingFlow}

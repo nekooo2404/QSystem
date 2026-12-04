@@ -181,7 +181,17 @@ export class TaskDependencyService {
     const [taskRows, departments, projects] = await Promise.all([
       this.client(viewer).task.findMany({
         where,
-        include: TASK_ENRICH_INCLUDE,
+        include: {
+          ...TASK_ENRICH_INCLUDE,
+          checklistItems: {
+            select: { id: true, title: true, isDone: true },
+            orderBy: [{ position: 'asc' }, { createdAt: 'asc' }],
+          },
+          subtasks: {
+            select: { id: true, code: true, title: true, status: true, dueDate: true },
+            orderBy: [{ dueDate: 'asc' }, { createdAt: 'asc' }],
+          },
+        },
         orderBy: [{ dueDate: 'asc' }, { createdAt: 'asc' }],
         take: 150,
       }),
@@ -210,10 +220,26 @@ export class TaskDependencyService {
     const deptMap = new Map(departments.map((d) => [d.id, d.name]));
     const tasks = taskRows.map((row) => {
       const serialized = serializeEnrichedTask(row);
+      const totalItems = row.checklistItems.length + row.subtasks.length;
+      const doneItems =
+        row.checklistItems.filter((item) => item.isDone).length +
+        row.subtasks.filter((sub) => sub.status === 'Hoàn thành').length;
+      const fallbackProgress =
+        row.status === 'Hoàn thành'
+          ? 100
+          : row.status === 'Chờ duyệt'
+            ? 80
+            : row.status === 'Đang làm'
+              ? 50
+              : 0;
+      const progress = totalItems > 0 ? Math.round((doneItems / totalItems) * 100) : fallbackProgress;
       return {
         ...serialized,
         departmentName: row.departmentId ? (deptMap.get(row.departmentId) ?? 'Toàn công ty') : 'Toàn công ty',
         projectName: row.project?.name ?? null,
+        progress,
+        checklistItems: row.checklistItems,
+        subtaskItems: row.subtasks,
       };
     });
 

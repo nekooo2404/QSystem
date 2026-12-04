@@ -21,6 +21,11 @@ export interface WorkflowTaskItem {
   blockingCount?: number;
   checklistTotal?: number;
   checklistDone?: number;
+  subtaskCount?: number;
+  subtaskDoneCount?: number;
+  progress?: number;
+  checklistItems?: Array<{ id: string; title: string; isDone: boolean }>;
+  subtaskItems?: Array<{ id: string; code: string; title: string; status: string; dueDate?: string | null }>;
 }
 
 export interface WorkflowDependencyLink {

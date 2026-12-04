@@ -6,9 +6,9 @@ export type WorkflowEdgeKind = 'dependency' | 'subtask' | 'suggested' | 'system'
 export type WorkflowRunNodeState = 'idle' | 'done' | 'running' | 'ready' | 'blocked';
 
 export const NODE_WIDTH = 252;
-export const NODE_HEIGHT = 114;
+export const NODE_HEIGHT = 146;
 export const COL_GAP = 108;
-export const ROW_GAP = 34;
+export const ROW_GAP = 40;
 export const CANVAS_PAD_X = 64;
 export const CANVAS_PAD_Y = 56;
 
