@@ -30,6 +30,7 @@ import {
 import { getHrmAnalyticsDashboard } from '../../lib/adapters/hrm.adapter';
 import { getExecutiveDashboard, type ExecutiveDashboardSummary } from '../../lib/adapters/reporting.adapter';
 import { apiFetch } from '../../lib/api/client';
+import { diffCalendarDays, formatDdMmYyyy } from '../../lib/date';
 import { formatDueDate, getPriorityBadgeVariant, type TaskViewItem } from './TaskDetailContent';
 import { roleDashboardStyles } from './role-dashboard.styles';
 
@@ -211,6 +212,16 @@ export function RoleDashboard({
   const approvalPreview = allApprovalTasks.slice(0, 5);
   const teamLoadPreview = allTeamLoad.slice(0, 4);
 
+  const dueSoonTasks = tasks
+    .map((task) => {
+      if (task.status === 'Hoàn thành') return null;
+      const daysLeft = diffCalendarDays(task.dueDate);
+      if (!Number.isFinite(daysLeft) || daysLeft < 0 || daysLeft > 7) return null;
+      return { task, daysLeft };
+    })
+    .filter((entry): entry is { task: TaskViewItem; daysLeft: number } => entry !== null)
+    .sort((a, b) => a.daysLeft - b.daysLeft || a.task.dueDate.localeCompare(b.task.dueDate));
+
   const crmMetricValue = (render: (s: CrmSummary) => string | number): string | number => {
     if (crmStatus === 'loading' || crmStatus === 'error' || !crmSummary) return '—';
     return render(crmSummary);
@@ -327,28 +338,39 @@ export function RoleDashboard({
         </div>
       ) : null}
 
-      {executiveStatus === 'ready' && executiveSummary ? (
-        <div {...stylex.props(roleDashboardStyles.executiveGrid)} aria-label="Cảnh báo và hành động cần xử lý">
-          <Card padding={5}>
-            <VStack gap={0.5}>
-              <Heading level={2}>Cảnh báo chủ động</Heading>
+      <div {...stylex.props(roleDashboardStyles.executiveGrid)} aria-label="Công việc sắp đến hạn và hành động cần xử lý">
+        <Card padding={5}>
+          <Heading level={2}>Công việc sắp đến hạn</Heading>
+          <div {...stylex.props(roleDashboardStyles.executiveList)}>
+            {dueSoonTasks.length === 0 ? (
               <Text type="supporting" color="secondary">
-                Dữ liệu tổng hợp từ backend · phạm vi {executiveSummary.scope === 'COMPANY' ? 'toàn công ty' : executiveSummary.scope === 'DEPARTMENT' ? 'phòng ban' : 'cá nhân'}.
+                Không có công việc nào sắp đến hạn trong 7 ngày tới.
               </Text>
-            </VStack>
-            <div {...stylex.props(roleDashboardStyles.executiveList)}>
-              {executiveSummary.alerts.length === 0 ? (
-                <Text type="supporting" color="secondary">Chưa có cảnh báo cần xử lý.</Text>
-              ) : executiveSummary.alerts.map((alert) => (
-                <Link key={alert.id} href={alert.href} {...stylex.props(roleDashboardStyles.executiveItemLink)}>
-                  <div {...stylex.props(roleDashboardStyles.executiveItem)}>
-                    <Text>{alert.label}</Text>
-                    <Badge variant={alert.severity === 'error' ? 'error' : 'warning'} label={String(alert.count)} />
-                  </div>
-                </Link>
-              ))}
-            </div>
-          </Card>
+            ) : (
+              dueSoonTasks.map(({ task, daysLeft }) => {
+                const remainLabel =
+                  daysLeft === 0 ? 'Hạn hôm nay' : daysLeft === 1 ? 'Còn 1 ngày' : `Còn ${daysLeft} ngày`;
+                return (
+                  <button
+                    key={task.id}
+                    type="button"
+                    {...stylex.props(roleDashboardStyles.dueSoonItem)}
+                    onClick={() => onSelectTask(task)}
+                  >
+                    <span {...stylex.props(roleDashboardStyles.listCopy)}>
+                      <span {...stylex.props(roleDashboardStyles.listTitle)}>{task.title}</span>
+                      <span {...stylex.props(roleDashboardStyles.dueSoonDue)}>
+                        {`Hạn: ${formatDdMmYyyy(task.dueDate)} · ${remainLabel}`}
+                      </span>
+                    </span>
+                    <Badge variant="error" label={remainLabel} />
+                  </button>
+                );
+              })
+            )}
+          </div>
+        </Card>
+        {executiveStatus === 'ready' && executiveSummary ? (
           <Card padding={5}>
             <VStack gap={0.5}>
               <Heading level={2}>Hành động cần xử lý</Heading>
@@ -365,8 +387,8 @@ export function RoleDashboard({
               ))}
             </div>
           </Card>
-        </div>
-      ) : null}
+        ) : null}
+      </div>
 
       {executiveStatus === 'ready' && executiveSummary?.departments && executiveSummary.departments.length > 0 ? (
         <Card padding={5} role="region" aria-label="Phân bổ theo phòng ban">
