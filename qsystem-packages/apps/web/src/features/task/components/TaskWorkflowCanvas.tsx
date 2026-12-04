@@ -157,6 +157,9 @@ export function TaskWorkflowCanvas({
 
   // Add flow modal state
   const [addingFlow, setAddingFlow] = React.useState(false);
+  const [flowAddKind, setFlowAddKind] = React.useState<'task' | 'subtask' | 'sub_item' | 'condition'>('task');
+  const [flowBranchMode, setFlowBranchMode] = React.useState<'parallel' | 'sequential'>('parallel');
+  const [flowParentTaskId, setFlowParentTaskId] = React.useState('__none__');
   const [flowStepsText, setFlowStepsText] = React.useState('');
   const [flowProjectId, setFlowProjectId] = React.useState(projectId ?? FILTER_ALL);
   const [flowAssigneeId, setFlowAssigneeId] = React.useState('');
@@ -213,7 +216,6 @@ export function TaskWorkflowCanvas({
   React.useEffect(() => {
     if (!addingFlow) return;
     let active = true;
-    setFlowProjectId(effectiveProjectId ?? FILTER_ALL);
     if (!flowAssigneeId && me?.id) {
       setFlowAssigneeId(me.id);
     }
@@ -283,7 +285,9 @@ export function TaskWorkflowCanvas({
       panX: pan.x,
       panY: pan.y,
     };
-    e.currentTarget.setPointerCapture(e.pointerId);
+    if (typeof e.currentTarget.setPointerCapture === 'function') {
+      e.currentTarget.setPointerCapture(e.pointerId);
+    }
   }
 
   function handleCanvasPointerMove(e: React.PointerEvent<HTMLDivElement>) {
@@ -312,7 +316,10 @@ export function TaskWorkflowCanvas({
       panOriginRef.current = null;
       setIsPanning(false);
     }
-    if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+    if (
+      typeof e.currentTarget.hasPointerCapture === 'function' &&
+      e.currentTarget.hasPointerCapture(e.pointerId)
+    ) {
       e.currentTarget.releasePointerCapture(e.pointerId);
     }
   }
@@ -366,6 +373,20 @@ export function TaskWorkflowCanvas({
     }
   }
 
+  function openAddFlowModal(opts?: {
+    kind?: 'task' | 'subtask' | 'sub_item' | 'condition';
+    parentTaskId?: string;
+    projId?: string;
+  }) {
+    const nextKind = opts?.kind ?? 'task';
+    setFlowAddKind(nextKind);
+    setFlowBranchMode(nextKind === 'task' ? 'sequential' : 'parallel');
+    setFlowParentTaskId(opts?.parentTaskId ?? '__none__');
+    setFlowProjectId(opts?.projId ?? effectiveProjectId ?? FILTER_ALL);
+    setFlowAfterTaskId('__none__');
+    setAddingFlow(true);
+  }
+
   async function handleCreateFlow(event: React.FormEvent) {
     event.preventDefault();
     const stepTitles = flowStepsText
@@ -381,29 +402,52 @@ export function TaskWorkflowCanvas({
       toast.error('Vui lòng chọn người phụ trách.');
       return;
     }
-    const targetProjectId = projectId ?? (flowProjectId !== FILTER_ALL ? flowProjectId : undefined);
+
+    const parentTask =
+      flowParentTaskId !== '__none__'
+        ? (data?.tasks.find((t) => t.id === flowParentTaskId) ?? null)
+        : null;
+    if (flowAddKind !== 'task' && !parentTask) {
+      toast.error('Vui lòng chọn công việc hoặc công việc con cha.');
+      return;
+    }
+
+    const targetProjectId =
+      parentTask?.projectId ?? projectId ?? (flowProjectId !== FILTER_ALL ? flowProjectId : undefined);
     setSavingFlow(true);
     try {
-      let prevTaskId = flowAfterTaskId !== '__none__' ? flowAfterTaskId : null;
-      for (const title of stepTitles) {
+      let prevTaskId = flowAddKind === 'task' && flowAfterTaskId !== '__none__' ? flowAfterTaskId : null;
+      for (const rawTitle of stepTitles) {
+        const finalTitle =
+          flowAddKind === 'condition' && !rawTitle.startsWith('[Điều kiện]')
+            ? `[Điều kiện] ${rawTitle}`
+            : rawTitle;
         const created = await createTask({
-          title,
+          title: finalTitle,
           assigneeId: assignee.id,
           assigneeName: assignee.name,
           dueDate: flowDueDate || addLocalDaysIso(3),
           status: 'Cần làm',
           ...(targetProjectId ? { projectId: targetProjectId } : {}),
+          ...(parentTask ? { parentTaskId: parentTask.id } : {}),
         });
-        if (prevTaskId) {
+        if (flowAddKind === 'condition' && parentTask) {
+          // Link dependency so parentTask tracks blockedByCount until condition branch completes
+          await createTaskWorkflowDependency(parentTask.id, created.id);
+        } else if (flowBranchMode === 'sequential' && prevTaskId) {
           await createTaskWorkflowDependency(created.id, prevTaskId);
         }
         prevTaskId = created.id;
       }
-      toast.success(
-        targetProjectId
-          ? `Đã thêm ${stepTitles.length} bước vào workflow n8n và cập nhật vào dự án.`
-          : `Đã thêm ${stepTitles.length} bước vào workflow n8n.`,
-      );
+      const successMessage =
+        flowAddKind === 'condition'
+          ? `Đã thêm ${stepTitles.length} nhánh điều kiện để hoàn thành "${parentTask?.title}".`
+          : flowAddKind === 'subtask' || flowAddKind === 'sub_item'
+            ? `Đã thêm ${stepTitles.length} công việc con vào "${parentTask?.title}".`
+            : targetProjectId
+              ? `Đã thêm ${stepTitles.length} công việc vào workflow và cập nhật dự án.`
+              : `Đã thêm ${stepTitles.length} công việc vào workflow.`;
+      toast.success(successMessage);
       setAddingFlow(false);
       setFlowStepsText('');
       setFlowAfterTaskId('__none__');
@@ -473,6 +517,17 @@ export function TaskWorkflowCanvas({
     [data?.tasks],
   );
 
+  const parentTaskOptions = React.useMemo(
+    () => [
+      { value: '__none__', label: 'Chọn công việc / công việc con cha' },
+      ...(data?.tasks ?? []).map((t) => ({
+        value: t.id,
+        label: `${t.parentTaskId ? '↳ ' : ''}${t.code} · ${t.title}`,
+      })),
+    ],
+    [data?.tasks],
+  );
+
   const userOptions = React.useMemo(() => {
     const list = orgUsers.length > 0 ? orgUsers : me ? [{ id: me.id, name: me.name }] : [];
     return list.map((u) => ({ value: u.id, label: u.name }));
@@ -530,7 +585,7 @@ export function TaskWorkflowCanvas({
                 icon={<Plus size={14} strokeWidth={1.7} aria-hidden="true" />}
                 label="Thêm flow"
                 isDisabled={loading}
-                onClick={() => setAddingFlow(true)}
+                onClick={() => openAddFlowModal()}
               />
               <Button
                 variant="secondary"
@@ -641,7 +696,7 @@ export function TaskWorkflowCanvas({
                   icon={<Plus size={14} strokeWidth={1.7} aria-hidden="true" />}
                   label="Thêm flow"
                   isDisabled={loading}
-                  onClick={() => setAddingFlow(true)}
+                  onClick={() => openAddFlowModal()}
                 />
               </>
             ) : null}
@@ -676,7 +731,7 @@ export function TaskWorkflowCanvas({
               size="sm"
               icon={<Plus size={14} strokeWidth={1.7} aria-hidden="true" />}
               label="Thêm flow vào workflow"
-              onClick={() => setAddingFlow(true)}
+              onClick={() => openAddFlowModal()}
             />
           </VStack>
         </Card>
@@ -774,6 +829,7 @@ export function TaskWorkflowCanvas({
                       s.nodeCard,
                       node.kind === 'project' && s.nodeCardProject,
                       node.kind === 'subtask' && s.nodeCardSubtask,
+                      node.isCondition && s.nodeCardCondition,
                       node.kind === 'trigger' && s.nodeCardTrigger,
                       node.kind === 'output' && s.nodeCardOutput,
                       isSelected && s.nodeCardSelected,
@@ -854,16 +910,49 @@ export function TaskWorkflowCanvas({
                         </span>
                       </HStack>
 
-                      {task ? (
-                        <Badge variant={statusBadgeVariant(task.status)} label={task.status} />
-                      ) : node.kind === 'project' ? (
-                        <Badge
-                          variant={(node.projectProgress ?? 0) === 100 ? 'success' : 'info'}
-                          label={`${node.projectDoneCount ?? 0}/${node.projectTaskCount ?? 0} việc`}
-                        />
-                      ) : node.actionStatus ? (
-                        <Badge variant={statusBadgeVariant(node.actionStatus)} label={node.actionStatus} />
-                      ) : null}
+                      <HStack gap={1} vAlign="center">
+                        {node.isCondition ? (
+                          <Badge variant="warning" label="Điều kiện" />
+                        ) : null}
+                        {task ? (
+                          <Badge variant={statusBadgeVariant(task.status)} label={task.status} />
+                        ) : node.kind === 'project' ? (
+                          <Badge
+                            variant={(node.projectProgress ?? 0) === 100 ? 'success' : 'info'}
+                            label={`${node.projectDoneCount ?? 0}/${node.projectTaskCount ?? 0} việc`}
+                          />
+                        ) : node.actionStatus ? (
+                          <Badge variant={statusBadgeVariant(node.actionStatus)} label={node.actionStatus} />
+                        ) : null}
+                        {node.kind === 'project' || task ? (
+                          <span onPointerDown={(e) => e.stopPropagation()}>
+                            <IconButton
+                              size="sm"
+                              variant="ghost"
+                              label={
+                                node.kind === 'project'
+                                  ? `Thêm công việc vào ${node.title}`
+                                  : node.kind === 'subtask'
+                                    ? `Thêm nhánh con hoặc điều kiện cho ${node.title}`
+                                    : `Thêm công việc con cho ${node.title}`
+                              }
+                              icon={<Plus size={13} strokeWidth={1.9} aria-hidden="true" />}
+                              onClick={() => {
+                                if (node.kind === 'project') {
+                                  const projMatch = data?.projects.find((p) => p.name === node.title);
+                                  openAddFlowModal({ kind: 'task', projId: projMatch?.id });
+                                } else if (task) {
+                                  openAddFlowModal({
+                                    kind: node.kind === 'subtask' ? 'condition' : 'subtask',
+                                    parentTaskId: task.id,
+                                    projId: task.projectId ?? undefined,
+                                  });
+                                }
+                              }}
+                            />
+                          </span>
+                        ) : null}
+                      </HStack>
                     </div>
 
                     {/* Node Title */}
@@ -1160,14 +1249,63 @@ export function TaskWorkflowCanvas({
             content={
               <LayoutContent padding={5}>
                 <VStack gap={3}>
+                  <Selector
+                    label="Loại mục thêm vào Workflow"
+                    width="100%"
+                    value={flowAddKind}
+                    options={[
+                      { value: 'task', label: 'Công việc mới (thuộc Dự án)' },
+                      { value: 'subtask', label: 'Công việc con (thuộc Công việc)' },
+                      { value: 'sub_item', label: 'Công việc nhỏ hơn (thuộc Công việc con)' },
+                      { value: 'condition', label: 'Nhánh điều kiện (phải xong để Công việc con hoàn thành)' },
+                    ]}
+                    onChange={(v) => {
+                      const nextKind = v as 'task' | 'subtask' | 'sub_item' | 'condition';
+                      setFlowAddKind(nextKind);
+                      setFlowBranchMode(nextKind === 'task' ? 'sequential' : 'parallel');
+                    }}
+                  />
+                  {flowAddKind !== 'task' ? (
+                    <Selector
+                      label={
+                        flowAddKind === 'subtask'
+                          ? 'Thuộc Công việc cha'
+                          : 'Thuộc Công việc con / Công việc cha'
+                      }
+                      width="100%"
+                      value={flowParentTaskId}
+                      options={parentTaskOptions}
+                      onChange={(v) => setFlowParentTaskId(String(v))}
+                    />
+                  ) : null}
                   <TextArea
-                    label="Các bước trong flow (mỗi dòng 1 bước — tự động nối tiếp theo thứ tự)"
-                    placeholder={'Ví dụ:\nKhảo sát yêu cầu\nThiết kế giao diện\nKiểm thử & bàn giao'}
+                    label={
+                      flowAddKind === 'condition'
+                        ? 'Các nhánh điều kiện (mỗi dòng 1 điều kiện — tự động chặn hoàn thành cho đến khi xong)'
+                        : 'Danh sách công việc / nhánh (mỗi dòng 1 mục)'
+                    }
+                    placeholder={
+                      flowAddKind === 'condition'
+                        ? 'Ví dụ:\nNghiệm thu thiết kế\nKý xác nhận khách hàng'
+                        : 'Ví dụ:\nKhảo sát yêu cầu\nThiết kế giao diện\nKiểm thử & bàn giao'
+                    }
                     rows={4}
                     value={flowStepsText}
                     onChange={setFlowStepsText}
                   />
-                  {!projectId ? (
+                  {flowAddKind !== 'condition' ? (
+                    <Selector
+                      label="Cách sắp xếp nhiều dòng"
+                      width="100%"
+                      value={flowBranchMode}
+                      options={[
+                        { value: 'parallel', label: 'Rẽ nhánh song song (cùng phân cấp con)' },
+                        { value: 'sequential', label: 'Nối tiếp tuần tự (bước sau nối bước trước)' },
+                      ]}
+                      onChange={(v) => setFlowBranchMode(v as 'parallel' | 'sequential')}
+                    />
+                  ) : null}
+                  {!projectId && flowAddKind === 'task' ? (
                     <Selector
                       label="Cập nhật vào dự án"
                       width="100%"
@@ -1189,13 +1327,15 @@ export function TaskWorkflowCanvas({
                       onChange={setFlowDueDate}
                     />
                   </HStack>
-                  <Selector
-                    label="Nối tiếp sau bước có sẵn"
-                    width="100%"
-                    value={flowAfterTaskId}
-                    options={afterTaskOptions}
-                    onChange={(v) => setFlowAfterTaskId(String(v))}
-                  />
+                  {flowAddKind === 'task' ? (
+                    <Selector
+                      label="Nối tiếp sau bước có sẵn"
+                      width="100%"
+                      value={flowAfterTaskId}
+                      options={afterTaskOptions}
+                      onChange={(v) => setFlowAfterTaskId(String(v))}
+                    />
+                  ) : null}
                 </VStack>
               </LayoutContent>
             }

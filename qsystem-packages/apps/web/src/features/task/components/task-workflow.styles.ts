@@ -139,6 +139,11 @@ export const workflowCanvasStyles = stylex.create({
     backgroundColor: colorVars['--color-background-surface'],
     borderColor: colorVars['--color-border'],
   },
+  nodeCardCondition: {
+    backgroundColor: colorVars['--color-background-surface'],
+    borderColor: colorVars['--color-warning'],
+    borderStyle: 'dashed',
+  },
   nodeCardOutput: {
     backgroundColor: colorVars['--color-background-muted'],
   },

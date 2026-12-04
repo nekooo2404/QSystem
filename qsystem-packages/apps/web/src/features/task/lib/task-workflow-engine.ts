@@ -26,6 +26,8 @@ export interface GeneratedWorkflowNode {
   projectDoneCount?: number;
   projectProgress?: number;
   actionStatus?: string;
+  isCondition?: boolean;
+  depth?: number;
 }
 
 export interface GeneratedWorkflowEdge {
@@ -153,21 +155,40 @@ export function generateTaskWorkflowGraph(
 
   // 1. Add real DB dependency edges & parent-subtask edges
   let explicitEdgeCount = 0;
+  const conditionChildIds = new Set<string>();
+  for (const t of tasks) {
+    if (t.title.trim().startsWith('[Điều kiện]')) {
+      conditionChildIds.add(t.id);
+    }
+  }
   for (const dep of dependencies) {
     if (taskMap.has(dep.fromTaskId) && taskMap.has(dep.toTaskId)) {
+      const fromTask = taskMap.get(dep.fromTaskId);
+      // When a child task blocks its own parent as a completion condition, keep left-to-right tree flow
+      if (mode === 'auto' && fromTask?.parentTaskId === dep.toTaskId) {
+        conditionChildIds.add(dep.fromTaskId);
+        explicitEdgeCount += 1;
+        continue;
+      }
       pushEdge(dep.fromTaskId, dep.toTaskId, 'dependency', 'Phụ thuộc');
       explicitEdgeCount += 1;
     }
   }
   for (const t of tasks) {
     if (t.parentTaskId && taskMap.has(t.parentTaskId)) {
-      pushEdge(t.parentTaskId, t.id, 'subtask', 'Việc con');
+      const isCond = conditionChildIds.has(t.id);
+      pushEdge(
+        t.parentTaskId,
+        t.id,
+        isCond ? 'dependency' : 'subtask',
+        isCond ? 'Điều kiện hoàn thành' : 'Việc con',
+      );
       explicitEdgeCount += 1;
     }
   }
 
   if (mode === 'auto') {
-    // Hierarchical Project Tree: Dự án -> Công việc -> Công việc con
+    // Hierarchical Recursive Project Tree: Dự án -> Công việc -> Công việc con -> Việc nhỏ hơn / Điều kiện
     const projectGroups = new Map<
       string,
       { title: string; tasks: WorkflowTaskItem[] }
@@ -188,12 +209,20 @@ export function generateTaskWorkflowGraph(
 
     for (const [groupKey, group] of projectGroups) {
       const groupTaskIds = new Set(group.tasks.map((t) => t.id));
-      const parentTasks = group.tasks
-        .filter((t) => !t.parentTaskId || !groupTaskIds.has(t.parentTaskId))
-        .sort(sortByChronology);
+      const childrenByParent = new Map<string, WorkflowTaskItem[]>();
+      const parentTasks: WorkflowTaskItem[] = [];
+
+      for (const t of [...group.tasks].sort(sortByChronology)) {
+        if (t.parentTaskId && groupTaskIds.has(t.parentTaskId)) {
+          const list = childrenByParent.get(t.parentTaskId) ?? [];
+          list.push(t);
+          childrenByParent.set(t.parentTaskId, list);
+        } else {
+          parentTasks.push(t);
+        }
+      }
 
       const parentIds = new Set(parentTasks.map((t) => t.id));
-      // Topological column depth among parent tasks in this project if explicit dependencies exist
       const parentLayer = new Map<string, number>();
       const parentInDegree = new Map<string, number>();
       const parentOutgoing = new Map<string, string[]>();
@@ -240,32 +269,21 @@ export function generateTaskWorkflowGraph(
             )
           : 0;
 
-      const parentCoords: Array<{ y: number }> = [];
-      let projTopY = cursorY;
+      const visitedLayout = new Set<string>();
+      const layoutTaskSubtree = (
+        task: WorkflowTaskItem,
+        col: number,
+        depth: number,
+      ): { nodeY: number } => {
+        if (col > maxCol) maxCol = col;
+        visitedLayout.add(task.id);
 
-      for (const parent of parentTasks) {
-        const pCol = parentLayer.get(parent.id) ?? 1;
-        const childCol = pCol + 1;
-        if (childCol > maxCol) maxCol = childCol;
+        const childTasks = (childrenByParent.get(task.id) ?? []).filter((c) => !visitedLayout.has(c.id));
+        const existingChildIds = new Set(childTasks.map((c) => c.id));
 
-        // Collect child tasks + subtaskItems + checklistItems as "Công việc con" nodes
-        const childTaskRows = group.tasks
-          .filter((t) => t.parentTaskId === parent.id)
-          .sort(sortByChronology);
-        const existingChildIds = new Set(childTaskRows.map((c) => c.id));
-
-        const childNodesSpec: Array<Omit<GeneratedWorkflowNode, 'x' | 'y' | 'column'>> = [
-          ...childTaskRows.map((child) => ({
-            id: child.id,
-            kind: 'subtask' as const,
-            title: child.title,
-            subtitle: `${child.code} · ${child.assigneeName}`,
-            groupLabel: group.title,
-            task: child,
-            actionStatus: child.status,
-          })),
-          ...(parent.subtaskItems ?? [])
-            .filter((sub) => !existingChildIds.has(sub.id))
+        const extraLeafSpecs: Array<Omit<GeneratedWorkflowNode, 'x' | 'y' | 'column'>> = [
+          ...(task.subtaskItems ?? [])
+            .filter((sub) => !existingChildIds.has(sub.id) && !groupTaskIds.has(sub.id))
             .map((sub) => ({
               id: sub.id,
               kind: 'subtask' as const,
@@ -273,62 +291,94 @@ export function generateTaskWorkflowGraph(
               subtitle: sub.code,
               groupLabel: group.title,
               actionStatus: sub.status,
+              isCondition: sub.title.trim().startsWith('[Điều kiện]'),
+              depth: depth + 1,
             })),
-          ...(parent.checklistItems ?? []).map((item) => ({
+          ...(task.checklistItems ?? []).map((item) => ({
             id: `__chk__:${item.id}`,
             kind: 'subtask' as const,
             title: item.title,
             subtitle: 'Việc cần làm',
             groupLabel: group.title,
             actionStatus: item.isDone ? 'Hoàn thành' : 'Cần làm',
+            isCondition: item.title.trim().startsWith('[Điều kiện]'),
+            depth: depth + 1,
           })),
         ];
 
-        // Connect Dự án -> Công việc (if root task in this project has no incoming parent-task dependency)
-        const hasParentDep = (parentInDegree.get(parent.id) ?? 0) > 0 ||
+        const childYs: number[] = [];
+
+        for (const childTask of childTasks) {
+          const res = layoutTaskSubtree(childTask, col + 1, depth + 1);
+          childYs.push(res.nodeY);
+        }
+
+        for (const spec of extraLeafSpecs) {
+          const leafCol = col + 1;
+          if (leafCol > maxCol) maxCol = leafCol;
+          const cy = cursorY;
+          nodes.push({
+            ...spec,
+            column: leafCol,
+            x: CANVAS_PAD_X + leafCol * (NODE_WIDTH + COL_GAP),
+            y: cy,
+          });
+          pushEdge(
+            task.id,
+            spec.id,
+            spec.isCondition ? 'dependency' : 'subtask',
+            spec.isCondition ? 'Điều kiện hoàn thành' : 'Công việc con',
+          );
+          childYs.push(cy);
+          cursorY += NODE_HEIGHT + ROW_GAP;
+        }
+
+        const nodeY =
+          childYs.length > 0
+            ? Math.round((childYs[0] + childYs[childYs.length - 1]) / 2)
+            : cursorY;
+
+        if (childYs.length === 0) {
+          cursorY += NODE_HEIGHT + ROW_GAP;
+        }
+
+        const isCond = conditionChildIds.has(task.id);
+        nodes.push({
+          id: task.id,
+          kind: depth === 1 ? nodeKindForTask(task) : 'subtask',
+          title: task.title,
+          subtitle: `${task.code} · ${task.assigneeName}`,
+          column: col,
+          groupLabel: group.title,
+          task,
+          actionStatus: task.status,
+          isCondition: isCond,
+          depth,
+          x: CANVAS_PAD_X + col * (NODE_WIDTH + COL_GAP),
+          y: nodeY,
+        });
+
+        return { nodeY };
+      };
+
+      const parentYs: number[] = [];
+      const projTopY = cursorY;
+
+      for (const parent of parentTasks) {
+        const pCol = parentLayer.get(parent.id) ?? 1;
+        const hasParentDep =
+          (parentInDegree.get(parent.id) ?? 0) > 0 ||
           dependencies.some((d) => parentIds.has(d.fromTaskId) && d.toTaskId === parent.id);
         if (!hasParentDep) {
           pushEdge(projectNodeId, parent.id, 'system', 'Công việc');
         }
-
-        const childStartY = cursorY;
-        const childCount = childNodesSpec.length;
-        childNodesSpec.forEach((spec, idx) => {
-          const cy = childStartY + idx * (NODE_HEIGHT + ROW_GAP);
-          nodes.push({
-            ...spec,
-            column: childCol,
-            x: CANVAS_PAD_X + childCol * (NODE_WIDTH + COL_GAP),
-            y: cy,
-          });
-          pushEdge(parent.id, spec.id, 'subtask', 'Công việc con');
-        });
-
-        const parentY =
-          childCount > 0
-            ? childStartY + Math.round(((childCount - 1) * (NODE_HEIGHT + ROW_GAP)) / 2)
-            : childStartY;
-        parentCoords.push({ y: parentY });
-
-        nodes.push({
-          id: parent.id,
-          kind: nodeKindForTask(parent),
-          title: parent.title,
-          subtitle: `${parent.code} · ${parent.assigneeName}`,
-          column: pCol,
-          groupLabel: group.title,
-          task: parent,
-          x: CANVAS_PAD_X + pCol * (NODE_WIDTH + COL_GAP),
-          y: parentY,
-        });
-
-        const blockHeight = Math.max(1, childCount) * NODE_HEIGHT + Math.max(0, childCount - 1) * ROW_GAP;
-        cursorY += blockHeight + ROW_GAP;
+        const { nodeY } = layoutTaskSubtree(parent, pCol, 1);
+        parentYs.push(nodeY);
       }
 
       const projectY =
-        parentCoords.length > 0
-          ? Math.round((parentCoords[0].y + parentCoords[parentCoords.length - 1].y) / 2)
+        parentYs.length > 0
+          ? Math.round((parentYs[0] + parentYs[parentYs.length - 1]) / 2)
           : projTopY;
 
       nodes.push({
@@ -341,6 +391,7 @@ export function generateTaskWorkflowGraph(
         projectTaskCount: parentTasks.length,
         projectDoneCount: doneParents,
         projectProgress: avgProgress,
+        depth: 0,
         x: CANVAS_PAD_X,
         y: projectY,
       });
