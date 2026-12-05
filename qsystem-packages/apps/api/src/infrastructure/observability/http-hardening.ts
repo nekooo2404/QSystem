@@ -176,6 +176,9 @@ export function applyHttpHardening(
         'Idempotency-Key',
         'traceparent',
         'If-Match',
+        'X-CSRF-Token',
+        'X-Requested-With',
+        'X-Auth-Transport',
       ],
       exposedHeaders: ['X-Request-Id', 'X-Trace-Id', 'traceparent', 'X-Idempotency-Replayed'],
     });

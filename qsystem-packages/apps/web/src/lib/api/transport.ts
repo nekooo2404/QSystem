@@ -2,18 +2,60 @@ export interface ValueSchema<T> {
   parse(data: unknown): T;
 }
 
-/**
- * Access token lives in this module's memory only — never localStorage, never
- * logged. The refresh token is an httpOnly cookie and stays invisible to JS.
- */
-let accessToken: string | null = null;
+const CSRF_COOKIE = 'qsystem_csrf';
+const MUTATING_METHODS = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
+const COOKIE_TRANSPORT_PATHS = new Set(['/api/auth/login', '/api/auth/refresh']);
 
-export function setAccessToken(token: string | null): void {
-  accessToken = token;
+/**
+ * Zero-JS-Token transport: neither the access token nor the refresh token ever
+ * lives in JavaScript memory or Web Storage. Both are `httpOnly` cookies
+ * managed exclusively by the browser and backend, paired with CSRF double-guard
+ * headers (`X-CSRF-Token` + `X-Requested-With`).
+ *
+ * `setAccessToken` / `getAccessToken` remain as no-op shims for legacy test
+ * imports and always keep zero token state in memory.
+ */
+export function setAccessToken(_token: string | null): void {
+  // Intentionally a no-op: access tokens are never stored in JS memory.
 }
 
 export function getAccessToken(): string | null {
-  return accessToken;
+  return null;
+}
+
+function readCsrfCookie(): string | null {
+  if (typeof document === 'undefined' || !document.cookie) return null;
+  for (const part of document.cookie.split(';')) {
+    const eq = part.indexOf('=');
+    if (eq <= 0) continue;
+    const key = part.slice(0, eq).trim();
+    if (key !== CSRF_COOKIE) continue;
+    const val = part.slice(eq + 1).trim();
+    if (!val) return null;
+    try {
+      return decodeURIComponent(val);
+    } catch {
+      return val;
+    }
+  }
+  return null;
+}
+
+/**
+ * Builds CSRF protection headers for mutating browser requests authenticated
+ * via `httpOnly` cookies.
+ */
+export function buildCsrfHeaders(method?: string): Record<string, string> {
+  const upper = (method ?? 'GET').toUpperCase();
+  if (!MUTATING_METHODS.has(upper)) return {};
+  const headers: Record<string, string> = {
+    'X-Requested-With': 'QSystem',
+  };
+  const csrfToken = readCsrfCookie();
+  if (csrfToken) {
+    headers['X-CSRF-Token'] = csrfToken;
+  }
+  return headers;
 }
 
 export class ApiError extends Error {
@@ -29,25 +71,20 @@ export class ApiError extends Error {
   }
 }
 
-/** Single-flight: concurrent 401s share one POST /auth/refresh. */
-let refreshPromise: Promise<string | null> | null = null;
+/** Single-flight: concurrent 401s share one POST /api/auth/refresh. */
+let refreshPromise: Promise<boolean> | null = null;
 
-function refreshOnce(): Promise<string | null> {
+function refreshOnce(): Promise<boolean> {
   if (!refreshPromise) {
-    refreshPromise = fetch('/api/auth/refresh', { method: 'POST', credentials: 'include' })
-      .then(async (res) => {
-        if (!res.ok) {
-          accessToken = null;
-          return null;
-        }
-        const body = (await res.json()) as { accessToken?: string };
-        accessToken = body.accessToken ?? null;
-        return accessToken;
-      })
-      .catch(() => {
-        accessToken = null;
-        return null;
-      })
+    const headers = new Headers(buildCsrfHeaders('POST'));
+    headers.set('X-Auth-Transport', 'cookie');
+    refreshPromise = fetch('/api/auth/refresh', {
+      method: 'POST',
+      credentials: 'include',
+      headers,
+    })
+      .then((res) => res.ok)
+      .catch(() => false)
       .finally(() => {
         refreshPromise = null;
       });
@@ -56,12 +93,12 @@ function refreshOnce(): Promise<string | null> {
 }
 
 /**
- * Proactively exchanges the httpOnly refresh cookie for an in-memory access token
- * on initial browser boot so the first `/api/me` request succeeds without a 401 round-trip.
+ * Exchanges the `httpOnly` refresh cookie for a fresh `httpOnly` access cookie.
+ * Returns `null` because tokens never enter JavaScript memory.
  */
-export function ensureAccessToken(): Promise<string | null> {
-  if (accessToken) return Promise.resolve(accessToken);
-  return refreshOnce();
+export async function ensureAccessToken(): Promise<string | null> {
+  await refreshOnce();
+  return null;
 }
 
 export interface RawApiFetchInit<T> extends RequestInit {
@@ -84,7 +121,13 @@ function buildSignal(signal?: AbortSignal | null, timeoutMs?: number): AbortSign
 
 async function send(path: string, init: RequestInit, timeoutMs?: number): Promise<Response> {
   const headers = new Headers(init.headers);
-  if (accessToken) headers.set('Authorization', `Bearer ${accessToken}`);
+  const csrfHeaders = buildCsrfHeaders(init.method);
+  for (const [key, value] of Object.entries(csrfHeaders)) {
+    if (!headers.has(key)) headers.set(key, value);
+  }
+  if (COOKIE_TRANSPORT_PATHS.has(path) && !headers.has('X-Auth-Transport')) {
+    headers.set('X-Auth-Transport', 'cookie');
+  }
   const signal = buildSignal(init.signal, timeoutMs);
   return fetch(path, { ...init, ...(signal ? { signal } : {}), credentials: 'include', headers });
 }
@@ -99,9 +142,8 @@ export async function rawApiFetch<T = unknown>(
   let res = await send(path, requestInit, timeoutMs);
 
   if (res.status === 401 && !SKIP_REFRESH_PATHS.has(path)) {
-    const fresh = await refreshOnce();
-    if (fresh) res = await send(path, requestInit, timeoutMs);
-    else accessToken = null;
+    const refreshed = await refreshOnce();
+    if (refreshed) res = await send(path, requestInit, timeoutMs);
   }
 
   if (!res.ok) {

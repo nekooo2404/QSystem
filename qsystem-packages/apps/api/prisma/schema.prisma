@@ -643,6 +643,8 @@ model RefreshToken {
   tokenHash    String    @unique @map("token_hash")
   expiresAt    DateTime  @map("expires_at")
   remember     Boolean   @default(true)
+  deviceInfo   String?   @map("device_info")
+  lastUsedAt   DateTime? @map("last_used_at")
   revokedAt    DateTime? @map("revoked_at")
   replacedById String?   @unique @map("replaced_by_id")
   tenantId     String?   @map("tenant_id")

@@ -1,15 +1,24 @@
-import { Inject, Injectable, HttpException, HttpStatus } from '@nestjs/common';
+import { Inject, Injectable, HttpException, HttpStatus, Optional } from '@nestjs/common';
 import type { Prisma, Role } from '@prisma/client';
 import * as argon2 from 'argon2';
 import * as crypto from 'node:crypto';
 import * as jwt from 'jsonwebtoken';
 import { isProductionLike } from '../config/env.config';
 import { PrismaService } from '../prisma/prisma.service';
+import { CSRF_COOKIE } from './csrf.util';
 import { listRolePermissions } from './policy-engine';
+import { SessionStoreService } from './session-store.service';
 
 export interface RequestViewer {
   id: string;
   role: Role;
+}
+
+interface AccessTokenPayload {
+  sub: string;
+  role: RequestViewer['role'];
+  sid?: string;
+  iatMs?: number;
 }
 
 interface LookupRow {
@@ -27,13 +36,18 @@ interface RefreshRow {
   revoked_at: Date | string | null;
   replaced_by_id: string | null;
   remember: boolean;
+  device_info?: string | null;
+  last_used_at?: Date | string | null;
 }
 
 type TxClient = Prisma.TransactionClient;
 
 const ACCESS_TTL_SECONDS = 15 * 60;
-const REFRESH_TTL_MS = 7 * 24 * 60 * 60 * 1000;
-const REFRESH_COOKIE = 'refresh_token';
+const ACCESS_TTL_MS = ACCESS_TTL_SECONDS * 1000;
+const REMEMBER_REFRESH_TTL_MS = 30 * 24 * 60 * 60 * 1000;
+const SESSION_REFRESH_TTL_MS = 12 * 60 * 60 * 1000;
+export const ACCESS_COOKIE = 'access_token';
+export const REFRESH_COOKIE = 'refresh_token';
 const JWT_ISSUER = 'qsystem-api';
 const JWT_AUDIENCE = 'qsystem-web';
 
@@ -70,9 +84,14 @@ export class IamService {
   // NOTE: explicit @Inject — vitest runs through esbuild, which does not emit
   // decorator metadata, so constructor-param DI needs explicit tokens.
   private readonly jwtSecret: string;
+  private readonly sessions: SessionStoreService;
 
-  constructor(@Inject(PrismaService) private readonly prisma: PrismaService) {
+  constructor(
+    @Inject(PrismaService) private readonly prisma: PrismaService,
+    @Optional() @Inject(SessionStoreService) sessions?: SessionStoreService,
+  ) {
     this.jwtSecret = failFastJwtSecret();
+    this.sessions = sessions ?? new SessionStoreService();
   }
 
   /** Pre-identity lookup via SECURITY DEFINER — never queries users directly. */
@@ -87,9 +106,10 @@ export class IamService {
     return (rows[0] as RefreshRow | undefined) ?? null;
   }
 
-  private signAccess(viewer: RequestViewer): string {
-    return jwt.sign(
-      { sub: viewer.id, role: viewer.role },
+  private signAccess(viewer: RequestViewer, sid: string): { token: string; issuedAtMs: number } {
+    const issuedAtMs = Date.now();
+    const token = jwt.sign(
+      { sub: viewer.id, role: viewer.role, sid, iatMs: issuedAtMs },
       this.jwtSecret,
       {
         algorithm: 'HS256',
@@ -99,6 +119,7 @@ export class IamService {
         jwtid: crypto.randomUUID(),
       },
     );
+    return { token, issuedAtMs };
   }
 
   private hashToken(raw: string): string {
@@ -112,27 +133,35 @@ export class IamService {
     return new Date(value).getTime();
   }
 
-  private async createRefreshToken(db: TxClient, userId: string, remember = true): Promise<string> {
+  private async createRefreshToken(
+    db: TxClient,
+    userId: string,
+    remember = true,
+    deviceInfo: string | null = null,
+  ): Promise<{ id: string; raw: string }> {
     const raw = crypto.randomBytes(32).toString('hex');
-    await db.refreshToken.create({
+    const now = Date.now();
+    const ttlMs = remember ? REMEMBER_REFRESH_TTL_MS : SESSION_REFRESH_TTL_MS;
+    const created = await db.refreshToken.create({
       data: {
         userId,
         tokenHash: this.hashToken(raw),
-        expiresAt: new Date(Date.now() + REFRESH_TTL_MS),
+        expiresAt: new Date(now + ttlMs),
         remember,
+        deviceInfo,
+        lastUsedAt: new Date(now),
         tenantId: null,
       },
+      select: { id: true },
     });
-    return raw;
+    return { id: created.id, raw };
   }
 
-  private refreshCookieOptions(remember = true): {
-    httpOnly: boolean;
+  private baseCookieOptions(): {
     secure: boolean;
     sameSite: 'lax' | 'strict' | 'none';
     path: string;
     domain?: string;
-    maxAge?: number;
   } {
     const sameSiteRaw = (process.env.COOKIE_SAME_SITE ?? 'lax').trim().toLowerCase();
     const sameSite: 'lax' | 'strict' | 'none' =
@@ -151,13 +180,68 @@ export class IamService {
     const path = process.env.COOKIE_PATH?.trim() || '/';
     const domain = process.env.COOKIE_DOMAIN?.trim();
     return {
-      httpOnly: true,
       secure,
       sameSite,
       path,
       ...(domain ? { domain } : {}),
-      ...(remember ? { maxAge: REFRESH_TTL_MS } : {}),
     };
+  }
+
+  private refreshCookieOptions(remember = true): {
+    httpOnly: boolean;
+    secure: boolean;
+    sameSite: 'lax' | 'strict' | 'none';
+    path: string;
+    domain?: string;
+    maxAge?: number;
+  } {
+    return {
+      httpOnly: true,
+      ...this.baseCookieOptions(),
+      ...(remember ? { maxAge: REMEMBER_REFRESH_TTL_MS } : {}),
+    };
+  }
+
+  private accessCookieOptions(): {
+    httpOnly: boolean;
+    secure: boolean;
+    sameSite: 'lax' | 'strict' | 'none';
+    path: string;
+    domain?: string;
+    maxAge: number;
+  } {
+    return {
+      httpOnly: true,
+      ...this.baseCookieOptions(),
+      maxAge: ACCESS_TTL_MS,
+    };
+  }
+
+  private csrfCookieOptions(remember = true): {
+    httpOnly: boolean;
+    secure: boolean;
+    sameSite: 'lax' | 'strict' | 'none';
+    path: string;
+    domain?: string;
+    maxAge?: number;
+  } {
+    return {
+      httpOnly: false,
+      ...this.baseCookieOptions(),
+      ...(remember ? { maxAge: REMEMBER_REFRESH_TTL_MS } : {}),
+    };
+  }
+
+  private setAuthCookies(
+    res: { cookie: (name: string, val: string, opts: Record<string, unknown>) => void },
+    accessToken: string,
+    refreshToken: string,
+    remember: boolean,
+  ): void {
+    const csrfToken = crypto.randomBytes(24).toString('hex');
+    res.cookie(ACCESS_COOKIE, accessToken, this.accessCookieOptions());
+    res.cookie(REFRESH_COOKIE, refreshToken, this.refreshCookieOptions(remember));
+    res.cookie(CSRF_COOKIE, csrfToken, this.csrfCookieOptions(remember));
   }
 
   async login(
@@ -165,6 +249,7 @@ export class IamService {
     password: string,
     res: { cookie: (name: string, val: string, opts: Record<string, unknown>) => void },
     remember = true,
+    deviceInfo: string | null = null,
   ): Promise<{ accessToken: string }> {
     const identity = await this.lookupIdentity(email);
     // No oracle: wrong email and wrong password both yield INVALID_CREDENTIALS.
@@ -174,11 +259,22 @@ export class IamService {
     if (!identity || !valid || identity.status !== 'ACTIVE') {
       throw error('INVALID_CREDENTIALS', 'Invalid email or password', HttpStatus.UNAUTHORIZED);
     }
-    const raw = await this.prisma.withIdentity(identity.id, (tx) =>
-      this.createRefreshToken(tx, identity.id, remember),
+    const created = await this.prisma.withIdentity(identity.id, (tx) =>
+      this.createRefreshToken(tx, identity.id, remember, deviceInfo),
     );
-    res.cookie(REFRESH_COOKIE, raw, this.refreshCookieOptions(remember));
-    return { accessToken: this.signAccess({ id: identity.id, role: identity.role }) };
+    const { token: accessToken, issuedAtMs } = this.signAccess(
+      { id: identity.id, role: identity.role },
+      created.id,
+    );
+    await this.sessions.registerSession({
+      sid: created.id,
+      userId: identity.id,
+      role: identity.role,
+      authenticatedAt: new Date(issuedAtMs).toISOString(),
+      expiresAt: new Date(issuedAtMs + ACCESS_TTL_MS).toISOString(),
+    });
+    this.setAuthCookies(res, accessToken, created.raw, remember);
+    return { accessToken };
   }
 
   /**
@@ -193,6 +289,7 @@ export class IamService {
       cookie: (name: string, val: string, opts: Record<string, unknown>) => void;
       clearCookie: (name: string, opts: Record<string, unknown>) => void;
     },
+    deviceInfo: string | null = null,
   ): Promise<{ accessToken: string }> {
     if (!rawToken) {
       throw error('INVALID_CREDENTIALS', 'Missing refresh token', HttpStatus.UNAUTHORIZED);
@@ -208,6 +305,7 @@ export class IamService {
       // presented again = possible theft); expiry alone revokes nothing.
       if (reused) {
         await this.prisma.withIdentity(row.user_id, (tx) => this.revokeChain(tx, row.user_id));
+        await this.sessions.revokeUserSessionsBefore(row.user_id, Date.now());
       }
       throw error(
         reused ? 'REFRESH_REUSED' : 'INVALID_CREDENTIALS',
@@ -216,30 +314,53 @@ export class IamService {
       );
     }
     try {
-      const accessToken = await this.prisma.withIdentity(row.user_id, async (tx) => {
+      const effectiveDevice = deviceInfo ?? row.device_info ?? null;
+      const result = await this.prisma.withIdentity(row.user_id, async (tx) => {
         // Rotation: issue the replacement first, then retire the old token
         // linked to it — reuse of the old token is detectable via replaced_by_id.
-        const rawNext = await this.createRefreshToken(tx, row.user_id, row.remember);
-        const next = await tx.refreshToken.findUniqueOrThrow({
-          where: { tokenHash: this.hashToken(rawNext) },
-          select: { id: true },
-        });
+        const nextCreated = await this.createRefreshToken(
+          tx,
+          row.user_id,
+          row.remember,
+          effectiveDevice,
+        );
         // CAS claim: two tabs refreshing the same cookie both pass the read
         // above, so the rotation re-asserts the row is still unspent. The
         // loser's fresh token rolls back with its transaction.
+        const now = new Date();
         const claimed = await tx.refreshToken.updateMany({
           where: { id: row.id, revokedAt: null, replacedById: null },
-          data: { revokedAt: new Date(), replacedById: next.id },
+          data: { revokedAt: now, lastUsedAt: now, replacedById: nextCreated.id },
         });
         if (claimed.count === 0) throw ROTATION_CONFLICT;
         const identity = await tx.user.findUniqueOrThrow({
           where: { id: row.user_id },
-          select: { role: true },
+          select: { role: true, status: true },
         });
-        res.cookie(REFRESH_COOKIE, rawNext, this.refreshCookieOptions(row.remember));
-        return this.signAccess({ id: row.user_id, role: identity.role });
+        if (identity.status !== 'ACTIVE') {
+          throw error('INVALID_CREDENTIALS', 'Account is not active', HttpStatus.UNAUTHORIZED);
+        }
+        const { token: accessToken, issuedAtMs } = this.signAccess(
+          { id: row.user_id, role: identity.role },
+          nextCreated.id,
+        );
+        return {
+          sid: nextCreated.id,
+          rawNext: nextCreated.raw,
+          role: identity.role,
+          accessToken,
+          issuedAtMs,
+        };
       });
-      return { accessToken };
+      await this.sessions.registerSession({
+        sid: result.sid,
+        userId: row.user_id,
+        role: result.role,
+        authenticatedAt: new Date(result.issuedAtMs).toISOString(),
+        expiresAt: new Date(result.issuedAtMs + ACCESS_TTL_MS).toISOString(),
+      });
+      this.setAuthCookies(res, result.accessToken, result.rawNext, row.remember);
+      return { accessToken: result.accessToken };
     } catch (err) {
       if (err === ROTATION_CONFLICT) {
         // Lost a concurrent rotation race (double tab), which is NOT theft:
@@ -252,28 +373,53 @@ export class IamService {
     }
   }
 
+  clearAuthCookies(res: { clearCookie: (name: string, opts: Record<string, unknown>) => void }): void {
+    const base = this.baseCookieOptions();
+    res.clearCookie(ACCESS_COOKIE, { httpOnly: true, ...base });
+    res.clearCookie(REFRESH_COOKIE, { httpOnly: true, ...base });
+    res.clearCookie(CSRF_COOKIE, { httpOnly: false, ...base });
+  }
+
   clearRefreshCookie(res: { clearCookie: (name: string, opts: Record<string, unknown>) => void }): void {
-    const { maxAge: _maxAge, ...clearOpts } = this.refreshCookieOptions();
-    res.clearCookie(REFRESH_COOKIE, clearOpts);
+    this.clearAuthCookies(res);
   }
 
   async logout(
     rawToken: string | undefined,
     res: { clearCookie: (name: string, opts: Record<string, unknown>) => void },
+    accessToken?: string,
   ): Promise<void> {
     // Idempotent: always 200, even with no cookie.
     if (rawToken) {
       const row = await this.lookupRefresh(this.hashToken(rawToken));
-      if (row && !row.revoked_at) {
-        await this.prisma.withIdentity(row.user_id, (tx) =>
-          tx.refreshToken.update({
-            where: { id: row.id },
-            data: { revokedAt: new Date() },
-          }),
-        );
+      if (row) {
+        if (!row.revoked_at) {
+          await this.prisma.withIdentity(row.user_id, (tx) =>
+            tx.refreshToken.update({
+              where: { id: row.id },
+              data: { revokedAt: new Date() },
+            }),
+          );
+        }
+        await this.sessions.revokeSession(row.id);
       }
     }
-    this.clearRefreshCookie(res);
+    if (accessToken) {
+      try {
+        const decoded = jwt.verify(accessToken, this.jwtSecret, {
+          algorithms: ['HS256'],
+          issuer: JWT_ISSUER,
+          audience: JWT_AUDIENCE,
+          ignoreExpiration: true,
+        }) as AccessTokenPayload;
+        if (decoded?.sid) {
+          await this.sessions.revokeSession(decoded.sid);
+        }
+      } catch {
+        // Malformed access token on logout is ignored; cookies are still cleared.
+      }
+    }
+    this.clearAuthCookies(res);
   }
 
   async me(viewer: RequestViewer | undefined): Promise<{
@@ -398,9 +544,10 @@ export class IamService {
         where: { id: viewerId },
         data: { passwordHash: await argon2.hash(newPassword) },
       });
-      // Password change revokes every live session.
+      // Password change revokes every live session (DB + instant Redis watermark).
       await this.revokeChain(tx, viewerId);
     });
+    await this.sessions.revokeUserSessionsBefore(viewerId, Date.now());
   }
 
   async listSessions(viewer: RequestViewer | undefined, currentToken?: string) {
@@ -410,7 +557,14 @@ export class IamService {
       tx.refreshToken.findMany({
         where: { userId: viewer.id, revokedAt: null, expiresAt: { gt: new Date() } },
         orderBy: { createdAt: 'desc' },
-        select: { id: true, createdAt: true, expiresAt: true, remember: true },
+        select: {
+          id: true,
+          createdAt: true,
+          expiresAt: true,
+          remember: true,
+          deviceInfo: true,
+          lastUsedAt: true,
+        },
       }).then((rows) => rows.map((row) => ({ ...row, current: row.id === currentId }))),
     );
   }
@@ -424,20 +578,39 @@ export class IamService {
       });
       if (result.count === 0) throw error('NOT_FOUND', 'Session not found', HttpStatus.NOT_FOUND);
     });
+    await this.sessions.revokeSession(sessionId);
   }
 
-  verifyAccess(token: string): RequestViewer {
+  private verifyAccessPayload(token: string): AccessTokenPayload {
     try {
       const payload = jwt.verify(token, this.jwtSecret, {
         algorithms: ['HS256'],
         issuer: JWT_ISSUER,
         audience: JWT_AUDIENCE,
-      }) as { sub: string; role: RequestViewer['role'] };
+      }) as AccessTokenPayload;
       if (!payload?.sub || !payload?.role) throw new Error('bad payload');
-      return { id: payload.sub, role: payload.role };
+      return payload;
     } catch {
       throw codedUnauthorized('INVALID_CREDENTIALS', 'Invalid or expired access token');
     }
+  }
+
+  verifyAccess(token: string): RequestViewer {
+    const payload = this.verifyAccessPayload(token);
+    return { id: payload.sub, role: payload.role };
+  }
+
+  async verifyAccessAsync(token: string): Promise<RequestViewer> {
+    const payload = this.verifyAccessPayload(token);
+    const revoked = await this.sessions.isSessionRevoked(
+      payload.sid,
+      payload.sub,
+      payload.iatMs,
+    );
+    if (revoked) {
+      throw codedUnauthorized('SESSION_REVOKED', 'Session has been revoked');
+    }
+    return { id: payload.sub, role: payload.role };
   }
 
   private async revokeChain(tx: TxClient, userId: string): Promise<void> {

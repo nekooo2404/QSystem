@@ -82,6 +82,7 @@ function redirectToLogin(request: NextRequest, clearInvalidCookie: boolean, csp:
   res.headers.set('Content-Security-Policy', csp);
   if (clearInvalidCookie) {
     res.cookies.delete('refresh_token');
+    res.cookies.delete('access_token');
   }
   return res;
 }
@@ -95,14 +96,25 @@ export function middleware(request: NextRequest) {
 
   const loggedOut = request.cookies.get('qsystem_logged_out')?.value === '1';
   if (loggedOut) {
-    return redirectToLogin(request, request.cookies.has('refresh_token'), csp);
+    return redirectToLogin(
+      request,
+      request.cookies.has('refresh_token') || request.cookies.has('access_token'),
+      csp,
+    );
   }
 
-  const rawToken = request.cookies.get('refresh_token')?.value;
-  if (rawToken !== undefined) {
-    return isValidRefreshToken(rawToken)
+  const rawAccess = request.cookies.get('access_token')?.value;
+  const rawRefresh = request.cookies.get('refresh_token')?.value;
+  if (rawAccess !== undefined && isValidRefreshToken(rawAccess)) {
+    return nextWithCsp(request, nonce, csp);
+  }
+  if (rawRefresh !== undefined) {
+    return isValidRefreshToken(rawRefresh)
       ? nextWithCsp(request, nonce, csp)
       : redirectToLogin(request, true, csp);
+  }
+  if (rawAccess !== undefined) {
+    return redirectToLogin(request, true, csp);
   }
 
   // In local development / demo, issue a dev session cookie unless `?auth=required` is requested.

@@ -1,5 +1,5 @@
 import type { NotifyChannel, NotifyStatus, Role } from '@qsystem/contracts';
-import { apiFetch, getAccessToken } from '../api/client';
+import { apiFetch } from '../api/client';
 
 export interface NotificationItem {
   id: string;
@@ -175,12 +175,9 @@ function startSingletonStream() {
     sharedStopStreamTimer = null;
   }
   if (sharedStreamController || typeof AbortController === 'undefined') return;
-  const token = getAccessToken();
-  if (!token) return;
   const ctrl = new AbortController();
   sharedStreamController = ctrl;
   void fetch('/api/notifications/stream', {
-    headers: { Authorization: `Bearer ${token}` },
     credentials: 'include',
     priority: 'low',
     signal: ctrl.signal,

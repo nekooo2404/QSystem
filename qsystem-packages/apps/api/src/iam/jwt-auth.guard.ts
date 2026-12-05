@@ -6,7 +6,9 @@ import {
   SetMetadata,
 } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
-import { codedUnauthorized, IamService, type RequestViewer } from './iam.service';
+import type { Request as ExpressRequest } from 'express';
+import { assertCookieWriteCsrf } from './csrf.util';
+import { ACCESS_COOKIE, codedUnauthorized, IamService, type RequestViewer } from './iam.service';
 
 export const PUBLIC_KEY = 'qsystem:isPublic';
 
@@ -21,23 +23,32 @@ export class JwtAuthGuard implements CanActivate {
     @Inject(IamService) private readonly iam: IamService,
   ) {}
 
-  canActivate(context: ExecutionContext): boolean {
+  async canActivate(context: ExecutionContext): Promise<boolean> {
     const isPublic = this.reflector.getAllAndOverride<boolean>(PUBLIC_KEY, [
       context.getHandler(),
       context.getClass(),
     ]);
     if (isPublic) return true;
-    const req = context.switchToHttp().getRequest<{
-      headers: Record<string, string | undefined>;
-      user?: RequestViewer;
-    }>();
+    const req = context.switchToHttp().getRequest<
+      ExpressRequest & {
+        user?: RequestViewer;
+      }
+    >();
     const header = req.headers.authorization;
-    if (!header || !header.startsWith('Bearer ') || header.length <= 'Bearer '.length) {
-      // Coded 401 per brief minimum {code,message} — never Nest's default
-      // uncoded {statusCode,message} shape.
-      throw codedUnauthorized('UNAUTHORIZED', 'Missing or invalid access token');
+    if (header && header.startsWith('Bearer ') && header.length > 'Bearer '.length) {
+      req.user = await this.iam.verifyAccessAsync(header.slice('Bearer '.length).trim());
+      return true;
     }
-    req.user = this.iam.verifyAccess(header.slice('Bearer '.length));
-    return true;
+
+    const cookieToken = (req.cookies as Record<string, string> | undefined)?.[ACCESS_COOKIE];
+    if (typeof cookieToken === 'string' && cookieToken.trim().length > 0) {
+      assertCookieWriteCsrf(req);
+      req.user = await this.iam.verifyAccessAsync(cookieToken.trim());
+      return true;
+    }
+
+    // Coded 401 per brief minimum {code,message} — never Nest's default
+    // uncoded {statusCode,message} shape.
+    throw codedUnauthorized('UNAUTHORIZED', 'Missing or invalid access token');
   }
 }

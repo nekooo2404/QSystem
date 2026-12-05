@@ -2,7 +2,7 @@ import { Inject, Injectable, type OnApplicationBootstrap, type OnModuleDestroy }
 import { HttpAdapterHost } from '@nestjs/core';
 import { Server as SocketIOServer, type Namespace, type Socket } from 'socket.io';
 import { parseCorsOrigins } from '../common/http-hardening';
-import { IamService, type RequestViewer } from '../iam';
+import { ACCESS_COOKIE, IamService, parseCookieHeader, type RequestViewer } from '../iam';
 import { PrismaService } from '../prisma/prisma.service';
 
 interface AuthedSocket extends Socket {
@@ -51,7 +51,7 @@ export class SocialChatGateway implements OnApplicationBootstrap, OnModuleDestro
 
     this.chatNs = this.io.of('/social-chat');
 
-    this.chatNs.use((socket: AuthedSocket, next) => {
+    this.chatNs.use(async (socket: AuthedSocket, next) => {
       try {
         const authToken =
           typeof socket.handshake.auth?.token === 'string'
@@ -62,12 +62,17 @@ export class SocialChatGateway implements OnApplicationBootstrap, OnModuleDestro
             ? socket.handshake.headers.authorization.trim()
             : '';
         const bearer = headerAuth.startsWith('Bearer ') ? headerAuth.slice(7).trim() : '';
-        const token = authToken || bearer;
+        const cookieHeader =
+          typeof socket.handshake.headers?.cookie === 'string'
+            ? socket.handshake.headers.cookie
+            : undefined;
+        const cookieToken = parseCookieHeader(cookieHeader)[ACCESS_COOKIE]?.trim() ?? '';
+        const token = authToken || bearer || cookieToken;
         if (!token) {
           next(new Error('UNAUTHORIZED'));
           return;
         }
-        socket.data.viewer = this.iam.verifyAccess(token);
+        socket.data.viewer = await this.iam.verifyAccessAsync(token);
         next();
       } catch {
         next(new Error('UNAUTHORIZED'));

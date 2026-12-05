@@ -1,5 +1,5 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { ApiError, apiFetch, setAccessToken } from '../src/lib/api/client';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { ApiError, apiFetch, getAccessToken, setAccessToken } from '../src/lib/api/client';
 import { humanizeApiError } from '../src/lib/errors/humanize';
 
 type Call = { url: string; init: RequestInit };
@@ -11,25 +11,29 @@ function json(status: number, body: unknown): Response {
   });
 }
 
-function authHeader(init?: RequestInit): string | undefined {
-  return new Headers(init?.headers).get('authorization') ?? undefined;
+function headerOf(init: RequestInit | undefined, name: string): string | undefined {
+  return new Headers(init?.headers).get(name) ?? undefined;
 }
 
-describe('apiFetch single-flight refresh', () => {
+describe('apiFetch zero-JS-token httpOnly cookie transport & single-flight refresh', () => {
   let calls: Call[];
+  let cookieAuthed: boolean;
 
   beforeEach(() => {
     calls = [];
-    setAccessToken(null);
+    cookieAuthed = false;
+    document.cookie = 'qsystem_csrf=; path=/; max-age=0';
     vi.stubGlobal(
       'fetch',
       vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
         const url = String(input);
         calls.push({ url, init: init ?? {} });
         if (url === '/api/auth/refresh') {
-          return json(201, { accessToken: 'fresh-token' });
+          cookieAuthed = true;
+          document.cookie = 'qsystem_csrf=csrf-token-rotated; path=/';
+          return json(201, { authenticated: true });
         }
-        if (authHeader(init) === 'Bearer fresh-token') {
+        if (cookieAuthed) {
           return json(200, { url });
         }
         return json(401, { code: 'UNAUTHORIZED', message: 'expired' });
@@ -37,7 +41,11 @@ describe('apiFetch single-flight refresh', () => {
     );
   });
 
-  it('refreshes once for three concurrent 401s and retries all with the new token', async () => {
+  afterEach(() => {
+    document.cookie = 'qsystem_csrf=; path=/; max-age=0';
+  });
+
+  it('refreshes once for three concurrent 401s via httpOnly cookie without storing any token in JS memory', async () => {
     const paths = ['/api/me', '/api/org/departments', '/api/notifications'];
     const results = await Promise.all(paths.map((p) => apiFetch<{ url: string }>(p)));
 
@@ -45,16 +53,37 @@ describe('apiFetch single-flight refresh', () => {
     expect(refreshCalls).toHaveLength(1);
     expect(refreshCalls[0].init.method).toBe('POST');
     expect(refreshCalls[0].init.credentials).toBe('include');
+    expect(headerOf(refreshCalls[0].init, 'x-auth-transport')).toBe('cookie');
+    expect(headerOf(refreshCalls[0].init, 'x-requested-with')).toBe('QSystem');
 
-    const retries = calls.filter((c) => c.url !== '/api/auth/refresh' && authHeader(c.init) === 'Bearer fresh-token');
-    expect(retries.map((c) => c.url).toSorted()).toEqual(paths.toSorted());
+    // No Authorization header or JS token ever leaves/enters browser JS memory.
+    for (const call of calls) {
+      expect(headerOf(call.init, 'authorization')).toBeUndefined();
+    }
+    expect(getAccessToken()).toBeNull();
+    setAccessToken('should-never-be-stored');
+    expect(getAccessToken()).toBeNull();
+
     expect(results.map((r) => r.url).toSorted()).toEqual(paths.toSorted());
   });
 
-  it('keeps the access token in memory only (never in localStorage)', async () => {
+  it('attaches X-CSRF-Token from qsystem_csrf cookie and X-Requested-With on mutating requests', async () => {
+    cookieAuthed = true;
+    document.cookie = 'qsystem_csrf=csrf-abc-123; path=/';
+
+    await apiFetch('/api/org/tasks', { method: 'POST', body: JSON.stringify({ title: 'Test' }) });
+    const postCall = calls.find((c) => c.url === '/api/org/tasks');
+    expect(postCall).toBeDefined();
+    expect(headerOf(postCall?.init, 'x-csrf-token')).toBe('csrf-abc-123');
+    expect(headerOf(postCall?.init, 'x-requested-with')).toBe('QSystem');
+    expect(postCall?.init.credentials).toBe('include');
+  });
+
+  it('never stores any token in localStorage or JS memory', async () => {
     await apiFetch('/api/me');
+    expect(getAccessToken()).toBeNull();
     expect(window.localStorage.getItem('accessToken')).toBeNull();
-    expect(JSON.stringify({ ...window.localStorage })).not.toContain('fresh-token');
+    expect(JSON.stringify({ ...window.localStorage })).not.toContain('access_token');
   });
 
   it('a non-401 failure surfaces a typed ApiError carrying the raw code, not a rendered message', async () => {
@@ -88,6 +117,7 @@ describe('humanizeApiError', () => {
     for (const [code, status] of [
       ['INVALID_CREDENTIALS', 401],
       ['UNAUTHORIZED', 401],
+      ['SESSION_REVOKED', 401],
       ['FORBIDDEN', 403],
       [undefined, undefined],
     ] as const) {

@@ -4,7 +4,7 @@ import * as React from 'react';
 import { useRouter } from 'next/navigation';
 import * as stylex from '@stylexjs/stylex';
 import { MeResponseSchema, type MeResponse } from '@qsystem/contracts';
-import { apiFetch, ensureAccessToken, getAccessToken } from '../../lib/api/client';
+import { apiFetch } from '../../lib/api/client';
 import { AppWorkspaceShell } from './AppWorkspaceShell';
 import { LoadingSkeleton } from '../ui';
 import { shellStyles } from './shell.styles';
@@ -23,9 +23,6 @@ export function SessionGuard({ children }: { children: React.ReactNode }) {
 
     void (async () => {
       try {
-        if (!getAccessToken()) {
-          await ensureAccessToken();
-        }
         const response = await apiFetch('/api/me', { schema: MeResponseSchema });
         if (active) setMe(response);
       } catch {

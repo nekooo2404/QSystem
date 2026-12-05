@@ -1,6 +1,6 @@
 import { io, type Socket } from 'socket.io-client';
 import type { Role, SocialConversationType, SocialMediaKind } from '@qsystem/contracts';
-import { apiFetch, getAccessToken } from '../api/client';
+import { apiFetch } from '../api/client';
 
 export interface ChatMediaItem {
   id: string;
@@ -194,12 +194,9 @@ function resolveSocketBaseUrl(): string {
 
 export function connectSocialChatSocket(): Socket | null {
   if (typeof window === 'undefined') return null;
-  const token = getAccessToken();
-  if (!token) return null;
   const baseUrl = resolveSocketBaseUrl();
   return io(`${baseUrl}/social-chat`, {
     path: '/socket.io',
-    auth: { token },
     withCredentials: true,
     transports: ['websocket', 'polling'],
     reconnectionAttempts: 5,

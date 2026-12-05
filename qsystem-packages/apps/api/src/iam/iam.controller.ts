@@ -15,7 +15,7 @@ import {
   ValidationPipe,
 } from '@nestjs/common';
 import type { Request as ExpressRequest, Response as ExpressResponse } from 'express';
-import { IamService, type RequestViewer } from './iam.service';
+import { ACCESS_COOKIE, IamService, REFRESH_COOKIE, type RequestViewer } from './iam.service';
 import {
   ChangePasswordDto,
   LoginDto,
@@ -24,9 +24,9 @@ import {
   type MeResponse,
 } from './dto/login.dto';
 import { CurrentUser } from './current-user.decorator';
+import { assertSameOriginCsrf, extractDeviceInfo } from './csrf.util';
 import { Public } from './jwt-auth.guard';
 import { LoginRateLimiter, loginLimitKey } from './login-rate-limit';
-import { isProductionLike } from '../config/env.config';
 import { getConfiguredSsoProviders } from './sso-oidc';
 
 @Controller()
@@ -49,65 +49,18 @@ export class IamController {
     return baseIp;
   }
 
-  private assertSameOriginCsrf(req: ExpressRequest): void {
-    const rawOrigin = Array.isArray(req.headers.origin) ? req.headers.origin[0] : req.headers.origin;
-    const rawReferer = Array.isArray(req.headers.referer) ? req.headers.referer[0] : req.headers.referer;
+  private wantsCookieOnlyTransport(req: ExpressRequest): boolean {
+    const raw = req.headers['x-auth-transport'];
+    const val = Array.isArray(raw) ? raw[0] : raw;
+    return typeof val === 'string' && val.trim().toLowerCase() === 'cookie';
+  }
 
-    let requestOrigin: string | undefined;
-    const source = rawOrigin?.trim() || rawReferer?.trim();
-    if (source) {
-      try {
-        requestOrigin = new URL(source).origin.toLowerCase();
-      } catch {
-        throw new HttpException(
-          { code: 'CSRF_FORBIDDEN', message: 'Invalid request origin' },
-          HttpStatus.FORBIDDEN,
-        );
-      }
+  private extractBearerToken(req: ExpressRequest): string | undefined {
+    const header = req.headers.authorization;
+    if (typeof header === 'string' && header.startsWith('Bearer ') && header.length > 7) {
+      return header.slice(7).trim();
     }
-
-    if (!requestOrigin) {
-      const requireOrigin =
-        process.env.STRICT_CSRF_ORIGIN === 'true' ||
-        (isProductionLike() && process.env.STRICT_CSRF_ORIGIN !== 'false');
-      if (requireOrigin) {
-        throw new HttpException(
-          { code: 'CSRF_FORBIDDEN', message: 'Origin header is required for cookie auth requests' },
-          HttpStatus.FORBIDDEN,
-        );
-      }
-      return;
-    }
-
-    const allowed = new Set<string>();
-    for (const raw of [process.env.CORS_ORIGINS ?? '', process.env.APP_ORIGIN ?? '']) {
-      for (const entry of raw.split(',')) {
-        const trimmed = entry.trim().toLowerCase();
-        if (trimmed) allowed.add(trimmed);
-      }
-    }
-
-    const trustProxy = process.env.TRUST_PROXY?.trim() === 'true';
-    const protoRaw =
-      (trustProxy ? req.get('x-forwarded-proto')?.split(',')[0]?.trim() : undefined) ||
-      req.protocol ||
-      'http';
-    const proto = protoRaw.toLowerCase();
-    const host = req.get('host')?.trim();
-    if (host) {
-      allowed.add(`${proto}://${host.toLowerCase()}`);
-    }
-    const forwardedHost = req.get('x-forwarded-host')?.split(',')[0]?.trim();
-    if (forwardedHost && (!isProductionLike() || trustProxy)) {
-      allowed.add(`${proto}://${forwardedHost.toLowerCase()}`);
-    }
-
-    if (!allowed.has(requestOrigin)) {
-      throw new HttpException(
-        { code: 'CSRF_FORBIDDEN', message: 'Cross-origin cookie request rejected' },
-        HttpStatus.FORBIDDEN,
-      );
-    }
+    return undefined;
   }
 
   @Public()
@@ -117,7 +70,7 @@ export class IamController {
     @Body() body: LoginDto,
     @Req() req: ExpressRequest,
     @Res({ passthrough: true }) res: ExpressResponse,
-  ): Promise<{ accessToken: string }> {
+  ): Promise<{ accessToken: string } | { authenticated: true }> {
     const ip = this.rateLimitIp(req);
     const accountKey = loginLimitKey(ip, body?.email ?? '');
     // Strict per-IP bucket: every attempt consumes, so spraying guesses across
@@ -137,9 +90,10 @@ export class IamController {
         body?.password ?? '',
         res,
         body?.remember ?? true,
+        extractDeviceInfo(req),
       );
       await this.limiter.clearFailures(accountKey);
-      return out;
+      return this.wantsCookieOnlyTransport(req) ? { authenticated: true } : out;
     } catch (err) {
       // Only failures consume the per-account budget; a success clears it.
       if (
@@ -158,10 +112,11 @@ export class IamController {
   async refresh(
     @Req() req: ExpressRequest,
     @Res({ passthrough: true }) res: ExpressResponse,
-  ): Promise<{ accessToken: string }> {
-    this.assertSameOriginCsrf(req);
-    const raw = (req.cookies as Record<string, string> | undefined)?.refresh_token;
-    return this.iam.refresh(raw, res);
+  ): Promise<{ accessToken: string } | { authenticated: true }> {
+    assertSameOriginCsrf(req);
+    const raw = (req.cookies as Record<string, string> | undefined)?.[REFRESH_COOKIE];
+    const out = await this.iam.refresh(raw, res, extractDeviceInfo(req));
+    return this.wantsCookieOnlyTransport(req) ? { authenticated: true } : out;
   }
 
   // Public-idempotent: always 200, even with no cookie. Chosen over a
@@ -173,9 +128,11 @@ export class IamController {
     @Req() req: ExpressRequest,
     @Res({ passthrough: true }) res: ExpressResponse,
   ): Promise<{ ok: true }> {
-    this.assertSameOriginCsrf(req);
-    const raw = (req.cookies as Record<string, string> | undefined)?.refresh_token;
-    await this.iam.logout(raw, res);
+    assertSameOriginCsrf(req);
+    const cookies = (req.cookies as Record<string, string> | undefined) ?? {};
+    const raw = cookies[REFRESH_COOKIE];
+    const accessToken = cookies[ACCESS_COOKIE] ?? this.extractBearerToken(req);
+    await this.iam.logout(raw, res, accessToken);
     return { ok: true };
   }
 

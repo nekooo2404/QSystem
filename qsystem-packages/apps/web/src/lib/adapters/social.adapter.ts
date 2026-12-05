@@ -6,7 +6,7 @@ import type {
   SocialPostVisibility,
   SocialReactionType,
 } from '@qsystem/contracts';
-import { apiFetch, getAccessToken } from '../api/client';
+import { apiFetch, buildCsrfHeaders } from '../api/client';
 
 export interface SocialPostMediaItem {
   id: string;
@@ -363,11 +363,8 @@ export async function uploadSocialMediaFile(
 
   const headers: Record<string, string> = {
     'Content-Type': file.type || 'application/octet-stream',
+    ...(presign.provider === 'LOCAL' ? buildCsrfHeaders(presign.uploadMethod) : {}),
   };
-  if (presign.provider === 'LOCAL') {
-    const token = getAccessToken();
-    if (token) headers.Authorization = `Bearer ${token}`;
-  }
 
   const uploadRes = await fetch(presign.uploadUrl, {
     method: presign.uploadMethod,

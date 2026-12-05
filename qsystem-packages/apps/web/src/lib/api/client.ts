@@ -12,6 +12,7 @@ import {
 } from './cache';
 import {
   ApiError,
+  buildCsrfHeaders,
   ensureAccessToken,
   getAccessToken,
   rawApiFetch,
@@ -22,6 +23,7 @@ import {
 
 export {
   ApiError,
+  buildCsrfHeaders,
   cachedApiFetch,
   invalidateApiCache,
   clearApiCache,

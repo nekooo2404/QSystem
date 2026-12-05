@@ -73,7 +73,7 @@ import {
   startPolling,
   type NotificationItem,
 } from '../../lib/adapters/notifications.adapter';
-import { apiFetch, clearApiCache, setAccessToken } from '../../lib/api/client';
+import { apiFetch, clearApiCache } from '../../lib/api/client';
 import { useSession } from '../../lib/auth/session-context';
 import { shellStyles } from './shell.styles';
 
@@ -269,7 +269,6 @@ export function AppWorkspaceShell({ children, me: propMe, allowedModuleIds }: Ap
     } catch {
       // Redirect cleanly to login even if API is offline in preview.
     } finally {
-      setAccessToken(null);
       clearApiCache();
       if (typeof window !== 'undefined') {
         try {
@@ -287,6 +286,7 @@ export function AppWorkspaceShell({ children, me: propMe, allowedModuleIds }: Ap
           typeof window !== 'undefined' && window.location.protocol === 'https:' ? '; Secure' : '';
         for (const cookiePath of ['/', '/api/auth', '/auth']) {
           document.cookie = `refresh_token=; path=${cookiePath}; max-age=0; SameSite=Lax${secureFlag}`;
+          document.cookie = `qsystem_csrf=; path=${cookiePath}; max-age=0; SameSite=Lax${secureFlag}`;
         }
         document.cookie = `qsystem_logged_out=1; path=/; max-age=86400; SameSite=Lax${secureFlag}`;
       }

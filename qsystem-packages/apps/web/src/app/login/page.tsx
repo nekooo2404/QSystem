@@ -20,7 +20,7 @@ import * as stylex from '@stylexjs/stylex';
 import { LoginSchema } from '@qsystem/contracts';
 import { AuthShell } from '../../components/auth/AuthShell';
 import { PasswordInput } from '../../components/ui';
-import { apiFetch, setAccessToken, ApiError } from '../../lib/api/client';
+import { apiFetch, ApiError } from '../../lib/api/client';
 import { humanizeApiError } from '../../lib/errors/humanize';
 import { loginStyles } from './login.styles';
 
@@ -73,7 +73,6 @@ export default function LoginPage() {
       cookieParts.push('max-age=604800');
     }
     document.cookie = cookieParts.join('; ');
-    setAccessToken('dev-session');
     redirectAfterLogin();
   }
 
@@ -99,13 +98,12 @@ export default function LoginPage() {
     setError(null);
     setPending(true);
     try {
-      const { accessToken } = await apiFetch<{ accessToken: string }>('/api/auth/login', {
+      await apiFetch<{ authenticated?: boolean; accessToken?: string }>('/api/auth/login', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(parsed.data),
       });
       clearLoggedOutCookie();
-      setAccessToken(accessToken);
       redirectAfterLogin();
     } catch (err) {
       if (err instanceof ApiError && err.status >= 400 && err.status < 500) {

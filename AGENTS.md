@@ -56,7 +56,7 @@ corepack pnpm build                      # Full monorepo production build
 ```
 
 ## 7. Security & Data Constraints
-- **Auth**: Access token is memory-only (`apiFetch`); refresh token is `httpOnly` cookie. Never store tokens in `localStorage`.
+- **Auth**: Zero-JS-Token for web — both `access_token` (15m JWT with `sid` checked against Redis for instant revocation) and `refresh_token` (30d persistent when `remember=true`, 12h session cookie when `remember=false`) are `httpOnly` cookies paired with CSRF double-guard (`Origin` + `X-CSRF-Token` / `X-Requested-With`). Never store tokens in `localStorage` or browser JS memory (`Bearer` remains supported for non-browser API clients/tests).
 - **Database**: Preserve PostgreSQL RLS policies, `qsystem_app` least-privilege role, `AuditService` logs, and `SECURITY DEFINER` payroll RPCs. Never weaken CSRF, Helmet, rate limits, or production secret checks.
 - **Migrations**: Never create destructive migrations or reset the database.
 

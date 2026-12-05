@@ -675,8 +675,26 @@ export class PrismaService extends PrismaClient implements OnModuleDestroy {
   }
 
   /** Pre-identity refresh-token lookup via DEFINER — never queries table directly. */
-  async lookupRefresh(tokenHash: string): Promise<{ id: string; user_id: string; expires_at: Date | string; revoked_at: Date | string | null; replaced_by_id: string | null; remember: boolean }[]> {
-    return this.$queryRaw<{ id: string; user_id: string; expires_at: Date | string; revoked_at: Date | string | null; replaced_by_id: string | null; remember: boolean }[]>`
+  async lookupRefresh(tokenHash: string): Promise<{
+    id: string;
+    user_id: string;
+    expires_at: Date | string;
+    revoked_at: Date | string | null;
+    replaced_by_id: string | null;
+    remember: boolean;
+    device_info?: string | null;
+    last_used_at?: Date | string | null;
+  }[]> {
+    return this.$queryRaw<{
+      id: string;
+      user_id: string;
+      expires_at: Date | string;
+      revoked_at: Date | string | null;
+      replaced_by_id: string | null;
+      remember: boolean;
+      device_info?: string | null;
+      last_used_at?: Date | string | null;
+    }[]>`
       SELECT * FROM auth_refresh_lookup(${tokenHash})
     `;
   }
