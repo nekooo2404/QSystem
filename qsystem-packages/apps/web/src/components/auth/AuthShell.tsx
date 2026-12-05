@@ -1,27 +1,12 @@
 'use client';
 
 import * as React from 'react';
-import {
-  MessageSquareMore,
-  Moon,
-  ShieldCheck,
-  SquareCheck,
-  Sun,
-  Target,
-  Users,
-} from 'lucide-react';
+import { Moon, Sun } from 'lucide-react';
 import { Button } from '@astryxdesign/core/Button';
 import { VStack } from '@astryxdesign/core/VStack';
 import * as stylex from '@stylexjs/stylex';
 import { useTheme } from '../../lib/theme';
 import { loginStyles } from '../../app/login/login.styles';
-
-const MODULES = [
-  { icon: SquareCheck, name: 'QTask', desc: 'Công việc & dự án' },
-  { icon: Users, name: 'QHRM', desc: 'Nhân sự & tổ chức' },
-  { icon: Target, name: 'QCRM', desc: 'Khách hàng & kinh doanh' },
-  { icon: MessageSquareMore, name: 'QSocial', desc: 'Kết nối & chia sẻ nội bộ' },
-];
 
 export interface AuthShellProps {
   children: React.ReactNode;
@@ -86,27 +71,6 @@ export function AuthShell({ children }: AuthShellProps) {
               Kết nối công việc, con người và dữ liệu trong một nền tảng thống nhất dành cho doanh nghiệp.
             </p>
           </VStack>
-        </div>
-
-        <div {...stylex.props(loginStyles.brandFooterStack)}>
-          <ul {...stylex.props(loginStyles.modulesList)}>
-            {MODULES.map(({ icon: Icon, name, desc }) => (
-              <li key={name} title={desc} {...stylex.props(loginStyles.moduleItem)}>
-                <span aria-hidden="true" {...stylex.props(loginStyles.moduleTile)}>
-                  <Icon size={14} strokeWidth={1.7} aria-hidden="true" />
-                </span>
-                <span {...stylex.props(loginStyles.moduleMeta)}>
-                  <span {...stylex.props(loginStyles.moduleName)}>{name}</span>
-                  <span {...stylex.props(loginStyles.moduleDesc)}>{desc}</span>
-                </span>
-              </li>
-            ))}
-          </ul>
-
-          <div {...stylex.props(loginStyles.brandFootnote)}>
-            <ShieldCheck size={15} strokeWidth={1.7} aria-hidden="true" />
-            <span>Bảo mật phiên đăng nhập · Phân quyền theo vai trò</span>
-          </div>
         </div>
       </section>
 
