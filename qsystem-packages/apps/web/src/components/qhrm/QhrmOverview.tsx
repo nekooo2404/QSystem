@@ -110,15 +110,6 @@ export function QhrmOverview({
     <section aria-label="Tổng quan nhân sự" {...stylex.props(qhrmStyles.page)}>
       <PageHeader
         title="Tổng quan nhân sự"
-        subtitle={
-          <>
-            Chỉ số nhân sự, chấm công hôm nay (
-            <Text type="supporting" color="secondary" hasTabularNumbers>
-              {formatDdMmYyyy(todayIso)}
-            </Text>
-            ) và đơn nghỉ phép chờ xử lý
-          </>
-        }
         actions={
           <>
             <Button

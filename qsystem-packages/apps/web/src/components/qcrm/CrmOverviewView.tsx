@@ -107,7 +107,6 @@ export function CrmOverviewView({
     <section aria-label="Tổng quan QCRM" {...stylex.props(qcrmStyles.page)}>
       <PageHeader
         title="Tổng quan QCRM"
-        subtitle="Theo dõi cơ hội, doanh thu và tương tác khách hàng."
         actions={
           <>
             <Button

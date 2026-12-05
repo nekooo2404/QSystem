@@ -278,15 +278,6 @@ export function QhrmAttendance({
     <section aria-label="Chấm công" {...stylex.props(qhrmStyles.page)}>
       <PageHeader
         title="Chấm công"
-        subtitle={
-          <>
-            Theo dõi giờ vào/ra, tổng giờ công và trạng thái làm việc theo giờ địa phương (
-            <Text type="supporting" color="secondary" hasTabularNumbers>
-              {formatDdMmYyyy(todayIso)}
-            </Text>
-            )
-          </>
-        }
         actions={
           <Button
             variant="secondary"

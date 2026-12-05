@@ -335,7 +335,6 @@ export function FinanceWorkspace() {
     <section {...stylex.props(styles.page)} aria-label="Phân hệ Sổ quỹ QFinance">
       <PageHeader
         title="Sổ quỹ & Dòng tiền"
-        subtitle="Quản lý quỹ tiền mặt, tài khoản ngân hàng, phiếu thu chi và liên thông chứng từ từ QFlow, QCRM, QSupply và QHRM."
         actions={
           canWrite ? (
             <HStack gap={2} wrap="wrap">

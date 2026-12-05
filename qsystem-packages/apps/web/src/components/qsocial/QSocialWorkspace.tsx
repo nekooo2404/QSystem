@@ -1247,7 +1247,6 @@ export function QSocialWorkspace({ me }: { me: MeResponse }) {
     <div {...stylex.props(qsocialStyles.page)}>
       <PageHeader
         title={pageMeta.title}
-        subtitle={pageMeta.subtitle}
         actions={
           <div {...stylex.props(qsocialStyles.profileActions)}>
             <Button

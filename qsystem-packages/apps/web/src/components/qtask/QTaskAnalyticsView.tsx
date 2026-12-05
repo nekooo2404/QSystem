@@ -136,7 +136,6 @@ export function QTaskAnalyticsView() {
     <section aria-label="Phân tích hiệu suất QTask" {...stylex.props(qtaskStyles.page)}>
       <PageHeader
         title="Phân tích hiệu suất"
-        subtitle="Tổng hợp tiến độ và phân bổ công việc trong QTask theo số liệu thực tế."
         actions={
           <Button
             variant="secondary"

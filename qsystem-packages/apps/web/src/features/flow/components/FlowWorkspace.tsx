@@ -556,7 +556,6 @@ export function FlowWorkspace() {
     <section aria-label="Quy trình và Đơn từ" {...stylex.props(flowStyles.page)}>
       <PageHeader
         title="Quy trình & Đơn từ"
-        subtitle="Gửi đề xuất, theo dõi phê duyệt nhiều cấp, thiết lập ủy quyền và cấu hình quy trình vận hành."
         actions={
           <HStack gap={2}>
             {activeMuc === 'quy-trinh' && isDirector ? (

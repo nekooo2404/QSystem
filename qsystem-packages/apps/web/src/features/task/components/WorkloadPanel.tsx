@@ -49,7 +49,7 @@ export function WorkloadPanel({ onBack }: { onBack: () => void }) {
     finally { setBusy(false); }
   }
   return <VStack gap={4}>
-    <PageHeader title="Phân bổ công việc" subtitle="Cảnh báo tải theo ngày làm việc và nghỉ phép đã duyệt" actions={<Button label="Về dự án" variant="secondary" onClick={onBack}/>}/>
+    <PageHeader title="Phân bổ công việc" actions={<Button label="Về dự án" variant="secondary" onClick={onBack}/>}/>
     <HStack gap={2} wrap="wrap"><TextInput label="Từ ngày (YYYY-MM-DD)" value={from} onChange={setFrom}/><TextInput label="Đến ngày (YYYY-MM-DD)" value={to} onChange={setTo}/><Button label="Làm mới" variant="secondary" onClick={reload}/></HStack>
     {error && <ErrorState title="Không tải được workload" description="Kiểm tra ngày hợp lệ và khoảng thời gian không quá 31 ngày." onRetry={reload}/>}
     {!data && !error && <LoadingSkeleton rows={5} label="Đang tính phân bổ công việc"/>}

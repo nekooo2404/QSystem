@@ -598,7 +598,6 @@ export function TaskWorkflowCanvas({
       {!embedded ? (
         <PageHeader
           title="Luồng công việc"
-          subtitle="Tự động sinh sơ đồ luồng công việc từ danh sách dự án, công việc, công việc con và nhánh điều kiện trên QTask. Hỗ trợ kéo-thả, nối dây phụ thuộc trực tiếp, thêm nhánh và xuất JSON."
           actions={
             <HStack gap={2} wrap="wrap">
               <Link href="/">

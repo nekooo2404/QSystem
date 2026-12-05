@@ -835,7 +835,6 @@ export function MyTasksView() {
     <section aria-label="Công việc của tôi" {...stylex.props(qtaskStyles.page)}>
       <PageHeader
         title="Công việc của tôi"
-        subtitle="Theo dõi các việc cần ưu tiên và tiến độ của bạn trong tuần này"
         actions={
           <>
             <Button
@@ -872,32 +871,30 @@ export function MyTasksView() {
             id: 'assigned',
             label: 'Được giao',
             value: totalCount,
-            note: 'Tổng công việc',
-            icon: <ListTodo size={16} strokeWidth={1.6} />,
+            icon: <ListTodo size={14} strokeWidth={1.7} />,
             tone: 'accent',
           },
           {
             id: 'today',
             label: 'Cần làm hôm nay',
             value: todayCount,
-            note: todayCount === 0 ? 'Không có hạn hôm nay' : `${todayCount} việc đến hạn hôm nay`,
-            icon: <Calendar size={16} strokeWidth={1.6} />,
+            note: todayCount === 0 ? 'Không có hạn hôm nay' : 'Đến hạn hôm nay',
+            icon: <Calendar size={14} strokeWidth={1.7} />,
             tone: 'info',
           },
           {
             id: 'overdue',
             label: 'Quá hạn',
             value: overdueCount,
-            note: overdueCount === 0 ? 'Không có công việc trễ' : 'Cần ưu tiên xử lý',
-            icon: <AlertTriangle size={16} strokeWidth={1.6} />,
+            note: overdueCount > 0 ? 'Cần ưu tiên' : 'Đúng tiến độ',
+            icon: <AlertTriangle size={14} strokeWidth={1.7} />,
             tone: overdueCount > 0 ? 'error' : 'neutral',
           },
           {
             id: 'done-week',
             label: 'Hoàn thành tuần này',
             value: doneCount,
-            note: 'Tiến độ tuần hiện tại',
-            icon: <CheckSquare size={16} strokeWidth={1.6} />,
+            icon: <CheckSquare size={14} strokeWidth={1.7} />,
             tone: 'success',
           },
         ]}

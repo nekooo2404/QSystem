@@ -498,7 +498,6 @@ export function QhrmPerformance({ me, users }: QhrmPerformanceProps) {
     <div style={{ display: 'grid', gap: 16 }}>
       <PageHeader
         title="Hiệu suất & Đào tạo nội bộ"
-        subtitle="Đánh giá hiệu suất theo mục tiêu KPI/OKR, phản hồi 360° đồng nghiệp (ẩn danh) và quản lý khóa đào tạo, tiến độ học tập & chứng nhận nội bộ."
       />
 
       <TabList

@@ -307,14 +307,6 @@ export function CrmReportsView({
     <section aria-label="Báo cáo" {...stylex.props(qcrmStyles.page)}>
       <PageHeader
         title="Báo cáo kinh doanh"
-        subtitle={
-          <>
-            Tổng hợp giá trị pipeline, doanh thu chốt, tỷ lệ thắng và tương tác đầu mối theo{' '}
-            <Text type="supporting" color="secondary" hasTabularNumbers>
-              {`${periodRange.label} (${formatCrmDate(periodRange.startIso)} – ${formatCrmDate(periodRange.endIso)})`}
-            </Text>
-          </>
-        }
         actions={
           <>
             <div {...stylex.props(qcrmStyles.reportFilterItem)}>

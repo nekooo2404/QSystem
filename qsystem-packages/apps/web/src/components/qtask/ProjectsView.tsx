@@ -528,7 +528,6 @@ export function ProjectsView() {
       <section aria-label="Dự án" {...stylex.props(qtaskStyles.page)}>
         <PageHeader
           title="Dự án"
-          subtitle="Tổng quan danh mục dự án, tiến độ và nhóm phụ trách"
         />
         <WorkspaceSkeleton
           kpiCount={4}
@@ -582,7 +581,6 @@ export function ProjectsView() {
     <section aria-label="Dự án" {...stylex.props(qtaskStyles.page)}>
       <PageHeader
         title="Dự án"
-        subtitle="Tổng quan danh mục dự án, tiến độ và nhóm phụ trách"
         actions={
           <>
             <Button variant="secondary" label="Phân bổ công việc" onClick={() => setShowWorkload(true)} />

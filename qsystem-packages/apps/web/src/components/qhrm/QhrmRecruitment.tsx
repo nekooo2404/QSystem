@@ -494,7 +494,6 @@ export function QhrmRecruitment({ me, users, departments }: QhrmRecruitmentProps
     <div style={{ display: 'grid', gap: 16 }}>
       <PageHeader
         title="Tuyển dụng & Hội nhập nhân sự"
-        subtitle="Quản lý tin tuyển dụng, hồ sơ ứng viên, lịch phỏng vấn và quy trình hội nhập nhân sự mới / bàn giao nghỉ việc theo chuẩn Bộ luật Lao động VN."
       />
 
       <TabList

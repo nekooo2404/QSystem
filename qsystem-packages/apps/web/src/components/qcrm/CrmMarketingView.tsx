@@ -301,7 +301,6 @@ export function CrmMarketingView() {
     <section aria-label="Chiến dịch Marketing" {...stylex.props(styles.page)}>
       <PageHeader
         title="Chiến dịch Marketing"
-        subtitle="Điều hành chiến dịch theo kênh, kiểm soát ngân sách và đo lường tự động số Lead, Doanh thu & ROI từ QCRM."
         actions={
           <Button
             variant="primary"

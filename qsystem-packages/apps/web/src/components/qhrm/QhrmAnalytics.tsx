@@ -217,7 +217,6 @@ export function QhrmAnalytics({ me }: QhrmAnalyticsProps) {
     <div style={{ display: 'grid', gap: 16 }}>
       <PageHeader
         title="Báo cáo nhân sự & Bảng điều khiển tổng hợp"
-        subtitle="Tổng hợp chỉ số nhân lực, hợp đồng lao động, chấm công/OT, quỹ lương, phễu tuyển dụng, hiệu suất KPI/OKR, đào tạo và quản trị lưu trữ dữ liệu."
         actions={
           <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
             <input

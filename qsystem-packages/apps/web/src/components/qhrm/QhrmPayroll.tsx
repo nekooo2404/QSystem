@@ -343,7 +343,6 @@ export function QhrmPayroll({ me }: QhrmPayrollProps) {
     <div style={{ display: 'grid', gap: 16 }}>
       <PageHeader
         title="Bảng lương & Phiếu lương"
-        subtitle="Tổng hợp kỳ lương, khấu trừ bảo hiểm và thuế TNCN theo quy định Luật Lao động Việt Nam."
         actions={
           <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
             <input

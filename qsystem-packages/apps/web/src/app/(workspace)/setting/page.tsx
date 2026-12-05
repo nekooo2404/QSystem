@@ -164,7 +164,6 @@ function SettingPageContent() {
     <section aria-label={pageHeaderCopy.title} {...stylex.props(settingStyles.page)}>
       <PageHeader
         title={pageHeaderCopy.title}
-        subtitle={pageHeaderCopy.subtitle}
       />
 
       <div {...stylex.props(settingStyles.stack)}>

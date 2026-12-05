@@ -655,7 +655,6 @@ export function CrmCustomersView({
       <section aria-label="Khách hàng" {...stylex.props(qcrmStyles.page)}>
         <PageHeader
           title="Khách hàng"
-          subtitle="Quản lý hồ sơ khách hàng doanh nghiệp và cá nhân đang theo dõi"
         />
         <WorkspaceSkeleton
           kpiCount={4}
@@ -879,7 +878,6 @@ export function CrmCustomersView({
     <section aria-label="Khách hàng" {...stylex.props(qcrmStyles.page)}>
       <PageHeader
         title="Khách hàng"
-        subtitle="Quản lý hồ sơ khách hàng doanh nghiệp và cá nhân đang theo dõi"
         actions={
           <>
             <input

@@ -755,7 +755,6 @@ export function CrmOpportunitiesView({
     <section aria-label="Cơ hội bán hàng" {...stylex.props(qcrmStyles.page)}>
       <PageHeader
         title="Cơ hội bán hàng"
-        subtitle="Theo dõi giá trị dự kiến, ngày chốt và xác suất qua từng giai đoạn bán hàng"
         actions={
           <Button
             variant="primary"

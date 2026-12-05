@@ -206,7 +206,6 @@ export function SocialProfileView({ userId, me }: SocialProfileViewProps) {
     <div {...stylex.props(qsocialStyles.page)}>
       <PageHeader
         title="Trang cá nhân"
-        subtitle="Thông tin và hoạt động trong mạng xã hội nội bộ."
         actions={
           <Button
             as={NextLink}

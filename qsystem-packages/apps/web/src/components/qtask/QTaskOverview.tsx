@@ -161,7 +161,6 @@ export function QTaskOverview({
     <section aria-label="Tổng quan QTask" {...stylex.props(qtaskStyles.page)}>
       <PageHeader
         title="Tổng quan công việc"
-        subtitle="Không gian làm việc theo vai trò: biết việc cần làm, việc quan trọng nhất và nơi xử lý ngay."
         actions={
           <>
             <Button

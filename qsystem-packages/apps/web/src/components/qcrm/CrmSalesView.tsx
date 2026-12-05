@@ -535,7 +535,6 @@ export function CrmSalesView({ customers, opportunities }: CrmSalesViewProps) {
     <section aria-label="Bán hàng và Hóa đơn" {...stylex.props(styles.page)}>
       <PageHeader
         title="Bán hàng & Hóa đơn"
-        subtitle="Quản lý vòng đời bán hàng khép kín từ Báo giá, Đơn đặt hàng đến Xuất hóa đơn và Thu công nợ."
         actions={
           canWriteSales ? (
             <Button

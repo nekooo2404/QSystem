@@ -355,7 +355,6 @@ export function AssetWorkspace() {
     <section {...stylex.props(styles.page)} aria-label="Phân hệ Quản lý Tài sản QAsset">
       <PageHeader
         title="Quản lý Tài sản"
-        subtitle="Theo dõi hồ sơ thiết bị, cấp phát thu hồi cho nhân sự, nhật ký bảo trì và khấu hao đường thẳng theo tháng."
         actions={
           <HStack gap={2} wrap="wrap">
             {canRunDepreciation ? (

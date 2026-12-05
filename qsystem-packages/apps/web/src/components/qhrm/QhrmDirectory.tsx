@@ -1438,9 +1438,6 @@ export function QhrmDirectory({ me }: { me: MeResponse }) {
 
   const activeMeta = activeMuc ? MUC_META[activeMuc] : null;
   const pageTitle = activeMeta ? activeMeta.heading : 'Danh bạ nhân sự';
-  const pageSub = activeMeta
-    ? activeMeta.sub
-    : 'Thông tin nhân sự và cơ cấu tổ chức trong toàn công ty';
   const cardTitle = activeMeta
     ? `${activeMeta.cardPrefix} · ${selectedName}`
     : `Nhân sự · ${selectedName}`;
@@ -1511,7 +1508,6 @@ export function QhrmDirectory({ me }: { me: MeResponse }) {
     <section aria-label={pageTitle} {...stylex.props(qhrmStyles.page)}>
       <PageHeader
         title={pageTitle}
-        subtitle={pageSub}
         badge={isSample ? { label: 'Dữ liệu mẫu', variant: 'warning' } : undefined}
         actions={
           <>

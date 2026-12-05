@@ -236,14 +236,6 @@ export function QhrmLeave({
     <section aria-label="Nghỉ phép" {...stylex.props(qhrmStyles.page)}>
       <PageHeader
         title="Nghỉ phép"
-        subtitle={
-          <>
-            Quản lý quỹ ngày phép, gửi đơn xin nghỉ và theo dõi tiến trình phê duyệt · Vai trò:{' '}
-            <Text size="sm" weight="semibold">
-              {effectiveRoleLabel}
-            </Text>
-          </>
-        }
         actions={
           <>
             {canSwitchDemoView ? (

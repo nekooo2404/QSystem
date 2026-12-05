@@ -12,7 +12,7 @@ import { Badge } from '@astryxdesign/core/Badge';
 import { Table,TableHeader,TableHeaderCell,TableBody,TableRow,TableCell } from '@astryxdesign/core/Table';
 import { Tab,TabList } from '@astryxdesign/core/TabList';
 import type { MeResponse } from '@qsystem/contracts';
-import { PageHeader, ErrorState, LoadingSkeleton, toast } from '../../components/ui';
+import { KpiGrid, PageHeader, ErrorState, LoadingSkeleton, toast } from '../../components/ui';
 import { getLocalDateIso } from '../../lib/date';
 import { changeHrmRecord, fetchHrmRecords, type HrmRecordsSnapshot } from './api/records.api';
 
@@ -52,13 +52,16 @@ export function RecordsPanel({me,departments,onProfile}:{me:MeResponse;departmen
   const decisions=data.decisions.filter(d=>(status==='ALL'||d.status===status)&&`${d.code} ${d.title} ${d.userName}`.toLocaleLowerCase('vi-VN').includes(query));
   const signing=data.contracts.find(c=>c.id===signingContract);
   return <VStack gap={4}>
-    <PageHeader title="Hợp đồng & quyết định" subtitle="Quản lý hồ sơ, kiểm soát phê duyệt và mốc hiệu lực" actions={<Button label="Làm mới" variant="secondary" onClick={reload}/>}/>
-    <HStack gap={3} wrap="wrap">
-      <Card padding={4}><Text color="secondary">Đang hiệu lực</Text><Heading level={2}>{data.contracts.filter(c=>c.displayStatus==='ACTIVE').length}</Heading></Card>
-      <Card padding={4}><Text color="secondary">Sắp hết hạn 30 ngày</Text><Heading level={2}>{data.contracts.filter(c=>c.alert==='EXPIRING').length}</Heading></Card>
-      <Card padding={4}><Text color="secondary">Cần phê duyệt</Text><Heading level={2}>{data.contracts.filter(c=>c.status==='SUBMITTED').length+data.decisions.filter(d=>d.status==='SUBMITTED').length}</Heading></Card>
-      <Card padding={4}><Text color="secondary">Chờ ký</Text><Heading level={2}>{data.contracts.filter(c=>c.status==='APPROVED').length}</Heading></Card>
-    </HStack>
+    <PageHeader title="Hợp đồng & quyết định" actions={<Button label="Làm mới" variant="secondary" onClick={reload}/>}/>
+    <KpiGrid
+      ariaLabel="Tổng quan hợp đồng và quyết định"
+      items={[
+        { id: 'active', label: 'Đang hiệu lực', value: data.contracts.filter(c=>c.displayStatus==='ACTIVE').length, tone: 'success' },
+        { id: 'expiring', label: 'Sắp hết hạn 30 ngày', value: data.contracts.filter(c=>c.alert==='EXPIRING').length, tone: 'warning' },
+        { id: 'pending', label: 'Cần phê duyệt', value: data.contracts.filter(c=>c.status==='SUBMITTED').length+data.decisions.filter(d=>d.status==='SUBMITTED').length, tone: 'info' },
+        { id: 'approved', label: 'Chờ ký', value: data.contracts.filter(c=>c.status==='APPROVED').length, tone: 'accent' },
+      ]}
+    />
     <TabList value={tab} onChange={v=>{setTab(v);setStatus('ALL');setSearch('');}} hasDivider size="sm">
       <Tab value="contracts" label="Hợp đồng"/><Tab value="decisions" label="Quyết định"/><Tab value="alerts" label="Cảnh báo"/>
     </TabList>

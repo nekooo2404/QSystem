@@ -191,7 +191,6 @@ function AccountPageContent() {
     <section aria-label="Thông tin cá nhân" {...stylex.props(accountStyles.page)}>
       <PageHeader
         title="Thông tin cá nhân"
-        subtitle="Quản lý hồ sơ cá nhân và ảnh đại diện của bạn"
       />
 
       <div {...stylex.props(accountStyles.stack)}>

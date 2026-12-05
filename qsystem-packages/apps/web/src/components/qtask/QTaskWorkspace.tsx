@@ -252,9 +252,6 @@ function AllTasksWorkspace({ initialView }: { initialView?: ViewId }) {
 
   const isOverdueView = ws.view === 'overdue';
   const pageTitle = isOverdueView ? 'Công việc quá hạn' : 'Tất cả công việc';
-  const pageSubtitle = isOverdueView
-    ? 'Danh sách việc đã quá hạn cần xử lý ưu tiên.'
-    : 'Xem, tìm kiếm và cập nhật tiến độ công việc tại đây.';
   const overdueNum = Number(ws.statOverdue);
   const activeFilterCount =
     (ws.filters.status ? 1 : 0) +
@@ -266,7 +263,7 @@ function AllTasksWorkspace({ initialView }: { initialView?: ViewId }) {
   if (ws.initialLoading) {
     return (
       <section aria-label={pageTitle} {...stylex.props(qtaskStyles.page)}>
-        <PageHeader title={pageTitle} subtitle={pageSubtitle} />
+        <PageHeader title={pageTitle} />
         <WorkspaceSkeleton
           kpiCount={4}
           tableTitle="Danh sách công việc"
@@ -282,7 +279,6 @@ function AllTasksWorkspace({ initialView }: { initialView?: ViewId }) {
     <section aria-label={pageTitle} {...stylex.props(qtaskStyles.page)}>
       <PageHeader
         title={pageTitle}
-        subtitle={pageSubtitle}
         badge={ws.usingSample ? { label: 'Dữ liệu mẫu', variant: 'warning' } : undefined}
         actions={
           <>
@@ -324,8 +320,7 @@ function AllTasksWorkspace({ initialView }: { initialView?: ViewId }) {
             id: 'total',
             label: 'Tổng công việc',
             value: ws.statTotal,
-            note: 'Toàn bộ công việc',
-            icon: <ListTodo size={16} strokeWidth={1.6} />,
+            icon: <ListTodo size={14} strokeWidth={1.7} />,
             tone: 'accent',
           },
           {
@@ -333,26 +328,26 @@ function AllTasksWorkspace({ initialView }: { initialView?: ViewId }) {
             label: 'Đang thực hiện',
             value: ws.statInProgress,
             note:
-              ws.statInProgress === 0
-                ? 'Chưa có việc đang xử lý'
-                : `Chiếm ${ws.statTotal > 0 ? Math.round((ws.statInProgress / ws.statTotal) * 100) : 0}% tổng số`,
-            icon: <Clock size={16} strokeWidth={1.6} />,
+              ws.statTotal > 0
+                ? `${Math.round((ws.statInProgress / ws.statTotal) * 100)}% tổng số`
+                : undefined,
+            icon: <Clock size={14} strokeWidth={1.7} />,
             tone: 'info',
           },
           {
             id: 'done',
             label: 'Hoàn thành',
             value: ws.statDone,
-            note: `Tỷ lệ hoàn thành ${ws.completionPct}%`,
-            icon: <CheckSquare size={16} strokeWidth={1.6} />,
+            note: `Tỷ lệ ${ws.completionPct}%`,
+            icon: <CheckSquare size={14} strokeWidth={1.7} />,
             tone: 'success',
           },
           {
             id: 'overdue',
             label: 'Quá hạn',
             value: ws.statOverdue,
-            note: overdueNum > 0 ? 'Cần ưu tiên xử lý' : 'Không có việc quá hạn',
-            icon: <AlertTriangle size={16} strokeWidth={1.6} />,
+            note: overdueNum > 0 ? 'Cần ưu tiên' : 'Đúng tiến độ',
+            icon: <AlertTriangle size={14} strokeWidth={1.7} />,
             tone: overdueNum > 0 ? 'error' : 'neutral',
           },
         ]}

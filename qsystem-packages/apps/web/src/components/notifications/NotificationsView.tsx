@@ -294,7 +294,6 @@ export function NotificationsView({ embedded = false }: NotificationsViewProps) 
       ) : (
         <PageHeader
           title="Trung tâm thông báo"
-          subtitle="Không bỏ lỡ những cập nhật quan trọng từ QSystem"
           actions={actions}
         />
       )}

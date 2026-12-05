@@ -291,7 +291,6 @@ export function QTaskCalendarView() {
     <section aria-label="Lịch công việc QTask" {...stylex.props(qtaskStyles.page)}>
       <PageHeader
         title="Lịch công việc"
-        subtitle="Theo dõi lịch họp, công việc và các mốc thời hạn."
         actions={
           <Button
             variant="primary"

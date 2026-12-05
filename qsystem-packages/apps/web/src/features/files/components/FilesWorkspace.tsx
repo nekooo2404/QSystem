@@ -576,7 +576,6 @@ export function FilesWorkspace() {
     <section aria-label="Tài liệu" {...stylex.props(filesStyles.page)}>
       <PageHeader
         title="Tài liệu"
-        subtitle="Lưu trữ, tìm kiếm và chia sẻ tệp trong các phân hệ."
         actions={
           <HStack gap={2} wrap="wrap">
             <Button

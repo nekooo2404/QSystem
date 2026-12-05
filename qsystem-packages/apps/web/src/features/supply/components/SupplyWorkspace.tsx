@@ -501,7 +501,6 @@ export function SupplyWorkspace() {
     <section aria-label="Kho và Mua hàng" {...stylex.props(styles.page)}>
       <PageHeader
         title="Kho & Mua hàng"
-        subtitle="Quản lý danh mục hàng hóa, xuất–nhập–tồn theo giá vốn bình quân gia quyền, nhà cung cấp và đơn đặt mua (PO)."
         actions={
           <HStack gap={2}>
             {activeMuc === 'nha-cung-cap' && canBuyer ? (

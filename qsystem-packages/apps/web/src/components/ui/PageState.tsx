@@ -153,6 +153,15 @@ const styles = stylex.create({
       borderBottomWidth: '0px',
     },
   },
+  skeletonKpiCell: {
+    paddingBlock: spacingVars['--spacing-3'],
+    paddingInline: spacingVars['--spacing-4'],
+  },
+  skeletonKpiCellDivider: {
+    borderInlineStartWidth: borderVars['--border-width'],
+    borderInlineStartStyle: 'solid',
+    borderInlineStartColor: colorVars['--color-border'],
+  },
 });
 
 /**
@@ -207,17 +216,25 @@ export function WorkspaceSkeleton({
         ) : null}
 
         {kpiCount > 0 ? (
-          <Grid columns={{ minWidth: 210, max: 4 }} gap={3} xstyle={styles.region}>
-            {Array.from({ length: kpiCount }, (_, idx) => (
-              <Card key={idx} padding={4}>
-                <VStack gap={2}>
-                  <Skeleton width="58%" height={14} radius={2} index={idx} />
-                  <Skeleton width="38%" height={28} radius={2} index={idx + 1} />
-                  <Skeleton width="72%" height={12} radius={2} index={idx + 2} />
-                </VStack>
-              </Card>
-            ))}
-          </Grid>
+          <Card padding={0}>
+            <Grid columns={{ minWidth: 150, max: Math.min(4, kpiCount) }} gap={0} xstyle={styles.region}>
+              {Array.from({ length: kpiCount }, (_, idx) => (
+                <div
+                  key={idx}
+                  {...stylex.props(
+                    styles.skeletonKpiCell,
+                    idx > 0 && styles.skeletonKpiCellDivider,
+                  )}
+                >
+                  <VStack gap={1.5}>
+                    <Skeleton width="52%" height={12} radius={2} index={idx} />
+                    <Skeleton width="32%" height={24} radius={2} index={idx + 1} />
+                    <Skeleton width="60%" height={11} radius={2} index={idx + 2} />
+                  </VStack>
+                </div>
+              ))}
+            </Grid>
+          </Card>
         ) : null}
 
         <Card padding={0}>

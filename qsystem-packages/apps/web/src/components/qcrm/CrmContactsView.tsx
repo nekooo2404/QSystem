@@ -643,7 +643,6 @@ export function CrmContactsView({
     <section aria-label="Liên hệ" {...stylex.props(qcrmStyles.page)}>
       <PageHeader
         title="Liên hệ"
-        subtitle="Quản lý đầu mối liên hệ theo khách hàng, vai trò phụ trách và lịch sử tương tác"
         actions={
           <Button
             variant="primary"
