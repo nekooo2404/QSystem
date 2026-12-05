@@ -138,6 +138,9 @@ export const shellStyles = stylex.create({
     transitionProperty: 'background-color, border-color, transform',
     transitionDuration: durationVars['--duration-fast'],
     transitionTimingFunction: easeVars['--ease-standard'],
+    '@media (prefers-reduced-motion: reduce)': {
+      transitionDuration: '0ms',
+    },
     ':hover': {
       backgroundColor: colorVars['--color-background-muted'],
       borderColor: colorVars['--color-border-emphasized'],

@@ -206,7 +206,7 @@ export const qcrmStyles = stylex.create({
     gap: spacingVars['--spacing-3'],
   },
   stackedBar: {
-    display: 'flex',
+    position: 'relative',
     width: '100%',
     height: '10px',
     borderRadius: radiusVars['--radius-full'],
@@ -214,8 +214,12 @@ export const qcrmStyles = stylex.create({
     backgroundColor: colorVars['--color-background-muted'],
   },
   stackedSeg: {
+    position: 'absolute',
+    inset: 0,
+    width: '100%',
     height: '100%',
-    transitionProperty: 'width',
+    transformOrigin: 'left center',
+    transitionProperty: 'transform',
     transitionDuration: durationVars['--duration-medium'],
     transitionTimingFunction: easeVars['--ease-standard'],
     '@media (prefers-reduced-motion: reduce)': {

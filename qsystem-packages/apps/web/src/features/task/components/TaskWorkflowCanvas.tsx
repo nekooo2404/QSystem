@@ -173,6 +173,14 @@ export function TaskWorkflowCanvas({
   const [zoom, setZoom] = React.useState(1);
   const [pan, setPan] = React.useState({ x: 0, y: 0 });
   const [isPanning, setIsPanning] = React.useState(false);
+  const [draggingNodeId, setDraggingNodeId] = React.useState<string | null>(null);
+  const canvasViewportRef = React.useRef<HTMLDivElement>(null);
+  const panRef = React.useRef({ x: 0, y: 0 });
+  const zoomRef = React.useRef(zoom);
+  zoomRef.current = zoom;
+  const panRafRef = React.useRef<number | null>(null);
+  const dragRafRef = React.useRef<number | null>(null);
+  const pendingNodePosRef = React.useRef<{ id: string; x: number; y: number } | null>(null);
   const panOriginRef = React.useRef<{ startX: number; startY: number; panX: number; panY: number } | null>(null);
 
   const [nodePositions, setNodePositions] = React.useState<Record<string, { x: number; y: number }>>({});
@@ -183,6 +191,19 @@ export function TaskWorkflowCanvas({
     origX: number;
     origY: number;
   } | null>(null);
+
+  React.useEffect(() => {
+    return () => {
+      if (panRafRef.current !== null) {
+        cancelAnimationFrame(panRafRef.current);
+        panRafRef.current = null;
+      }
+      if (dragRafRef.current !== null) {
+        cancelAnimationFrame(dragRafRef.current);
+        dragRafRef.current = null;
+      }
+    };
+  }, []);
 
   // Selection & edge-connecting
   const [selectedNodeId, setSelectedNodeId] = React.useState<string | null>(null);
@@ -281,8 +302,8 @@ export function TaskWorkflowCanvas({
     panOriginRef.current = {
       startX: e.clientX,
       startY: e.clientY,
-      panX: pan.x,
-      panY: pan.y,
+      panX: panRef.current.x,
+      panY: panRef.current.y,
     };
     if (typeof e.currentTarget.setPointerCapture === 'function') {
       e.currentTarget.setPointerCapture(e.pointerId);
@@ -291,28 +312,66 @@ export function TaskWorkflowCanvas({
 
   function handleCanvasPointerMove(e: React.PointerEvent<HTMLDivElement>) {
     if (dragRef.current) {
-      const dx = (e.clientX - dragRef.current.startClientX) / zoom;
-      const dy = (e.clientY - dragRef.current.startClientY) / zoom;
+      const dx = (e.clientX - dragRef.current.startClientX) / zoomRef.current;
+      const dy = (e.clientY - dragRef.current.startClientY) / zoomRef.current;
       const nextX = Math.max(16, Math.round(dragRef.current.origX + dx));
       const nextY = Math.max(16, Math.round(dragRef.current.origY + dy));
-      const id = dragRef.current.nodeId;
-      setNodePositions((prev) => ({ ...prev, [id]: { x: nextX, y: nextY } }));
+      pendingNodePosRef.current = { id: dragRef.current.nodeId, x: nextX, y: nextY };
+      if (dragRafRef.current === null) {
+        dragRafRef.current = requestAnimationFrame(() => {
+          dragRafRef.current = null;
+          const pending = pendingNodePosRef.current;
+          if (!pending) return;
+          pendingNodePosRef.current = null;
+          setNodePositions((prev) => ({
+            ...prev,
+            [pending.id]: { x: pending.x, y: pending.y },
+          }));
+        });
+      }
       return;
     }
     if (panOriginRef.current) {
-      setPan({
+      panRef.current = {
         x: panOriginRef.current.panX + (e.clientX - panOriginRef.current.startX),
         y: panOriginRef.current.panY + (e.clientY - panOriginRef.current.startY),
-      });
+      };
+      if (panRafRef.current === null) {
+        panRafRef.current = requestAnimationFrame(() => {
+          panRafRef.current = null;
+          const viewport = canvasViewportRef.current;
+          if (viewport) {
+            viewport.style.transform = `translate3d(${panRef.current.x}px, ${panRef.current.y}px, 0) scale(${zoomRef.current})`;
+          }
+        });
+      }
     }
   }
 
   function handleCanvasPointerUp(e: React.PointerEvent<HTMLDivElement>) {
     if (dragRef.current) {
+      if (dragRafRef.current !== null) {
+        cancelAnimationFrame(dragRafRef.current);
+        dragRafRef.current = null;
+      }
+      const pending = pendingNodePosRef.current;
+      if (pending) {
+        pendingNodePosRef.current = null;
+        setNodePositions((prev) => ({
+          ...prev,
+          [pending.id]: { x: pending.x, y: pending.y },
+        }));
+      }
       dragRef.current = null;
+      setDraggingNodeId(null);
     }
     if (panOriginRef.current) {
+      if (panRafRef.current !== null) {
+        cancelAnimationFrame(panRafRef.current);
+        panRafRef.current = null;
+      }
       panOriginRef.current = null;
+      setPan({ x: panRef.current.x, y: panRef.current.y });
       setIsPanning(false);
     }
     if (
@@ -327,6 +386,7 @@ export function TaskWorkflowCanvas({
     e.stopPropagation();
     setSelectedNodeId(node.id);
     setSelectedEdgeId(null);
+    setDraggingNodeId(node.id);
     dragRef.current = {
       nodeId: node.id,
       startClientX: e.clientX,
@@ -479,6 +539,7 @@ export function TaskWorkflowCanvas({
 
   function handleResetLayout() {
     setNodePositions({});
+    panRef.current = { x: 0, y: 0 };
     setPan({ x: 0, y: 0 });
     setZoom(1);
     toast.info('Đã tự động sắp xếp lại sơ đồ workflow.');
@@ -716,14 +777,16 @@ export function TaskWorkflowCanvas({
             onPointerDown={handleCanvasPointerDown}
             onPointerMove={handleCanvasPointerMove}
             onPointerUp={handleCanvasPointerUp}
+            onPointerCancel={handleCanvasPointerUp}
             aria-label="Không gian sơ đồ workflow tương tác"
           >
             <div
-              {...stylex.props(s.canvasViewport)}
+              ref={canvasViewportRef}
+              {...stylex.props(s.canvasViewport, isPanning && s.canvasViewportPanning)}
               style={{
                 width: `${Math.max(graph.width, 960)}px`,
                 height: `${Math.max(graph.height, 560)}px`,
-                transform: `translate(${pan.x}px, ${pan.y}px) scale(${zoom})`,
+                transform: `translate3d(${pan.x}px, ${pan.y}px, 0) scale(${zoom})`,
               }}
             >
               {/* SVG Bezier Wires */}
@@ -802,8 +865,9 @@ export function TaskWorkflowCanvas({
                       node.kind === 'trigger' && s.nodeCardTrigger,
                       node.kind === 'output' && s.nodeCardOutput,
                       isSelected && s.nodeCardSelected,
+                      draggingNodeId === node.id && s.nodeCardDragging,
                     )}
-                    style={{ left: `${node.x}px`, top: `${node.y}px` }}
+                    style={{ transform: `translate3d(${node.x}px, ${node.y}px, 0)` }}
                     onPointerDown={(e) => handleNodePointerDown(e, node)}
                   >
                     {/* Input Port (left) */}
@@ -1016,6 +1080,7 @@ export function TaskWorkflowCanvas({
                 icon={<Maximize2 size={14} strokeWidth={1.7} aria-hidden="true" />}
                 onClick={() => {
                   setZoom(1);
+                  panRef.current = { x: 0, y: 0 };
                   setPan({ x: 0, y: 0 });
                 }}
               />

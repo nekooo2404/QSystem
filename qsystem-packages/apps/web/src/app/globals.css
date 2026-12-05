@@ -1640,37 +1640,39 @@
   font-variant-numeric: tabular-nums;
 }
 
-.qsocial-poll-progress {
-  appearance: none;
+.qsocial-poll-progress-wrap {
+  position: relative;
+  display: block;
   width: 100%;
   height: 8px;
-  border: 0 solid;
   border-radius: 999px;
   overflow: clip;
   background: var(--color-background-muted, #e4e4e7);
 }
 
-.qsocial-poll-progress::-webkit-progress-bar {
-  background: transparent;
+.qsocial-poll-progress {
+  position: absolute;
+  inset: 0;
+  appearance: none;
+  width: 100%;
+  height: 100%;
+  border: 0 solid;
+  opacity: 0;
+  pointer-events: none;
 }
 
-.qsocial-poll-progress::-webkit-progress-value {
+.qsocial-poll-progress-fill {
+  display: block;
+  width: 100%;
+  height: 100%;
   background: var(--color-accent);
   border-radius: 999px;
-}
-
-.qsocial-poll-progress::-moz-progress-bar {
-  background: var(--color-accent);
-  border-radius: 999px;
+  transform-origin: left center;
 }
 
 @media (prefers-reduced-motion: no-preference) {
-  .qsocial-poll-progress::-webkit-progress-value {
-    transition: inline-size 0.25s ease;
-  }
-
-  .qsocial-poll-progress::-moz-progress-bar {
-    transition: inline-size 0.25s ease;
+  .qsocial-poll-progress-fill {
+    transition: transform 220ms var(--qs-spring-ease);
   }
 }
 
@@ -2396,7 +2398,7 @@ nav[aria-label='Điều hướng chính'] [data-selected='true']::before {
   -webkit-backdrop-filter: none;
   border-color: var(--color-border);
   box-shadow: none;
-  transition: border-color 180ms var(--qs-spring-ease), box-shadow 200ms var(--qs-spring-ease);
+  transition: border-color 180ms var(--qs-spring-ease);
 }
 
 [data-astryx-theme='qsystem'] .astryx-card .astryx-card {
@@ -2539,17 +2541,17 @@ dialog[open],
 }
 
 dialog::backdrop {
-  background-color: rgb(17 17 16 / 0);
-  backdrop-filter: blur(0px);
-  transition-property: background-color, backdrop-filter, display, overlay;
+  opacity: 0;
+  background-color: rgb(17 17 16 / 0.36);
+  backdrop-filter: blur(4px);
+  transition-property: opacity, display, overlay;
   transition-duration: 220ms;
   transition-timing-function: var(--qs-spring-ease);
   transition-behavior: allow-discrete;
 }
 
 dialog[open]::backdrop {
-  background-color: rgb(17 17 16 / 0.36);
-  backdrop-filter: blur(4px);
+  opacity: 1;
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -2589,8 +2591,7 @@ dialog[open]::backdrop {
   }
 
   dialog[open]::backdrop {
-    background-color: rgb(7 9 14 / 0);
-    backdrop-filter: blur(0px);
+    opacity: 0;
   }
 }
 

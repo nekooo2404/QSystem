@@ -49,10 +49,15 @@ interface ActivePointerDrag {
   pointerId: number;
   startX: number;
   startY: number;
-  dx: number;
-  dy: number;
   sourceStatus: TaskStatus;
   overStatus: TaskStatus;
+}
+
+interface PendingDragCoords {
+  dx: number;
+  dy: number;
+  clientX: number;
+  clientY: number;
 }
 
 export function QTaskKanbanBoard({
@@ -66,6 +71,8 @@ export function QTaskKanbanBoard({
 }: QTaskKanbanBoardProps): React.JSX.Element {
   const [activeDrag, setActiveDrag] = React.useState<ActivePointerDrag | null>(null);
   const activeDragRef = React.useRef<ActivePointerDrag | null>(null);
+  const dragCoordsRef = React.useRef<PendingDragCoords | null>(null);
+  const dragRafRef = React.useRef<number | null>(null);
 
   const [grabbedTaskId, setGrabbedTaskId] = React.useState<string | null>(null);
   const [kbTargetIndex, setKbTargetIndex] = React.useState<number>(0);
@@ -74,7 +81,7 @@ export function QTaskKanbanBoard({
   const [announcement, setAnnouncement] = React.useState('');
   const announceTimerRef = React.useRef<number | null>(null);
 
-  const [prefersReducedMotion, setPrefersReducedMotion] = React.useState(false);
+  const prefersReducedMotionRef = React.useRef(false);
 
   const scrollerRef = React.useRef<HTMLDivElement>(null);
   const handleRefs = React.useRef<Map<string, HTMLButtonElement>>(new Map());
@@ -90,8 +97,10 @@ export function QTaskKanbanBoard({
   React.useEffect(() => {
     if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return;
     const mql = window.matchMedia('(prefers-reduced-motion: reduce)');
-    setPrefersReducedMotion(mql.matches);
-    const onChange = (event: MediaQueryListEvent) => setPrefersReducedMotion(event.matches);
+    prefersReducedMotionRef.current = mql.matches;
+    const onChange = (event: MediaQueryListEvent) => {
+      prefersReducedMotionRef.current = event.matches;
+    };
     mql.addEventListener?.('change', onChange);
     return () => mql.removeEventListener?.('change', onChange);
   }, []);
@@ -100,6 +109,15 @@ export function QTaskKanbanBoard({
     return () => {
       if (announceTimerRef.current !== null) {
         window.clearTimeout(announceTimerRef.current);
+      }
+      if (dragRafRef.current !== null) {
+        cancelAnimationFrame(dragRafRef.current);
+        dragRafRef.current = null;
+      }
+      const prevDrag = activeDragRef.current;
+      if (prevDrag) {
+        const cardEl = cardRefs.current.get(prevDrag.taskId);
+        if (cardEl) cardEl.style.transform = '';
       }
       delete document.documentElement.dataset.kanbanDragging;
     };
@@ -117,6 +135,16 @@ export function QTaskKanbanBoard({
   }, []);
 
   const cleanupPointerDrag = React.useCallback(() => {
+    if (dragRafRef.current !== null) {
+      cancelAnimationFrame(dragRafRef.current);
+      dragRafRef.current = null;
+    }
+    const prevDrag = activeDragRef.current;
+    if (prevDrag) {
+      const cardEl = cardRefs.current.get(prevDrag.taskId);
+      if (cardEl) cardEl.style.transform = '';
+    }
+    dragCoordsRef.current = null;
     activeDragRef.current = null;
     setActiveDrag(null);
     delete document.documentElement.dataset.kanbanDragging;
@@ -137,28 +165,59 @@ export function QTaskKanbanBoard({
         : fallback;
     };
 
+    const flushDragFrame = () => {
+      dragRafRef.current = null;
+      const cur = activeDragRef.current;
+      const coords = dragCoordsRef.current;
+      if (!cur || !coords) return;
+
+      // Batch DOM reads first to avoid layout thrashing
+      const scroller = scrollerRef.current;
+      let scrollDelta = 0;
+      if (scroller && scroller.scrollWidth > scroller.clientWidth && scroller.clientWidth > 0) {
+        const rect = scroller.getBoundingClientRect();
+        const edgeZone = Math.min(80, rect.width / 3);
+        if (coords.clientX < rect.left + edgeZone) {
+          scrollDelta = -14;
+        } else if (coords.clientX > rect.right - edgeZone) {
+          scrollDelta = 14;
+        }
+      }
+
+      // Batch DOM writes second (GPU-composited transform + optional edge scroll)
+      if (!prefersReducedMotionRef.current) {
+        const cardEl = cardRefs.current.get(cur.taskId);
+        if (cardEl) {
+          cardEl.style.transform = `translate3d(${coords.dx}px, ${coords.dy}px, 0)`;
+        }
+      }
+      if (scroller && scrollDelta !== 0) {
+        scroller.scrollLeft += scrollDelta;
+      }
+    };
+
     const onPointerMove = (e: PointerEvent) => {
       const cur = activeDragRef.current;
       const pid = typeof e.pointerId === 'number' ? e.pointerId : 0;
       if (!cur || pid !== cur.pointerId) return;
-      const dx = e.clientX - cur.startX;
-      const dy = e.clientY - cur.startY;
 
-      const scroller = scrollerRef.current;
-      if (scroller && scroller.scrollWidth > scroller.clientWidth && scroller.clientWidth > 0) {
-        const rect = scroller.getBoundingClientRect();
-        const edgeZone = Math.min(80, rect.width / 3);
-        if (e.clientX < rect.left + edgeZone) {
-          scroller.scrollLeft -= 14;
-        } else if (e.clientX > rect.right - edgeZone) {
-          scroller.scrollLeft += 14;
-        }
+      dragCoordsRef.current = {
+        dx: e.clientX - cur.startX,
+        dy: e.clientY - cur.startY,
+        clientX: e.clientX,
+        clientY: e.clientY,
+      };
+
+      if (dragRafRef.current === null) {
+        dragRafRef.current = requestAnimationFrame(flushDragFrame);
       }
 
       const overStatus = resolveHoveredColumn(e.clientX, e.clientY, cur.overStatus);
-      const updated: ActivePointerDrag = { ...cur, dx, dy, overStatus };
-      activeDragRef.current = updated;
-      setActiveDrag(updated);
+      if (overStatus !== cur.overStatus) {
+        const updated: ActivePointerDrag = { ...cur, overStatus };
+        activeDragRef.current = updated;
+        setActiveDrag(updated);
+      }
     };
 
     const onPointerUp = (e: PointerEvent) => {
@@ -237,8 +296,6 @@ export function QTaskKanbanBoard({
       pointerId: pid,
       startX: event.clientX,
       startY: event.clientY,
-      dx: 0,
-      dy: 0,
       sourceStatus: task.status,
       overStatus: task.status,
     };
@@ -448,13 +505,6 @@ export function QTaskKanbanBoard({
                           isGrabbed && qtaskStyles.kanbanCardGrabbed,
                           isPending && qtaskStyles.kanbanCardPending,
                         ]}
-                        style={
-                          isPointerLifted && !prefersReducedMotion
-                            ? {
-                                transform: `translate3d(${activeDrag.dx}px, ${activeDrag.dy}px, 0)`,
-                              }
-                            : undefined
-                        }
                         onClick={() => onSelectTask(task)}
                       >
                         <div {...stylex.props(qtaskStyles.taskCardBody)}>

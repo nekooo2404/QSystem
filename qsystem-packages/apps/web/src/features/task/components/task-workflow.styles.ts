@@ -90,6 +90,9 @@ export const workflowCanvasStyles = stylex.create({
     left: 0,
     transformOrigin: '0 0',
   },
+  canvasViewportPanning: {
+    willChange: 'transform',
+  },
   svgLayer: {
     position: 'absolute',
     top: 0,
@@ -106,6 +109,8 @@ export const workflowCanvasStyles = stylex.create({
   },
   nodeCard: {
     position: 'absolute',
+    top: 0,
+    left: 0,
     boxSizing: 'border-box',
     width: '252px',
     height: '168px',
@@ -123,6 +128,14 @@ export const workflowCanvasStyles = stylex.create({
     cursor: 'grab',
     transitionProperty: 'border-color, background-color',
     transitionDuration: '140ms',
+    '@media (prefers-reduced-motion: reduce)': {
+      transitionDuration: '0ms',
+    },
+  },
+  nodeCardDragging: {
+    cursor: 'grabbing',
+    willChange: 'transform',
+    zIndex: 12,
   },
   nodeCardSelected: {
     borderColor: colorVars['--color-text-primary'],
@@ -213,6 +226,9 @@ export const workflowCanvasStyles = stylex.create({
     zIndex: 4,
     transitionProperty: 'transform, border-color, background-color',
     transitionDuration: '120ms',
+    '@media (prefers-reduced-motion: reduce)': {
+      transitionDuration: '0ms',
+    },
   },
   portInput: {
     left: '-8px',

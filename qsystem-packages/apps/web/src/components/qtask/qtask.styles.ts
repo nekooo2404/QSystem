@@ -599,7 +599,8 @@ export const qtaskStyles = stylex.create({
     borderBottomLeftRadius: radiusVars['--radius-inner'],
     borderBottomRightRadius: radiusVars['--radius-inner'],
     backgroundColor: colorVars['--color-accent-muted'],
-    transitionProperty: 'height, background-color',
+    transformOrigin: 'bottom center',
+    transitionProperty: 'transform, background-color',
     transitionDuration: durationVars['--duration-fast'],
     transitionTimingFunction: easeVars['--ease-standard'],
     '@media (prefers-reduced-motion: reduce)': {
@@ -1229,7 +1230,7 @@ export const qtaskStyles = stylex.create({
     borderStyle: 'solid',
     borderColor: colorVars['--color-border'],
     backgroundColor: colorVars['--color-background-muted'],
-    transitionProperty: 'border-color, background-color, box-shadow',
+    transitionProperty: 'border-color, background-color',
     transitionDuration: durationVars['--duration-fast'],
     transitionTimingFunction: easeVars['--ease-standard'],
     '@media (min-width: 1200px)': {
@@ -1284,7 +1285,7 @@ export const qtaskStyles = stylex.create({
     cursor: 'pointer',
     scrollMarginBlock: spacingVars['--spacing-3'],
     scrollMarginInline: spacingVars['--spacing-3'],
-    transitionProperty: 'border-color, background-color, box-shadow',
+    transitionProperty: 'border-color, background-color',
     transitionDuration: durationVars['--duration-fast'],
     transitionTimingFunction: easeVars['--ease-standard'],
     '@media (prefers-reduced-motion: reduce)': {

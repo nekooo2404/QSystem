@@ -423,15 +423,17 @@ export function CrmReportsView({
             <div {...stylex.props(qcrmStyles.stackedBar)} aria-hidden="true">
               <div
                 {...stylex.props(qcrmStyles.stackedSeg, qcrmStyles.stackedSegBrand)}
-                style={{ width: `${openSharePct}%` }}
+                style={{ transform: `translateX(0%) scaleX(${openSharePct / 100})` }}
               />
               <div
                 {...stylex.props(qcrmStyles.stackedSeg, qcrmStyles.stackedSegWon)}
-                style={{ width: `${wonSharePct}%` }}
+                style={{ transform: `translateX(${openSharePct}%) scaleX(${wonSharePct / 100})` }}
               />
               <div
                 {...stylex.props(qcrmStyles.stackedSeg, qcrmStyles.stackedSegLost)}
-                style={{ width: `${lostSharePct}%` }}
+                style={{
+                  transform: `translateX(${openSharePct + wonSharePct}%) scaleX(${lostSharePct / 100})`,
+                }}
               />
             </div>
             <div {...stylex.props(qcrmStyles.reportLegendRow)}>

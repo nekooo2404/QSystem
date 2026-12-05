@@ -65,12 +65,19 @@ export function PollCard({ poll, onUpdated }: PollCardProps) {
                   {opt.voteCount} phiếu · {pct}%
                 </span>
               </div>
-              <progress
-                className="qsocial-poll-progress"
-                value={pct}
-                max={100}
-                aria-label={`${opt.label}: ${pct}%`}
-              />
+              <span className="qsocial-poll-progress-wrap">
+                <progress
+                  className="qsocial-poll-progress"
+                  value={pct}
+                  max={100}
+                  aria-label={`${opt.label}: ${pct}%`}
+                />
+                <span
+                  className="qsocial-poll-progress-fill"
+                  style={{ transform: `scaleX(${pct / 100})` }}
+                  aria-hidden="true"
+                />
+              </span>
             </button>
           );
         })}
