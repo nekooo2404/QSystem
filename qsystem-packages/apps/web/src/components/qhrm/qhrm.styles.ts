@@ -146,10 +146,12 @@ export const qhrmStyles = stylex.create({
   deptButtonActive: {
     backgroundColor: colorVars['--color-accent-muted'],
     borderColor: colorVars['--color-border'],
-    color: colorVars['--color-text-primary'],
+    color: colorVars['--color-accent'],
     fontWeight: fontWeightVars['--font-weight-semibold'],
+    boxShadow: 'inset 3px 0 0 var(--color-accent)',
     ':hover': {
       backgroundColor: colorVars['--color-accent-muted'],
+      color: colorVars['--color-accent'],
     },
   },
   deptName: {

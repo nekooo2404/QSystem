@@ -208,8 +208,7 @@ export function QTaskOverview({
             id: 'total',
             label: 'Tổng công việc',
             value: statTotal,
-            note: 'Toàn bộ công việc',
-            icon: <ListTodo size={16} strokeWidth={1.6} />,
+            icon: <ListTodo size={14} strokeWidth={1.7} />,
             tone: 'accent',
           },
           {
@@ -217,28 +216,26 @@ export function QTaskOverview({
             label: 'Đang thực hiện',
             value: statInProgress,
             note:
-              statInProgress === 0
-                ? 'Chưa có việc đang xử lý'
-                : pendingApproval > 0
-                  ? `Gồm ${pendingApproval} việc chờ duyệt`
-                  : 'Đang triển khai',
-            icon: <Clock size={16} strokeWidth={1.6} />,
+              pendingApproval > 0
+                ? `${pendingApproval} việc chờ duyệt`
+                : undefined,
+            icon: <Clock size={14} strokeWidth={1.7} />,
             tone: 'info',
           },
           {
             id: 'done',
             label: 'Hoàn thành',
             value: statDone,
-            note: `Tỷ lệ hoàn thành ${completionPct}%`,
-            icon: <CheckSquare size={16} strokeWidth={1.6} />,
+            note: `Tỷ lệ ${completionPct}%`,
+            icon: <CheckSquare size={14} strokeWidth={1.7} />,
             tone: 'success',
           },
           {
             id: 'overdue',
             label: 'Quá hạn',
             value: overdueNum,
-            note: overdueNum > 0 ? 'Cần ưu tiên xử lý' : 'Không có việc quá hạn',
-            icon: <AlertTriangle size={16} strokeWidth={1.6} />,
+            note: overdueNum > 0 ? 'Cần ưu tiên' : 'Đúng tiến độ',
+            icon: <AlertTriangle size={14} strokeWidth={1.7} />,
             tone: overdueNum > 0 ? 'error' : 'neutral',
           },
         ]}

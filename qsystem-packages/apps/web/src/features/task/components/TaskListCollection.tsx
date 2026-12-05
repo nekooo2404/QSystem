@@ -292,7 +292,12 @@ export function TaskListCollection({
                           </HStack>
                         </TableCell>
                         <TableCell>
-                          <Text size="sm" hasTabularNumbers>
+                          <Text
+                            size="sm"
+                            color={taskOverdue ? undefined : 'secondary'}
+                            hasTabularNumbers
+                            xstyle={taskOverdue ? qtaskStyles.dueDateOverdue : undefined}
+                          >
                             {formatDueDate(task.dueDate)}
                           </Text>
                         </TableCell>
@@ -459,7 +464,12 @@ export function TaskListCollection({
                         <Avatar name={task.assigneeName} size="sm" tooltip={false} />
                         <Text size="sm">{task.assigneeName}</Text>
                       </HStack>
-                      <Text type="supporting" color="secondary" hasTabularNumbers>
+                      <Text
+                        type="supporting"
+                        color={taskOverdue ? undefined : 'secondary'}
+                        hasTabularNumbers
+                        xstyle={taskOverdue ? qtaskStyles.dueDateOverdue : undefined}
+                      >
                         {formatDueDate(task.dueDate)}
                       </Text>
                     </HStack>

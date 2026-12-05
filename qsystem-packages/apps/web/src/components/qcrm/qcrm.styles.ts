@@ -89,7 +89,8 @@ export const qcrmStyles = stylex.create({
     justifyContent: 'space-between',
     gap: spacingVars['--spacing-3'],
     paddingTop: spacingVars['--spacing-2'],
-    paddingInline: spacingVars['--spacing-3'],
+    paddingInline: spacingVars['--spacing-4'],
+    backgroundColor: colorVars['--color-background-muted'],
     borderBottomWidth: borderVars['--border-width'],
     borderBottomStyle: 'solid',
     borderBottomColor: colorVars['--color-border'],
@@ -136,6 +137,7 @@ export const qcrmStyles = stylex.create({
   },
   selectedRow: {
     backgroundColor: colorVars['--color-accent-muted'],
+    boxShadow: 'inset 3px 0 0 var(--color-accent)',
   },
   rowTriggerBtn: {
     appearance: 'none',

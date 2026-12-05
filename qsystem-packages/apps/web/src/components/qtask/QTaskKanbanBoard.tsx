@@ -448,7 +448,18 @@ export function QTaskKanbanBoard({
               )}
             >
               <div {...stylex.props(qtaskStyles.kanbanColumnHeader)}>
-                <Heading level={3}>{status}</Heading>
+                <span {...stylex.props(qtaskStyles.kanbanColumnTitleGroup)}>
+                  <span
+                    aria-hidden="true"
+                    {...stylex.props(
+                      qtaskStyles.kanbanStatusDot,
+                      status === 'Đang làm' && qtaskStyles.kanbanStatusDotDoing,
+                      status === 'Chờ duyệt' && qtaskStyles.kanbanStatusDotReview,
+                      status === 'Hoàn thành' && qtaskStyles.kanbanStatusDotDone,
+                    )}
+                  />
+                  <Heading level={3}>{status}</Heading>
+                </span>
                 <Badge variant="neutral" label={String(colTasks.length)} />
               </div>
 
@@ -638,7 +649,12 @@ export function QTaskKanbanBoard({
                               <Avatar name={task.assigneeName} size="sm" tooltip={false} />
                               <Text size="sm">{task.assigneeName}</Text>
                             </HStack>
-                            <Text type="supporting" color="secondary" hasTabularNumbers>
+                            <Text
+                              type="supporting"
+                              color={taskOverdue ? undefined : 'secondary'}
+                              hasTabularNumbers
+                              xstyle={taskOverdue ? qtaskStyles.dueDateOverdue : undefined}
+                            >
                               {formatDueDate(task.dueDate)}
                             </Text>
                           </HStack>

@@ -350,10 +350,15 @@ export function RoleDashboard({
               dueSoonTasks.map(({ task, daysLeft }) => {
                 const remainLabel =
                   daysLeft === 0 ? 'Hạn hôm nay' : daysLeft === 1 ? 'Còn 1 ngày' : `Còn ${daysLeft} ngày`;
+                const urgencyVariant =
+                  daysLeft === 0 ? 'error' : daysLeft <= 2 ? 'warning' : 'neutral';
                 return (
                   <div
                     key={task.id}
-                    {...stylex.props(roleDashboardStyles.dueSoonItem)}
+                    {...stylex.props(
+                      roleDashboardStyles.dueSoonItem,
+                      daysLeft === 0 && roleDashboardStyles.dueSoonItemUrgent,
+                    )}
                   >
                     <span {...stylex.props(roleDashboardStyles.listCopy)}>
                       <span {...stylex.props(roleDashboardStyles.listTitle)}>{task.title}</span>
@@ -361,7 +366,7 @@ export function RoleDashboard({
                         {`Hạn: ${formatDdMmYyyy(task.dueDate)} · ${remainLabel}`}
                       </span>
                     </span>
-                    <Badge variant="error" label={remainLabel} />
+                    <Badge variant={urgencyVariant} label={remainLabel} />
                   </div>
                 );
               })
@@ -370,10 +375,7 @@ export function RoleDashboard({
         </Card>
         {executiveStatus === 'ready' && executiveSummary ? (
           <Card padding={5}>
-            <VStack gap={0.5}>
-              <Heading level={2}>Hành động cần xử lý</Heading>
-              <Text type="supporting" color="secondary">Đi thẳng tới workspace tương ứng để xử lý.</Text>
-            </VStack>
+            <Heading level={2}>Hành động cần xử lý</Heading>
             <div {...stylex.props(roleDashboardStyles.executiveList)}>
               {executiveSummary.actions.map((action) => (
                 <Link key={action.id} href={action.href} {...stylex.props(roleDashboardStyles.executiveItemLink)}>
@@ -391,12 +393,7 @@ export function RoleDashboard({
       {executiveStatus === 'ready' && executiveSummary?.departments && executiveSummary.departments.length > 0 ? (
         <Card padding={5} role="region" aria-label="Phân bổ theo phòng ban">
           <div {...stylex.props(roleDashboardStyles.panelHeader)}>
-            <VStack gap={0.5} xstyle={roleDashboardStyles.panelHeading}>
-              <Heading level={2}>Drill-down theo phòng ban</Heading>
-              <Text type="supporting" color="secondary">
-                Nhấn vào từng phòng ban để kiểm tra nhân sự, khối lượng và các công việc quá hạn.
-              </Text>
-            </VStack>
+            <Heading level={2}>Theo phòng ban</Heading>
             <Button
               as={Link}
               href="/org"

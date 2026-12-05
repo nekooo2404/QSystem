@@ -47,8 +47,12 @@ export const qtaskStyles = stylex.create({
     alignItems: 'center',
     justifyContent: 'space-between',
     gap: spacingVars['--spacing-3'],
-    paddingTop: spacingVars['--spacing-4'],
+    paddingTop: spacingVars['--spacing-2'],
+    paddingBottom: spacingVars['--spacing-1'],
     paddingInline: spacingVars['--spacing-5'],
+    borderBottomWidth: borderVars['--border-width'],
+    borderBottomStyle: 'solid',
+    borderBottomColor: colorVars['--color-border'],
   },
   cardHeadDivider: {
     display: 'flex',
@@ -68,8 +72,9 @@ export const qtaskStyles = stylex.create({
     alignItems: 'center',
     justifyContent: 'space-between',
     gap: spacingVars['--spacing-3'],
-    paddingBlock: spacingVars['--spacing-3'],
+    paddingBlock: spacingVars['--spacing-2'],
     paddingInline: spacingVars['--spacing-5'],
+    backgroundColor: colorVars['--color-background-muted'],
     borderBottomWidth: borderVars['--border-width'],
     borderBottomStyle: 'solid',
     borderBottomColor: colorVars['--color-border'],
@@ -141,6 +146,11 @@ export const qtaskStyles = stylex.create({
   },
   selectedTableRow: {
     backgroundColor: colorVars['--color-accent-muted'],
+    boxShadow: 'inset 3px 0 0 var(--color-accent)',
+  },
+  dueDateOverdue: {
+    color: colorVars['--color-error'],
+    fontWeight: fontWeightVars['--font-weight-semibold'],
   },
   tableTitleCell: {
     '@media (min-width: 1280px)': {
@@ -242,6 +252,7 @@ export const qtaskStyles = stylex.create({
   taskCardSelected: {
     borderColor: colorVars['--color-accent'],
     backgroundColor: colorVars['--color-accent-muted'],
+    boxShadow: 'inset 3px 0 0 var(--color-accent)',
   },
   taskCardDeferred: {
     contentVisibility: 'auto',
@@ -1178,13 +1189,6 @@ export const qtaskStyles = stylex.create({
     display: 'inline-flex',
     alignItems: 'center',
     gap: spacingVars['--spacing-1'],
-    paddingBlock: spacingVars['--spacing-0-5'],
-    paddingInline: spacingVars['--spacing-1-5'],
-    borderRadius: radiusVars['--radius-inner'],
-    borderWidth: borderVars['--border-width'],
-    borderStyle: 'solid',
-    borderColor: colorVars['--color-border'],
-    backgroundColor: colorVars['--color-background-muted'],
     color: colorVars['--color-text-secondary'],
     fontSize: textSizeVars['--font-size-xs'],
     fontWeight: fontWeightVars['--font-weight-medium'],
@@ -1256,7 +1260,32 @@ export const qtaskStyles = stylex.create({
     alignItems: 'center',
     justifyContent: 'space-between',
     gap: spacingVars['--spacing-2'],
-    paddingBottom: spacingVars['--spacing-1'],
+    paddingBottom: spacingVars['--spacing-2'],
+    borderBottomWidth: borderVars['--border-width'],
+    borderBottomStyle: 'solid',
+    borderBottomColor: colorVars['--color-border'],
+  },
+  kanbanColumnTitleGroup: {
+    display: 'inline-flex',
+    alignItems: 'center',
+    gap: spacingVars['--spacing-2'],
+    minWidth: 0,
+  },
+  kanbanStatusDot: {
+    width: '8px',
+    height: '8px',
+    borderRadius: radiusVars['--radius-full'],
+    flexShrink: 0,
+    backgroundColor: colorVars['--color-icon-secondary'],
+  },
+  kanbanStatusDotDoing: {
+    backgroundColor: colorVars['--color-info'],
+  },
+  kanbanStatusDotReview: {
+    backgroundColor: colorVars['--color-warning'],
+  },
+  kanbanStatusDotDone: {
+    backgroundColor: colorVars['--color-success'],
   },
   kanbanColumnBody: {
     display: 'flex',

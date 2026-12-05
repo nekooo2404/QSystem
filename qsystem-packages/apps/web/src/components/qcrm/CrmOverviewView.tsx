@@ -136,10 +136,10 @@ export function CrmOverviewView({
             value: formatViCount(customers.length),
             note: (
               <Text type="supporting" color="secondary" hasTabularNumbers>
-                {`${formatViCount(enterpriseCount)} doanh nghiệp · ${formatViCount(customers.length - enterpriseCount)} cá nhân`}
+                {`${formatViCount(enterpriseCount)} DN · ${formatViCount(customers.length - enterpriseCount)} cá nhân`}
               </Text>
             ),
-            icon: <Building2 size={16} strokeWidth={1.6} />,
+            icon: <Building2 size={14} strokeWidth={1.7} />,
             tone: 'accent',
           },
           {
@@ -148,10 +148,10 @@ export function CrmOverviewView({
             value: formatVndCompact(openPipelineVnd),
             note: (
               <Text type="supporting" color="secondary" hasTabularNumbers>
-                {`${formatViCount(openDeals.length)} cơ hội · ${formatVnd(openPipelineVnd)}`}
+                {`${formatViCount(openDeals.length)} cơ hội đang mở`}
               </Text>
             ),
-            icon: <Target size={16} strokeWidth={1.6} />,
+            icon: <Target size={14} strokeWidth={1.7} />,
             tone: 'info',
           },
           {
@@ -163,7 +163,7 @@ export function CrmOverviewView({
                 {`Doanh thu ${formatVndCompact(wonRevenueVnd)}`}
               </Text>
             ),
-            icon: <CheckSquare size={16} strokeWidth={1.6} />,
+            icon: <CheckSquare size={14} strokeWidth={1.7} />,
             tone: 'success',
           },
           {
@@ -172,10 +172,10 @@ export function CrmOverviewView({
             value: formatViCount(contacts.length),
             note: (
               <Text type="supporting" color="secondary" hasTabularNumbers>
-                {`Gồm ${formatViCount(primaryContactCount)} đầu mối chính`}
+                {`${formatViCount(primaryContactCount)} đầu mối chính`}
               </Text>
             ),
-            icon: <Phone size={16} strokeWidth={1.6} />,
+            icon: <Phone size={14} strokeWidth={1.7} />,
             tone: 'info',
           },
         ]}

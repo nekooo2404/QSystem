@@ -148,9 +148,10 @@ export function QhrmOverview({
             value: totalStaffStat,
             note: (
               <Text type="supporting" color="secondary" hasTabularNumbers>
-                {`Trên ${departments.length} phòng ban đang hoạt động`}
+                {`${departments.length} phòng ban`}
               </Text>
             ),
+            tone: 'accent',
           },
           {
             id: 'present-today',
@@ -158,7 +159,7 @@ export function QhrmOverview({
             value: presentToday,
             note: (
               <Text type="supporting" color="secondary" hasTabularNumbers>
-                {`Tổng ${formatWorkedHoursSum(totalHoursToday)} đã ghi nhận`}
+                {`Tổng ${formatWorkedHoursSum(totalHoursToday)}`}
               </Text>
             ),
             tone: 'info',
@@ -169,7 +170,7 @@ export function QhrmOverview({
             value: leaveToday,
             note: (
               <Text type="supporting" color="secondary" hasTabularNumbers>
-                {`${approvedLeaves.length} đơn phép đã duyệt trong kỳ`}
+                {`${approvedLeaves.length} đơn đã duyệt`}
               </Text>
             ),
           },
@@ -177,7 +178,7 @@ export function QhrmOverview({
             id: 'pending-leaves',
             label: 'Đơn phép chờ duyệt',
             value: pendingLeaves.length,
-            note: 'Cần quản lý xem xét phê duyệt',
+            note: pendingLeaves.length > 0 ? 'Cần phê duyệt' : 'Không có đơn chờ',
             tone: pendingLeaves.length > 0 ? 'warning' : 'neutral',
           },
         ]}

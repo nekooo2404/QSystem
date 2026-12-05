@@ -175,8 +175,8 @@ export const roleDashboardStyles = stylex.create({
   executiveList: {
     display: 'flex',
     flexDirection: 'column',
-    gap: spacingVars['--spacing-2'],
-    paddingTop: spacingVars['--spacing-3'],
+    gap: spacingVars['--spacing-0'],
+    paddingTop: spacingVars['--spacing-2'],
   },
   executiveItem: {
     display: 'flex',
@@ -186,12 +186,20 @@ export const roleDashboardStyles = stylex.create({
     paddingBlock: spacingVars['--spacing-2'],
     paddingInline: spacingVars['--spacing-2'],
     borderRadius: radiusVars['--radius-inner'],
-    backgroundColor: colorVars['--color-background-muted'],
+    backgroundColor: 'transparent',
+    borderBottomWidth: borderVars['--border-width'],
+    borderBottomStyle: 'solid',
+    borderBottomColor: colorVars['--color-border'],
+    ':hover': {
+      backgroundColor: colorVars['--color-background-muted'],
+    },
   },
   executiveItemLink: {
     color: colorVars['--color-text-primary'],
     textDecoration: 'none',
-    ':hover': { textDecoration: 'underline' },
+    ':last-child': {
+      borderBottomWidth: '0px',
+    },
     ':focus-visible': {
       outlineWidth: '2px',
       outlineStyle: 'solid',
@@ -207,18 +215,25 @@ export const roleDashboardStyles = stylex.create({
     width: '100%',
     minWidth: 0,
     paddingBlock: spacingVars['--spacing-2'],
-    paddingInline: spacingVars['--spacing-3'],
-    borderWidth: borderVars['--border-width'],
-    borderStyle: 'solid',
-    borderColor: colorVars['--color-text-error'],
-    borderRadius: radiusVars['--radius-inner'],
+    paddingInline: spacingVars['--spacing-2'],
+    borderBottomWidth: borderVars['--border-width'],
+    borderBottomStyle: 'solid',
+    borderBottomColor: colorVars['--color-border'],
+    color: colorVars['--color-text-primary'],
+    ':last-child': {
+      borderBottomWidth: '0px',
+    },
+  },
+  dueSoonItemUrgent: {
+    paddingInlineStart: spacingVars['--spacing-3'],
+    boxShadow: 'inset 3px 0 0 var(--color-error)',
     backgroundColor: colorVars['--color-error-muted'],
-    color: colorVars['--color-text-error'],
+    borderRadius: radiusVars['--radius-inner'],
   },
   dueSoonDue: {
-    color: colorVars['--color-text-error'],
-    fontSize: textSizeVars['--font-size-sm'],
-    fontWeight: fontWeightVars['--font-weight-semibold'],
+    color: colorVars['--color-text-secondary'],
+    fontSize: textSizeVars['--font-size-xs'],
+    fontWeight: fontWeightVars['--font-weight-medium'],
     fontVariantNumeric: 'tabular-nums',
   },
 });
