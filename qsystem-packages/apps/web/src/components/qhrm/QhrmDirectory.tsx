@@ -47,7 +47,11 @@ import { EmptyState, ErrorState, KpiGrid, LoadingSkeleton, PageHeader, toast } f
 import { CreateUserModal } from './CreateUserModal';
 import { RecordsPanel } from '../../features/hrm';
 import { HrmEmployeeProfileDrawer } from './HrmEmployeeProfileDrawer';
-import { HrmOrgChart } from './HrmOrgChart';
+
+const QhrmDepartments = dynamic(
+  () => import('./QhrmDepartments').then((mod) => mod.QhrmDepartments),
+  { loading: () => <LoadingSkeleton rows={5} label="Đang tải danh sách phòng ban" /> },
+);
 
 const QhrmAttendance = dynamic(
   () => import('./QhrmAttendance').then((mod) => mod.QhrmAttendance),
@@ -407,61 +411,6 @@ type OrgMuc =
   | 'bao-cao'
   | 'ho-so';
 
-const MUC_META: Record<
-  OrgMuc,
-  { heading: string; sub: string; cardPrefix: string; badge: string }
-> = {
-  'tong-quan': {
-    heading: 'Tổng quan nhân sự',
-    sub: 'Chỉ số nguồn nhân lực và cơ cấu toàn công ty',
-    cardPrefix: 'Tổng quan',
-    badge: 'Tổng quan QHRM',
-  },
-  'phong-ban': {
-    heading: 'Phòng ban',
-    sub: 'Cơ cấu đơn vị và phân bổ nhân sự theo từng phòng ban',
-    cardPrefix: 'Phòng ban',
-    badge: 'Cơ cấu đơn vị',
-  },
-  'cham-cong': {
-    heading: 'Chấm công',
-    sub: 'Tình trạng hiện diện và làm việc trong ngày hôm nay',
-    cardPrefix: 'Hiện diện hôm nay',
-    badge: 'Đang làm việc',
-  },
-  'nghi-phep': {
-    heading: 'Nghỉ phép',
-    sub: 'Danh sách nhân sự đang nghỉ phép trong ngày',
-    cardPrefix: 'Nghỉ phép',
-    badge: 'Đang nghỉ phép',
-  },
-  'bang-luong': {
-    heading: 'Bảng lương & Phiếu lương',
-    sub: 'Quản lý bảng lương, BHXH/BHYT/BHTN và thuế TNCN lũy tiến 7 bậc theo Luật Việt Nam',
-    cardPrefix: 'Bảng lương',
-    badge: 'Kỳ lương tháng',
-  },
-  'tuyen-dung': {
-    heading: 'Tuyển dụng & Onboarding',
-    sub: 'Quản lý tin tuyển dụng, hồ sơ ứng viên, phỏng vấn và checklist hội nhập / bàn giao',
-    cardPrefix: 'Tuyển dụng',
-    badge: 'Tuyển dụng & Hội nhập',
-  },
-  'hieu-suat': {
-    heading: 'Hiệu suất & Đào tạo',
-    sub: 'Đánh giá hiệu suất KPI/OKR, phản hồi 360° và đào tạo nội bộ',
-    cardPrefix: 'Hiệu suất',
-    badge: 'KPI/OKR & Đào tạo',
-  },
-  'ho-so': { heading:'Hợp đồng & quyết định',sub:'Quy trình và cảnh báo',cardPrefix:'Hồ sơ',badge:'QHRM' },
-  'bao-cao': {
-    heading: 'Báo cáo & Phân tích HRM',
-    sub: 'Dashboard chỉ số nhân sự tổng hợp và quản trị lưu trữ dữ liệu',
-    cardPrefix: 'Báo cáo',
-    badge: 'Báo cáo HRM',
-  },
-};
-
 const TONE_CYCLE: AvatarTone[] = ['plum', 'indigo', 'slate', 'teal', 'cyan'];
 
 function initialsOf(name: string): string {
@@ -608,7 +557,6 @@ export function QhrmDirectory({ me }: { me: MeResponse }) {
   const [extraCreatedCount, setExtraCreatedCount] = React.useState(0);
   const [sampleActiveDelta, setSampleActiveDelta] = React.useState(0);
   const [hrmProfileUserId, setHrmProfileUserId] = React.useState<string | null>(null);
-  const [showOrgChart, setShowOrgChart] = React.useState(false);
   const [sampleLeaveDelta, setSampleLeaveDelta] = React.useState(0);
   const [extraDeptCounts, setExtraDeptCounts] = React.useState<Record<string, number>>({});
 
@@ -956,14 +904,6 @@ export function QhrmDirectory({ me }: { me: MeResponse }) {
   function selectDepartment(nextId: string | null) {
     setSelectedId(nextId);
     setPage(1);
-  }
-
-  function handleClearMuc() {
-    if (!pathname || !router) return;
-    const nextParams = new URLSearchParams(searchParams?.toString() ?? '');
-    nextParams.delete('muc');
-    const qs = nextParams.toString();
-    router.replace(qs ? `${pathname}?${qs}` : pathname, { scroll: false });
   }
 
   async function handleAddDepartment(event: React.FormEvent) {
@@ -1417,6 +1357,51 @@ export function QhrmDirectory({ me }: { me: MeResponse }) {
     return <QhrmAnalytics me={me} />;
   }
 
+  if (activeMuc === 'phong-ban') {
+    return (
+      <>
+        <QhrmDepartments
+          me={me}
+          departments={departments}
+          users={usersForStore}
+          rows={allRows}
+          isSampleMode={isSample}
+          departmentCountFor={departmentCountFor}
+          onRefresh={() => {
+            invalidateApiCache('/api/org/departments');
+            loadDirectory();
+          }}
+          onLocalDepartmentSaved={(saved, isNew) => {
+            const nextDepts = isNew
+              ? [...departments, saved]
+              : departments.map((dept) => (dept.id === saved.id ? { ...dept, ...saved } : dept));
+            invalidateApiCache('/api/org/departments');
+            setDepartments(nextDepts);
+            if (isSample) {
+              persistOrgLocalState(nextDepts, users, {
+                extraCreatedCount,
+                sampleActiveDelta,
+                sampleLeaveDelta,
+                extraDeptCounts,
+              });
+            }
+          }}
+          onOpenDirectoryForDepartment={(departmentId) => {
+            setSelectedId(departmentId);
+            setPage(1);
+            router?.push(`/org?departmentId=${encodeURIComponent(departmentId)}`);
+          }}
+          onOpenEmployeeProfile={(uid) => setHrmProfileUserId(uid)}
+        />
+        <HrmEmployeeProfileDrawer
+          userId={hrmProfileUserId}
+          me={me}
+          onClose={() => setHrmProfileUserId(null)}
+        />
+      </>
+    );
+  }
+
   if (activeMuc === 'tong-quan') {
     return (
       <>
@@ -1436,11 +1421,8 @@ export function QhrmDirectory({ me }: { me: MeResponse }) {
     );
   }
 
-  const activeMeta = activeMuc ? MUC_META[activeMuc] : null;
-  const pageTitle = activeMeta ? activeMeta.heading : 'Danh bạ nhân sự';
-  const cardTitle = activeMeta
-    ? `${activeMeta.cardPrefix} · ${selectedName}`
-    : `Nhân sự · ${selectedName}`;
+  const pageTitle = 'Danh bạ nhân sự';
+  const cardTitle = `Nhân sự · ${selectedName}`;
   const detailRow = detailUserId ? (allRows.find((r) => r.user.id === detailUserId) ?? null) : null;
 
   const deptMenuItems: DropdownMenuOption[] = [
@@ -1512,12 +1494,6 @@ export function QhrmDirectory({ me }: { me: MeResponse }) {
         actions={
           <>
             <Button
-              variant={showOrgChart ? 'primary' : 'secondary'}
-              label={showOrgChart ? 'Danh bạ nhân sự' : 'Sơ đồ tổ chức'}
-              icon={<Building2 size={16} strokeWidth={1.5} aria-hidden="true" />}
-              onClick={() => setShowOrgChart((v) => !v)}
-            />
-            <Button
               variant="secondary"
               label="Xuất danh sách"
               icon={<Download size={16} strokeWidth={1.5} aria-hidden="true" />}
@@ -1534,10 +1510,6 @@ export function QhrmDirectory({ me }: { me: MeResponse }) {
           </>
         }
       />
-
-      {showOrgChart ? (
-        <HrmOrgChart onSelectUser={(uid) => setHrmProfileUserId(uid)} />
-      ) : null}
 
       <KpiGrid
         ariaLabel="Thống kê nhân sự"
@@ -1718,20 +1690,6 @@ export function QhrmDirectory({ me }: { me: MeResponse }) {
           <div {...stylex.props(qhrmStyles.cardHeadBar)}>
             <div {...stylex.props(qhrmStyles.cardHeadMeta)}>
               <Heading level={2}>{cardTitle}</Heading>
-              {activeMeta ? (
-                <span {...stylex.props(qhrmStyles.contextPill)}>
-                  <Text type="supporting" color="secondary" weight="medium">
-                    {activeMeta.badge}
-                  </Text>
-                  <button
-                    type="button"
-                    onClick={handleClearMuc}
-                    {...stylex.props(qhrmStyles.contextResetBtn)}
-                  >
-                    Xem tất cả
-                  </button>
-                </span>
-              ) : null}
             </div>
 
             <div {...stylex.props(qhrmStyles.searchWrap)}>

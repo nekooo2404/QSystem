@@ -3,6 +3,9 @@ import type { MeResponse } from '@qsystem/contracts';
 export interface Department {
   id: string;
   name: string;
+  managerId?: string | null;
+  parentId?: string | null;
+  type?: string | null;
   sampleCount?: number;
 }
 

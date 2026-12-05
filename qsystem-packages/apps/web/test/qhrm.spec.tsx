@@ -19,10 +19,13 @@ let mockSearchParams = new URLSearchParams();
 const mockReplace = vi.fn((href: string) => {
   mockSearchParams = new URLSearchParams(href.split('?')[1] ?? '');
 });
+const mockPush = vi.fn((href: string) => {
+  mockSearchParams = new URLSearchParams(href.split('?')[1] ?? '');
+});
 
 vi.mock('next/navigation', () => ({
   usePathname: () => '/org',
-  useRouter: () => ({ replace: mockReplace, push: vi.fn() }),
+  useRouter: () => ({ replace: mockReplace, push: mockPush }),
   useSearchParams: () => mockSearchParams,
 }));
 
@@ -38,8 +41,8 @@ const me = (role: MeResponse['role'], id = 'u-1'): MeResponse => ({
 });
 
 const DEPARTMENTS = [
-  { id: 'd-1', name: 'Phòng Kỹ thuật' },
-  { id: 'd-2', name: 'Phòng Sản phẩm' },
+  { id: 'd-1', name: 'Phòng Kỹ thuật', managerId: 'u-2' },
+  { id: 'd-2', name: 'Phòng Sản phẩm', managerId: null },
 ];
 
 const USERS = [
@@ -101,13 +104,44 @@ beforeEach(() => {
   fail = false;
   mockSearchParams = new URLSearchParams();
   mockReplace.mockClear();
+  mockPush.mockClear();
   dismissToast();
   vi.stubGlobal(
     'fetch',
     vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = String(input);
       if (fail) return json(500, { code: 'INTERNAL', message: 'boom' });
+      if (url === '/api/org/departments' && init?.method === 'POST') {
+        const body = JSON.parse(String(init.body));
+        return json(201, {
+          id: 'd-new',
+          name: body.name,
+          managerId: body.managerId ?? null,
+        });
+      }
       if (url === '/api/org/departments') return json(200, DEPARTMENTS);
+      if (url === '/api/org/hrm/org-chart') {
+        return json(200, {
+          departments: [
+            {
+              id: 'd-1',
+              name: 'Phòng Kỹ thuật',
+              managerName: 'Trần Thị Lan',
+              members: [
+                {
+                  id: 'u-0',
+                  name: 'Phạm Bảo Châu',
+                  email: 'baochau@qsystem.vn',
+                  role: 'DIRECTOR',
+                  jobTitle: 'Giám đốc',
+                  avatarUrl: null,
+                },
+              ],
+            },
+          ],
+          unassigned: [],
+        });
+      }
       if (url === '/api/org/users' && init?.method === 'POST') {
         const body = JSON.parse(String(init.body));
         return json(201, {
@@ -471,7 +505,37 @@ describe('QHRM Astryx UI migration verification', () => {
       'fetch',
       vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
         const url = String(input);
+        if (url === '/api/org/departments' && init?.method === 'POST') {
+          const body = JSON.parse(String(init.body));
+          return json(201, {
+            id: 'd-new',
+            name: body.name,
+            managerId: body.managerId ?? null,
+          });
+        }
         if (url === '/api/org/departments') return json(200, DEPARTMENTS);
+        if (url === '/api/org/hrm/org-chart') {
+          return json(200, {
+            departments: [
+              {
+                id: 'd-1',
+                name: 'Phòng Kỹ thuật',
+                managerName: 'Trần Thị Lan',
+                members: [
+                  {
+                    id: 'u-0',
+                    name: 'Phạm Bảo Châu',
+                    email: 'baochau@qsystem.vn',
+                    role: 'DIRECTOR',
+                    jobTitle: 'Giám đốc',
+                    avatarUrl: null,
+                  },
+                ],
+              },
+            ],
+            unassigned: [],
+          });
+        }
         if (url === '/api/org/leaves') return json(200, []);
         if (url === '/api/org/users' && init?.method === 'POST') {
           const body = JSON.parse(String(init.body));
@@ -811,5 +875,45 @@ describe('QHRM Astryx UI migration verification', () => {
     expect(screen.getByLabelText('Biểu đồ cột quỹ lương Gross theo kỳ')).toBeInTheDocument();
     expect(screen.getByText('220tr')).toBeInTheDocument();
     expect(screen.getByText('240tr')).toBeInTheDocument();
+  });
+
+  it('renders dedicated Phòng ban workspace distinct from Danh bạ nhân sự with org chart switch and directory handoff', async () => {
+    mockSearchParams = new URLSearchParams('muc=phong-ban');
+    const user = userEvent.setup();
+    renderWithTheme(<QhrmDirectory me={me('DIRECTOR', 'u-0')} />);
+
+    expect(await screen.findByRole('heading', { name: 'Phòng ban' })).toBeInTheDocument();
+
+    // Department management table has department-centric columns (not employee directory columns)
+    const headers = screen
+      .getAllByRole('columnheader')
+      .map((cell) => cell.textContent)
+      .filter(Boolean);
+    expect(headers).toEqual(['Phòng ban', 'Trưởng phòng', 'Quy mô', 'Nhân lực hôm nay']);
+
+    const table = screen.getByRole('table');
+    expect(within(table).getByText('Phòng Kỹ thuật')).toBeInTheDocument();
+    expect(within(table).getByText('Trần Thị Lan')).toBeInTheDocument();
+    expect(within(table).getByText('Phòng Sản phẩm')).toBeInTheDocument();
+    expect(within(table).getByText('Chưa phân công')).toBeInTheDocument();
+
+    // Create department modal works via POST /api/org/departments
+    await user.click(screen.getByRole('button', { name: /Thêm phòng ban/ }));
+    const dialog = await screen.findByRole('dialog');
+    await user.type(within(dialog).getByLabelText(/Tên phòng ban/), 'Phòng Vận hành');
+    await user.click(within(dialog).getByRole('button', { name: 'Tạo phòng ban' }));
+    expect(await within(screen.getByRole('table')).findByText('Phòng Vận hành')).toBeInTheDocument();
+
+    // Switch to Sơ đồ tổ chức view via SegmentedControl and back to Danh sách
+    await user.click(screen.getByRole('radio', { name: 'Sơ đồ tổ chức' }));
+    expect(await screen.findByText('Phạm Bảo Châu')).toBeInTheDocument();
+    await user.click(screen.getByRole('radio', { name: 'Danh sách' }));
+
+    // Selecting a department row opens detail drawer with "Mở trong Danh bạ" handoff
+    await user.click(within(screen.getByRole('table')).getByText('Phòng Kỹ thuật'));
+    const openDirBtn = await screen.findByRole('button', { name: 'Mở trong Danh bạ' });
+    await user.click(openDirBtn);
+    expect(mockPush).toHaveBeenCalledWith('/org?departmentId=d-1');
+    expect(await screen.findByRole('heading', { name: 'Nhân sự · Phòng Kỹ thuật' })).toBeInTheDocument();
   });
 });
