@@ -72,7 +72,7 @@ import {
   type FinanceLinkableSourcesDto,
 } from '../api/finance.api';
 
-type FinanceTabId = 'vouchers' | 'accounts' | 'links';
+type FinanceTabId = 'overview' | 'vouchers' | 'accounts' | 'links';
 
 const styles = stylex.create({
   page: {
@@ -138,6 +138,7 @@ function errMsg(err: unknown): string {
 }
 
 function resolveTab(muc: string | null): FinanceTabId {
+  if (muc === 'tong-quan') return 'overview';
   if (muc === 'tai-khoan') return 'accounts';
   if (muc === 'lien-thong') return 'links';
   return 'vouchers';
@@ -236,7 +237,8 @@ export function FinanceWorkspace() {
   }, [loadAll]);
 
   function handleTabChange(next: string) {
-    if (next === 'accounts') router.push('/finance?muc=tai-khoan');
+    if (next === 'overview') router.push('/finance?muc=tong-quan');
+    else if (next === 'accounts') router.push('/finance?muc=tai-khoan');
     else if (next === 'links') router.push('/finance?muc=lien-thong');
     else router.push('/finance');
   }
@@ -362,6 +364,7 @@ export function FinanceWorkspace() {
         role="tablist"
         aria-label="Điều hướng phân hệ QFinance"
       >
+        <Tab value="overview" label="Tổng quan" panelId={panelId} />
         <Tab
           value="vouchers"
           label="Phiếu Thu / Chi"
@@ -386,6 +389,96 @@ export function FinanceWorkspace() {
         <ErrorState title="Không tải được phân hệ QFinance" description={loadError} onRetry={() => void loadAll()} />
       ) : loading ? (
         <LoadingSkeleton rows={5} label="Đang tải dữ liệu sổ quỹ" />
+      ) : tab === 'overview' ? (
+        <VStack gap={4}>
+          <KpiGrid
+            ariaLabel="Tổng quan sổ quỹ và dòng tiền"
+            items={[
+              {
+                id: 'total-balance',
+                label: 'Tổng số dư hiện tại',
+                value: formatFinanceVnd(accountSummary.totalBalanceVnd),
+                note: `Tiền mặt: ${formatFinanceVnd(accountSummary.cashBalanceVnd)} · Ngân hàng: ${formatFinanceVnd(accountSummary.bankBalanceVnd)}`,
+                icon: <Wallet size={16} strokeWidth={1.6} aria-hidden="true" />,
+              },
+              {
+                id: 'total-receipts',
+                label: 'Tổng thu đã ghi sổ',
+                value: formatFinanceVnd(voucherSummary.postedReceiptsVnd),
+                note: 'Phiếu thu đã hạch toán vào quỹ',
+                tone: 'success',
+                icon: <ArrowDownLeft size={16} strokeWidth={1.6} aria-hidden="true" />,
+              },
+              {
+                id: 'total-payments',
+                label: 'Tổng chi đã ghi sổ',
+                value: formatFinanceVnd(voucherSummary.postedPaymentsVnd),
+                note: 'Phiếu chi đã hạch toán ra quỹ',
+                tone: 'warning',
+                icon: <ArrowUpRight size={16} strokeWidth={1.6} aria-hidden="true" />,
+              },
+              {
+                id: 'net-cashflow',
+                label: 'Dòng tiền thuần',
+                value: formatFinanceVnd(voucherSummary.netCashflowVnd),
+                note: `${voucherSummary.pendingCount} chứng từ chờ duyệt / ghi sổ`,
+                icon: <Banknote size={16} strokeWidth={1.6} aria-hidden="true" />,
+              },
+            ]}
+          />
+          <Card padding={4} xstyle={styles.card}>
+            <VStack gap={3}>
+              <HStack gap={2} hAlign="between" vAlign="center" wrap="wrap">
+                <Text weight="semibold">Chứng từ Thu / Chi gần đây</Text>
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  label="Xem nhật ký Thu / Chi"
+                  onClick={() => handleTabChange('vouchers')}
+                />
+              </HStack>
+              {vouchers.length === 0 ? (
+                <EmptyState inline title="Chưa có chứng từ thu chi nào" />
+              ) : (
+                <Table density="balanced" dividers="rows">
+                  <TableHeader>
+                    <TableRow isHeaderRow>
+                      <TableHeaderCell>Mã phiếu</TableHeaderCell>
+                      <TableHeaderCell>Diễn giải</TableHeaderCell>
+                      <TableHeaderCell>Tài khoản</TableHeaderCell>
+                      <TableHeaderCell>Số tiền</TableHeaderCell>
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
+                    {vouchers.slice(0, 5).map((v) => (
+                      <TableRow key={v.id}>
+                        <TableCell>
+                          <Text size="sm" weight="semibold" hasTabularNumbers>
+                            {v.code}
+                          </Text>
+                        </TableCell>
+                        <TableCell>
+                          <Text size="sm">{v.description}</Text>
+                        </TableCell>
+                        <TableCell>
+                          <Text size="sm" color="secondary">
+                            {v.accountName}
+                          </Text>
+                        </TableCell>
+                        <TableCell>
+                          <Badge
+                            variant={v.type === 'RECEIPT' ? 'success' : 'warning'}
+                            label={`${v.type === 'RECEIPT' ? '+' : '-'}${formatFinanceVnd(v.amountVnd)}`}
+                          />
+                        </TableCell>
+                      </TableRow>
+                    ))}
+                  </TableBody>
+                </Table>
+              )}
+            </VStack>
+          </Card>
+        </VStack>
       ) : tab === 'vouchers' ? (
         <Card padding={0} xstyle={styles.card}>
           <div {...stylex.props(styles.toolbar)}>

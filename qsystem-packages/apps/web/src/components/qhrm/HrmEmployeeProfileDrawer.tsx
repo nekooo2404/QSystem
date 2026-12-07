@@ -230,7 +230,7 @@ export function HrmEmployeeProfileDrawer({
       ) : !detail ? (
         <EmptyState inline title="Không tìm thấy hồ sơ nhân sự" />
       ) : (
-        <div style={{ display: 'grid', gap: 14 }}>
+        <div {...stylex.props(qhrmStyles.stackMd)}>
           <TabList
             value={tab}
             onChange={(val) => setTab(val as 'info' | 'contracts' | 'docs')}

@@ -82,20 +82,20 @@ export function HrmAnnualLeaveBalancePanel({ me }: { me: MeResponse }) {
   }
 
   return (
-    <div style={{ display: 'grid', gap: 14 }}>
+    <div {...stylex.props(qhrmStyles.stackMd)}>
       <Card padding={4}>
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
+        <div {...stylex.props(qhrmStyles.rowBetweenWrap)}>
           <div>
             <Heading level={2}>Số dư phép năm {year} (Luật Lao động Việt Nam)</Heading>
             <Text as="p" size="sm" color="secondary">
               Điều 113: 12 ngày phép năm cơ bản (tính theo tỷ lệ nếu vào làm trong năm) · Điều 114: cộng thêm 1 ngày cho mỗi 5 năm thâm niên.
             </Text>
           </div>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+          <HStack gap={1.5} vAlign="center">
             <Button variant="ghost" size="sm" label={`${year - 1}`} onClick={() => setYear((y) => y - 1)} />
             <Badge variant="info" label={`Năm ${year}`} />
             <Button variant="ghost" size="sm" label={`${year + 1}`} onClick={() => setYear((y) => y + 1)} />
-          </div>
+          </HStack>
         </div>
       </Card>
 
@@ -143,7 +143,7 @@ export function HrmAnnualLeaveBalancePanel({ me }: { me: MeResponse }) {
                                 onChange={(e) => setCarryDraft(e.target.value)}
                                 aria-label="Phép tồn năm trước"
                                 className="qhrm-field-control"
-                                style={{ width: 68, minHeight: 30, padding: '2px 6px' }}
+                                {...stylex.props(qhrmStyles.compactNumControl)}
                               />
                               <input
                                 type="number"
@@ -152,7 +152,7 @@ export function HrmAnnualLeaveBalancePanel({ me }: { me: MeResponse }) {
                                 onChange={(e) => setAdjustDraft(e.target.value)}
                                 aria-label="Điều chỉnh phép"
                                 className="qhrm-field-control"
-                                style={{ width: 68, minHeight: 30, padding: '2px 6px' }}
+                                {...stylex.props(qhrmStyles.compactNumControl)}
                               />
                               <Button
                                 type="button"

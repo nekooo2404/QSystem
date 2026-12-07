@@ -31,12 +31,14 @@ import {
   type TaskViewItem,
 } from '../../../components/qtask/TaskDetailContent';
 import {
+  computeSampleTaskStats,
   FILTER_ALL,
   isOverdue,
   mergeSampleTasks,
   toViewTask,
   VIEWS,
   type Department,
+  type TaskOverviewAnalytics,
   type TaskWorkspaceFilters,
   type ViewId,
 } from '../types/task-workspace.types';
@@ -86,12 +88,9 @@ export function useTaskWorkspace(initialView?: ViewId) {
   const [query, setQuery] = React.useState(initialQuery);
   const [page, setPage] = React.useState(initialPage);
   const [serverTotal, setServerTotal] = React.useState<number | null>(null);
-  const [analyticsOverview, setAnalyticsOverview] = React.useState<{
-    total: number;
-    byStatus: Record<string, number>;
-    completionRate: number;
-    overdue: number;
-  } | null>(null);
+  const [analyticsOverview, setAnalyticsOverview] = React.useState<TaskOverviewAnalytics | null>(
+    null,
+  );
   const [selectedId, setSelectedId] = React.useState<string | null>(null);
   const [selectedIds, setSelectedIds] = React.useState<Set<string>>(() => new Set());
   const [savedFilters, setSavedFilters] = React.useState<Array<{
@@ -155,22 +154,18 @@ export function useTaskWorkspace(initialView?: ViewId) {
     return () => window.removeEventListener('qsystem:task-created', onTaskCreated);
   }, []);
 
+  const isOverview = searchParams?.get('muc') === 'tong-quan';
   const serverFetchPageSize =
     process.env.NODE_ENV === 'test' || canUseDevPersistence()
       ? 0
-      : viewMode === 'kanban'
+      : isOverview || viewMode === 'kanban'
         ? 50
         : 20;
   const serverViewFilter: ViewId = serverFetchPageSize > 0 ? view : 'all';
 
   const refreshAnalyticsOverview = React.useCallback(() => {
     if (serverFetchPageSize <= 0) return;
-    void apiFetch<{
-      total: number;
-      byStatus: Record<string, number>;
-      completionRate: number;
-      overdue: number;
-    }>('/api/org/analytics/overview', { useCache: false })
+    void apiFetch<TaskOverviewAnalytics>('/api/org/analytics/overview', { useCache: false })
       .then((overviewRes) => {
         if (mounted.current && overviewRes && typeof overviewRes.total === 'number') {
           setAnalyticsOverview(overviewRes);
@@ -217,12 +212,9 @@ export function useTaskWorkspace(initialView?: ViewId) {
 
     const analyticsPromise =
       serverFetchPageSize > 0
-        ? apiFetch<{
-            total: number;
-            byStatus: Record<string, number>;
-            completionRate: number;
-            overdue: number;
-          }>('/api/org/analytics/overview', { useCache: false }).catch(() => null)
+        ? apiFetch<TaskOverviewAnalytics>('/api/org/analytics/overview', { useCache: false }).catch(
+            () => null,
+          )
         : Promise.resolve(null);
 
     const mePromise = sessionMe
@@ -726,60 +718,26 @@ export function useTaskWorkspace(initialView?: ViewId) {
     toast.success('Đã xuất báo cáo công việc');
   }, [departmentName, visible]);
 
-  // Derived KPI statistics
-  const customAddedCount = tasks.filter((t) => !t.id.startsWith('sample-')).length;
-  const deletedSampleCount = deletedIds.size;
+  // Derived KPI statistics (API-first; isolated sample fallback helper for dev/test only)
   const useLiveAnalytics = !usingSample && analyticsOverview !== null;
-  const statTotal = usingSample
-    ? Math.max(0, 156 + customAddedCount - deletedSampleCount)
+  const sampleStats = usingSample ? computeSampleTaskStats(tasks, deletedIds) : null;
+  const statTotal = sampleStats
+    ? sampleStats.total
     : analyticsOverview !== null
       ? analyticsOverview.total
       : (serverTotal ?? tasks.length);
-
-  let deltaInProgress = 0;
-  let deltaDone = 0;
-  let deltaOverdue = 0;
-  if (usingSample) {
-    const sampleTasks = getSampleTasks();
-    const baseById = new Map(sampleTasks.map((t) => [t.id, t]));
-    for (const orig of sampleTasks) {
-      const cur = tasks.find((t) => t.id === orig.id);
-      const wasDone = orig.status === 'Hoàn thành';
-      const wasActive = orig.status === 'Đang làm' || orig.status === 'Chờ duyệt';
-      const wasOver = isOverdue(orig);
-      if (!cur) {
-        if (wasDone) deltaDone -= 1;
-        if (wasActive) deltaInProgress -= 1;
-        if (wasOver) deltaOverdue -= 1;
-        continue;
-      }
-      const isDone = cur.status === 'Hoàn thành';
-      const isActive = cur.status === 'Đang làm' || cur.status === 'Chờ duyệt';
-      const isOver = isOverdue(cur);
-      if (isDone !== wasDone) deltaDone += isDone ? 1 : -1;
-      if (isActive !== wasActive) deltaInProgress += isActive ? 1 : -1;
-      if (isOver !== wasOver) deltaOverdue += isOver ? 1 : -1;
-    }
-    for (const item of tasks) {
-      if (baseById.has(item.id)) continue;
-      if (item.status === 'Hoàn thành') deltaDone += 1;
-      else if (item.status === 'Đang làm' || item.status === 'Chờ duyệt') deltaInProgress += 1;
-      if (isOverdue(item)) deltaOverdue += 1;
-    }
-  }
-
-  const statInProgress = usingSample
-    ? Math.max(0, 42 + deltaInProgress)
+  const statInProgress = sampleStats
+    ? sampleStats.inProgress
     : useLiveAnalytics
       ? (analyticsOverview.byStatus['Đang làm'] ?? 0) + (analyticsOverview.byStatus['Chờ duyệt'] ?? 0)
       : tasks.filter((t) => t.status === 'Đang làm' || t.status === 'Chờ duyệt').length;
-  const statDone = usingSample
-    ? Math.max(0, 108 + deltaDone)
+  const statDone = sampleStats
+    ? sampleStats.done
     : useLiveAnalytics
       ? (analyticsOverview.byStatus['Hoàn thành'] ?? 0)
       : tasks.filter((t) => t.status === 'Hoàn thành').length;
-  const overdueNum = usingSample
-    ? Math.max(0, 6 + deltaOverdue)
+  const overdueNum = sampleStats
+    ? sampleStats.overdue
     : useLiveAnalytics
       ? analyticsOverview.overdue
       : tasks.filter((t) => isOverdue(t)).length;
@@ -818,11 +776,11 @@ export function useTaskWorkspace(initialView?: ViewId) {
   const effectiveRole = sessionMe?.role ?? me.role;
   const canManageTags = effectiveRole === 'DIRECTOR' || effectiveRole === 'MANAGER';
   const canAssignTasks = effectiveRole === 'DIRECTOR' || effectiveRole === 'MANAGER';
-  const isOverview = searchParams?.get('muc') === 'tong-quan';
 
   return {
     view,
     isOverview,
+    analyticsOverview,
     tasks,
     visible,
     paged,

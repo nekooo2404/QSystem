@@ -495,7 +495,7 @@ export function QhrmPerformance({ me, users }: QhrmPerformanceProps) {
   const mandatoryCoursesCount = courses.filter((c) => c.isMandatory).length;
 
   return (
-    <div style={{ display: 'grid', gap: 16 }}>
+    <div {...stylex.props(qhrmStyles.stackLg)}>
       <PageHeader
         title="Hiệu suất & Đào tạo nội bộ"
       />
@@ -519,7 +519,7 @@ export function QhrmPerformance({ me, users }: QhrmPerformanceProps) {
       </TabList>
 
       {activeTab === 'performance' ? (
-        <div style={{ display: 'grid', gap: 16 }}>
+        <div {...stylex.props(qhrmStyles.stackLg)}>
           {/* Cycle Selector & Creation */}
           <Card padding={4}>
             <div
@@ -843,7 +843,7 @@ export function QhrmPerformance({ me, users }: QhrmPerformanceProps) {
         </div>
       ) : (
         /* ==================== TAB 2: INTERNAL TRAINING (LMS) ==================== */
-        <div style={{ display: 'grid', gap: 16 }}>
+        <div {...stylex.props(qhrmStyles.stackLg)}>
           <Card padding={4}>
             <div
               style={{
@@ -1215,7 +1215,7 @@ export function QhrmPerformance({ me, users }: QhrmPerformanceProps) {
         }
       >
         {detailReview ? (
-          <div style={{ display: 'grid', gap: 16 }}>
+          <div {...stylex.props(qhrmStyles.stackLg)}>
             {/* Summary Banner */}
             <section className="qhrm-drawer-section">
               <div

@@ -22,6 +22,24 @@ export interface Department {
   name: string;
 }
 
+export interface TaskOverviewDailyPoint {
+  date: string;
+  due: number;
+  completed: number;
+  overdue: number;
+}
+
+export interface TaskOverviewAnalytics {
+  total: number;
+  byStatus: Record<string, number>;
+  byPriority?: Record<string, number>;
+  completionRate: number;
+  overdue: number;
+  blockedCount?: number;
+  dailySeries?: TaskOverviewDailyPoint[];
+  dueDates?: string[];
+}
+
 export interface TaskWorkspaceFilters {
   status?: string;
   project?: string;
@@ -62,5 +80,55 @@ export function toViewTask(task: Task, deptMap: Map<string, string>): TaskViewIt
     project: deptName ?? 'QSystem',
     displayStatus: task.status,
     departmentName: deptName ?? 'Toàn công ty',
+  };
+}
+
+/**
+ * Isolated dev/test sample-mode KPI aggregator so production workspace hooks
+ * stay strictly API-first without inline sample delta math.
+ */
+export function computeSampleTaskStats(
+  tasks: readonly TaskViewItem[],
+  deletedIds: ReadonlySet<string>,
+): { total: number; inProgress: number; done: number; overdue: number } {
+  const customAddedCount = tasks.filter((t) => !t.id.startsWith('sample-')).length;
+  const sampleTasks = getSampleTasks();
+  const baseById = new Map(sampleTasks.map((t) => [t.id, t]));
+
+  let deltaInProgress = 0;
+  let deltaDone = 0;
+  let deltaOverdue = 0;
+
+  for (const orig of sampleTasks) {
+    const cur = tasks.find((t) => t.id === orig.id);
+    const wasDone = orig.status === 'Hoàn thành';
+    const wasActive = orig.status === 'Đang làm' || orig.status === 'Chờ duyệt';
+    const wasOver = isOverdue(orig);
+    if (!cur) {
+      if (wasDone) deltaDone -= 1;
+      if (wasActive) deltaInProgress -= 1;
+      if (wasOver) deltaOverdue -= 1;
+      continue;
+    }
+    const nowDone = cur.status === 'Hoàn thành';
+    const nowActive = cur.status === 'Đang làm' || cur.status === 'Chờ duyệt';
+    const nowOver = isOverdue(cur);
+    if (nowDone !== wasDone) deltaDone += nowDone ? 1 : -1;
+    if (nowActive !== wasActive) deltaInProgress += nowActive ? 1 : -1;
+    if (nowOver !== wasOver) deltaOverdue += nowOver ? 1 : -1;
+  }
+
+  for (const item of tasks) {
+    if (baseById.has(item.id)) continue;
+    if (item.status === 'Hoàn thành') deltaDone += 1;
+    else if (item.status === 'Đang làm' || item.status === 'Chờ duyệt') deltaInProgress += 1;
+    if (isOverdue(item)) deltaOverdue += 1;
+  }
+
+  return {
+    total: Math.max(0, 156 + customAddedCount - deletedIds.size),
+    inProgress: Math.max(0, 42 + deltaInProgress),
+    done: Math.max(0, 108 + deltaDone),
+    overdue: Math.max(0, 6 + deltaOverdue),
   };
 }

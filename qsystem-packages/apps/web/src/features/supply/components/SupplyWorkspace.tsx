@@ -68,7 +68,7 @@ import {
   type WarehouseDto,
 } from '../api/supply.api';
 
-type SupplyMuc = 'ton-kho' | 'xuat-nhap-ton' | 'nha-cung-cap' | 'mua-hang';
+type SupplyMuc = 'tong-quan' | 'ton-kho' | 'xuat-nhap-ton' | 'nha-cung-cap' | 'mua-hang';
 type SelectorOptionItem = SelectorProps['options'][number];
 
 const styles = stylex.create({
@@ -166,7 +166,7 @@ export function SupplyWorkspace() {
 
   const rawMuc = searchParams?.get('muc');
   const activeMuc: SupplyMuc =
-    rawMuc === 'xuat-nhap-ton' || rawMuc === 'nha-cung-cap' || rawMuc === 'mua-hang'
+    rawMuc === 'tong-quan' || rawMuc === 'xuat-nhap-ton' || rawMuc === 'nha-cung-cap' || rawMuc === 'mua-hang'
       ? rawMuc
       : 'ton-kho';
 
@@ -552,12 +552,74 @@ export function SupplyWorkspace() {
         role="tablist"
         aria-label="Chuyên mục QSupply"
       >
+        <Tab value="tong-quan" label="Tổng quan" panelId={panelId} />
         <Tab value="ton-kho" label="Hàng hóa & Tồn kho" endContent={<Badge variant="neutral" label={products.length} />} panelId={panelId} />
         <Tab value="xuat-nhap-ton" label="Xuất – Nhập – Tồn" endContent={<Badge variant="neutral" label={movements.length} />} panelId={panelId} />
         <Tab value="nha-cung-cap" label="Nhà cung cấp" endContent={<Badge variant="neutral" label={suppliers.length} />} panelId={panelId} />
         <Tab value="mua-hang" label="Mua hàng (PO)" endContent={<Badge variant="neutral" label={orders.length} />} panelId={panelId} />
       </TabList>
 
+      {activeMuc === 'tong-quan' ? (
+        <VStack gap={4}>
+          <KpiGrid items={kpis} ariaLabel="Tổng quan kho và mua hàng" />
+          <Card padding={4} xstyle={styles.card}>
+            <VStack gap={3}>
+              <HStack gap={2} hAlign="between" vAlign="center" wrap="wrap">
+                <Text weight="semibold">Cảnh báo tồn kho thấp & Đơn mua hàng đang mở</Text>
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  label="Xem danh mục tồn kho"
+                  onClick={() => switchMuc('ton-kho')}
+                />
+              </HStack>
+              {products.filter((p) => p.isLowStock).length === 0 ? (
+                <EmptyState
+                  inline
+                  title="Tồn kho đang ở mức an toàn"
+                  description="Chưa có mặt hàng nào dưới ngưỡng tồn tối thiểu."
+                />
+              ) : (
+                <Table density="balanced" dividers="rows">
+                  <TableHeader>
+                    <TableRow isHeaderRow>
+                      <TableHeaderCell>Mã SKU</TableHeaderCell>
+                      <TableHeaderCell>Tên hàng hóa</TableHeaderCell>
+                      <TableHeaderCell>Tồn thực tế</TableHeaderCell>
+                      <TableHeaderCell>Giá trị tồn</TableHeaderCell>
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
+                    {products
+                      .filter((p) => p.isLowStock)
+                      .slice(0, 6)
+                      .map((p) => (
+                        <TableRow key={p.id}>
+                          <TableCell>
+                            <Text size="sm" weight="semibold" hasTabularNumbers>
+                              {p.sku}
+                            </Text>
+                          </TableCell>
+                          <TableCell>
+                            <Text size="sm">{p.name}</Text>
+                          </TableCell>
+                          <TableCell>
+                            <Badge variant="warning" label={`${p.totalQty} ${p.unit}`} />
+                          </TableCell>
+                          <TableCell>
+                            <Text size="sm" color="secondary" hasTabularNumbers>
+                              {formatSupplyVnd(p.totalValueVnd)}
+                            </Text>
+                          </TableCell>
+                        </TableRow>
+                      ))}
+                  </TableBody>
+                </Table>
+              )}
+            </VStack>
+          </Card>
+        </VStack>
+      ) : (
       <Card padding={0} xstyle={styles.card}>
         <div {...stylex.props(styles.toolbar)}>
           <Text weight="semibold">
@@ -792,6 +854,7 @@ export function SupplyWorkspace() {
           )}
         </div>
       </Card>
+      )}
 
       {/* Add Product Dialog */}
       <Dialog isOpen={prodOpen} onOpenChange={setProdOpen} aria-label="Thêm hàng hóa mới">

@@ -7,9 +7,10 @@ import { ToastRegion, dismissToast } from '../src/components/ui';
 import { SessionProvider } from '../src/lib/auth/session-context';
 import { ThemeProvider } from '../src/lib/theme';
 
+let mockSearchParams = new URLSearchParams();
 vi.mock('next/navigation', () => ({
   useRouter: () => ({ push: vi.fn(), replace: vi.fn() }),
-  useSearchParams: () => new URLSearchParams(),
+  useSearchParams: () => mockSearchParams,
 }));
 
 function json(status: number, body: unknown): Response {
@@ -30,6 +31,7 @@ const DIRECTOR_ME = {
 
 describe('Phase 4 UI: QAsset & QFinance Workspaces', () => {
   beforeEach(() => {
+    mockSearchParams = new URLSearchParams();
     vi.stubGlobal(
       'fetch',
       vi.fn(async (input: RequestInfo | URL) => {
@@ -187,5 +189,32 @@ describe('Phase 4 UI: QAsset & QFinance Workspaces', () => {
     expect(screen.getByRole('tab', { name: /Sổ quỹ & Tài khoản/i })).toBeInTheDocument();
     expect(screen.getByRole('tab', { name: /Liên thông chứng từ/i })).toBeInTheDocument();
     expect(screen.getByText('Đã ghi sổ')).toBeInTheDocument();
+    expect(screen.queryByLabelText('Tổng quan sổ quỹ và dòng tiền')).toBeNull();
+  });
+
+  it('renders dedicated Tổng quan KPI strip only on muc=tong-quan for QAsset and QFinance', async () => {
+    mockSearchParams = new URLSearchParams('muc=tong-quan');
+    const { unmount } = render(
+      <ThemeProvider>
+        <SessionProvider me={DIRECTOR_ME}>
+          <AssetWorkspace />
+          <ToastRegion position="bottom-right" />
+        </SessionProvider>
+      </ThemeProvider>,
+    );
+    expect(await screen.findByLabelText('Tổng quan quản lý tài sản')).toBeInTheDocument();
+    expect(screen.getByRole('tab', { name: 'Tổng quan' })).toBeInTheDocument();
+    unmount();
+
+    render(
+      <ThemeProvider>
+        <SessionProvider me={DIRECTOR_ME}>
+          <FinanceWorkspace />
+          <ToastRegion position="bottom-right" />
+        </SessionProvider>
+      </ThemeProvider>,
+    );
+    expect(await screen.findByLabelText('Tổng quan sổ quỹ và dòng tiền')).toBeInTheDocument();
+    expect(screen.getByRole('tab', { name: 'Tổng quan' })).toBeInTheDocument();
   });
 });

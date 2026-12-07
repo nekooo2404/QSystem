@@ -340,7 +340,7 @@ export function QhrmPayroll({ me }: QhrmPayrollProps) {
   const canEditDraft = canManage && period?.status === 'DRAFT';
 
   return (
-    <div style={{ display: 'grid', gap: 16 }}>
+    <div {...stylex.props(qhrmStyles.stackLg)}>
       <PageHeader
         title="Bảng lương & Phiếu lương"
         actions={
@@ -716,7 +716,7 @@ export function QhrmPayroll({ me }: QhrmPayrollProps) {
       ) : null}
 
       <Card padding={5}>
-        <div style={{ display: 'grid', gap: 16 }}>
+        <div {...stylex.props(qhrmStyles.stackLg)}>
           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, flexWrap: 'wrap' }}>
             <Heading level={2}>Quy trình xử lý kỳ lương</Heading>
             <Text type="supporting" color="secondary">
@@ -802,7 +802,7 @@ export function QhrmPayroll({ me }: QhrmPayrollProps) {
         }
       >
         {selectedSlip ? (
-          <div style={{ display: 'grid', gap: 16 }}>
+          <div {...stylex.props(qhrmStyles.stackLg)}>
             <section className="qhrm-drawer-section">
               <div
                 style={{

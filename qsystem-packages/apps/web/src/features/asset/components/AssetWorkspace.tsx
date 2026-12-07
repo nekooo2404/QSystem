@@ -61,7 +61,7 @@ import {
   type AssetSummaryDto,
 } from '../api/asset.api';
 
-type AssetTabId = 'assets' | 'depreciation' | 'sources';
+type AssetTabId = 'overview' | 'assets' | 'depreciation' | 'sources';
 
 const styles = stylex.create({
   page: {
@@ -123,6 +123,7 @@ function errMsg(err: unknown): string {
 }
 
 function resolveTab(muc: string | null): AssetTabId {
+  if (muc === 'tong-quan') return 'overview';
   if (muc === 'khau-hao') return 'depreciation';
   if (muc === 'lien-thong') return 'sources';
   return 'assets';
@@ -224,7 +225,8 @@ export function AssetWorkspace() {
   }, [loadAll]);
 
   function handleTabChange(next: string) {
-    if (next === 'depreciation') router.push('/assets?muc=khau-hao');
+    if (next === 'overview') router.push('/assets?muc=tong-quan');
+    else if (next === 'depreciation') router.push('/assets?muc=khau-hao');
     else if (next === 'sources') router.push('/assets?muc=lien-thong');
     else router.push('/assets');
   }
@@ -388,6 +390,7 @@ export function AssetWorkspace() {
         role="tablist"
         aria-label="Điều hướng phân hệ QAsset"
       >
+        <Tab value="overview" label="Tổng quan" panelId={panelId} />
         <Tab
           value="assets"
           label="Danh sách tài sản"
@@ -409,6 +412,95 @@ export function AssetWorkspace() {
         <ErrorState title="Không tải được phân hệ QAsset" description={loadError} onRetry={() => void loadAll()} />
       ) : loading ? (
         <LoadingSkeleton rows={5} label="Đang tải danh sách tài sản" />
+      ) : tab === 'overview' ? (
+        <VStack gap={4}>
+          <KpiGrid
+            ariaLabel="Tổng quan quản lý tài sản"
+            items={[
+              {
+                id: 'total-assets',
+                label: 'Tổng số tài sản',
+                value: String(summary.totalCount),
+                note: `${summary.assignedCount} đang cấp phát · ${summary.availableCount} sẵn sàng`,
+                icon: <HardDrive size={16} strokeWidth={1.6} aria-hidden="true" />,
+              },
+              {
+                id: 'total-cost',
+                label: 'Tổng nguyên giá',
+                value: formatAssetVnd(summary.totalCostVnd),
+                note: 'Toàn bộ tài sản đang quản lý',
+                icon: <Calculator size={16} strokeWidth={1.6} aria-hidden="true" />,
+              },
+              {
+                id: 'acc-dep',
+                label: 'Khấu hao lũy kế',
+                value: formatAssetVnd(summary.totalAccumulatedDepreciationVnd),
+                note: 'Phương pháp đường thẳng theo tháng',
+                tone: 'warning',
+                icon: <Wrench size={16} strokeWidth={1.6} aria-hidden="true" />,
+              },
+              {
+                id: 'nbv',
+                label: 'Giá trị còn lại (NBV)',
+                value: formatAssetVnd(summary.totalNetBookValueVnd),
+                note: `${summary.maintenanceCount} tài sản đang bảo trì`,
+                tone: 'success',
+                icon: <CheckCircle2 size={16} strokeWidth={1.6} aria-hidden="true" />,
+              },
+            ]}
+          />
+          <Card padding={4} xstyle={styles.card}>
+            <VStack gap={3}>
+              <HStack gap={2} hAlign="between" vAlign="center" wrap="wrap">
+                <Text weight="semibold">Tài sản đang vận hành gần đây</Text>
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  label="Mở danh sách tài sản"
+                  onClick={() => handleTabChange('assets')}
+                />
+              </HStack>
+              {assets.length === 0 ? (
+                <EmptyState inline title="Chưa có tài sản nào được ghi nhận" />
+              ) : (
+                <Table density="balanced" dividers="rows">
+                  <TableHeader>
+                    <TableRow isHeaderRow>
+                      <TableHeaderCell>Mã TS</TableHeaderCell>
+                      <TableHeaderCell>Tên tài sản</TableHeaderCell>
+                      <TableHeaderCell>Người giữ</TableHeaderCell>
+                      <TableHeaderCell>Giá trị còn lại</TableHeaderCell>
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
+                    {assets.slice(0, 5).map((asset) => (
+                      <TableRow key={asset.id}>
+                        <TableCell>
+                          <Text size="sm" weight="semibold" hasTabularNumbers>
+                            {asset.code}
+                          </Text>
+                        </TableCell>
+                        <TableCell>
+                          <Text size="sm">{asset.name}</Text>
+                        </TableCell>
+                        <TableCell>
+                          <Text size="sm" color="secondary">
+                            {asset.assignedUserName ?? 'Chưa cấp phát'}
+                          </Text>
+                        </TableCell>
+                        <TableCell>
+                          <Text size="sm" weight="medium" hasTabularNumbers>
+                            {formatAssetVnd(asset.netBookValueVnd)}
+                          </Text>
+                        </TableCell>
+                      </TableRow>
+                    ))}
+                  </TableBody>
+                </Table>
+              )}
+            </VStack>
+          </Card>
+        </VStack>
       ) : tab === 'assets' ? (
         <Card padding={0} xstyle={styles.card}>
           <div {...stylex.props(styles.toolbar)}>

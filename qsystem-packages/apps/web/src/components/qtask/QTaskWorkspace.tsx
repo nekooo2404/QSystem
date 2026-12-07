@@ -233,6 +233,9 @@ function AllTasksWorkspace({ initialView }: { initialView?: ViewId }) {
               statDone={ws.statDone}
               statOverdue={ws.statOverdue}
               completionPct={ws.completionPct}
+              analyticsOverview={ws.analyticsOverview}
+              currentUserId={ws.sessionMe?.id ?? ws.me.id}
+              currentUserName={ws.sessionMe?.name ?? ws.me.name}
               onCreateTask={ws.canAssignTasks ? () => ws.setCreating(true) : undefined}
               onSelectTask={(task) => ws.setSelectedId(task.id)}
               onToggleComplete={(task, completed) => {

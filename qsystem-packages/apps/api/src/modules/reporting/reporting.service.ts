@@ -32,6 +32,13 @@ export interface CrmSummaryReport {
   dealCount: number;
 }
 
+export interface TaskDailySeriesPoint {
+  date: string;
+  due: number;
+  completed: number;
+  overdue: number;
+}
+
 export interface TaskAnalyticsReport {
   total: number;
   byStatus: Record<string, number>;
@@ -40,6 +47,9 @@ export interface TaskAnalyticsReport {
   completedThisMonth: number;
   completedLastMonth: number;
   overdue: number;
+  blockedCount: number;
+  dailySeries: TaskDailySeriesPoint[];
+  dueDates: string[];
   monthly: Array<{ month: string; tasks: number }>;
   workload: Array<{ assigneeId: string | null; name: string; active: number; total: number }>;
 }
@@ -167,13 +177,31 @@ export class ReportingService {
       const lastMonth = new Date(now.getFullYear(), now.getMonth() - 1, 1);
       const lastMonthKey = `${lastMonth.getFullYear()}-${String(lastMonth.getMonth() + 1).padStart(2, '0')}`;
 
+      const formatIsoUtc = (dt: Date) =>
+        `${dt.getUTCFullYear()}-${String(dt.getUTCMonth() + 1).padStart(2, '0')}-${String(dt.getUTCDate()).padStart(2, '0')}`;
+      const addDaysIso = (baseIso: string, delta: number) => {
+        const [y, m, d] = baseIso.split('-').map(Number);
+        const dt = new Date(Date.UTC(y, (m || 1) - 1, (d || 1) + delta));
+        return formatIsoUtc(dt);
+      };
+      const calStart = addDaysIso(todayStr, -45);
+      const calEnd = addDaysIso(todayStr, 60);
+      const [ty, tm, td] = todayStr.split('-').map(Number);
+      const todayDow = new Date(Date.UTC(ty, (tm || 1) - 1, td || 1)).getUTCDay();
+      const diffToMon = todayDow === 0 ? -6 : 1 - todayDow;
+      const weekMondayIso = addDaysIso(todayStr, diffToMon);
+      const seriesStart = weekMondayIso < todayStr ? weekMondayIso : todayStr;
+      const seriesEnd = addDaysIso(todayStr, 6);
+
       return this.prisma.runAsUser(viewer, async (tx) => {
       const [
         statusGroups,
         priorityGroups,
         overdueCount,
+        blockedCount,
         workloadTotalGroups,
         workloadActiveGroups,
+        dueStatusGroups,
         recentCompletedTasks,
       ] = await Promise.all([
         tx.task.groupBy({
@@ -190,6 +218,16 @@ export class ReportingService {
             dueDate: { lt: todayStr },
           },
         }),
+        tx.task.count({
+          where: {
+            status: { not: 'Hoàn thành' },
+            blockedBy: {
+              some: {
+                dependsOnTask: { status: { not: 'Hoàn thành' } },
+              },
+            },
+          },
+        }),
         tx.task.groupBy({
           by: ['assigneeId', 'assigneeName'],
           _count: { _all: true },
@@ -197,6 +235,13 @@ export class ReportingService {
         tx.task.groupBy({
           by: ['assigneeId', 'assigneeName'],
           where: { status: { not: 'Hoàn thành' } },
+          _count: { _all: true },
+        }),
+        tx.task.groupBy({
+          by: ['dueDate', 'status'],
+          where: {
+            dueDate: { gte: calStart, lte: calEnd },
+          },
           _count: { _all: true },
         }),
         // Only load minimal timestamp fields for completed tasks in the 6-month window
@@ -277,6 +322,36 @@ export class ReportingService {
         monthly.push({ month: `T${d.getMonth() + 1}`, tasks: monthlyCounts.get(key) ?? 0 });
       }
 
+      // Aggregate calendar due dates and daily due/completed/overdue series from SQL groupBy
+      const dueDateSet = new Set<string>();
+      const dailyBucket = new Map<string, { due: number; completed: number; overdue: number }>();
+      for (const g of dueStatusGroups) {
+        if (!g.dueDate) continue;
+        dueDateSet.add(g.dueDate);
+        const count = g._count._all;
+        const entry = dailyBucket.get(g.dueDate) ?? { due: 0, completed: 0, overdue: 0 };
+        entry.due += count;
+        if (g.status === 'Hoàn thành') {
+          entry.completed += count;
+        } else if (g.dueDate < todayStr) {
+          entry.overdue += count;
+        }
+        dailyBucket.set(g.dueDate, entry);
+      }
+
+      const dailySeries: TaskDailySeriesPoint[] = [];
+      let cursorIso = seriesStart;
+      for (let guard = 0; guard < 21 && cursorIso <= seriesEnd; guard += 1) {
+        const entry = dailyBucket.get(cursorIso) ?? { due: 0, completed: 0, overdue: 0 };
+        dailySeries.push({
+          date: cursorIso,
+          due: entry.due,
+          completed: entry.completed,
+          overdue: entry.overdue,
+        });
+        cursorIso = addDaysIso(cursorIso, 1);
+      }
+
       const completed = byStatus['Hoàn thành'] ?? 0;
       return {
         total,
@@ -286,6 +361,9 @@ export class ReportingService {
         completedThisMonth,
         completedLastMonth,
         overdue: overdueCount,
+        blockedCount,
+        dailySeries,
+        dueDates: Array.from(dueDateSet).sort(),
         monthly,
         workload: Array.from(workloadMap.values())
           .sort((a, b) => b.active - a.active || b.total - a.total)

@@ -75,7 +75,7 @@ import {
 } from '../api/flow.api';
 import { flowStyles } from './flow.styles';
 
-type FlowMuc = 'don-cua-toi' | 'cho-duyet' | 'uy-quyen' | 'quy-trinh';
+type FlowMuc = 'tong-quan' | 'don-cua-toi' | 'cho-duyet' | 'uy-quyen' | 'quy-trinh';
 type StatusTabId = 'all' | 'pending' | 'approved' | 'rejected';
 type SelectorOptionItem = SelectorProps['options'][number];
 
@@ -158,7 +158,7 @@ export function FlowWorkspace() {
 
   const rawMuc = searchParams?.get('muc');
   const activeMuc: FlowMuc =
-    rawMuc === 'cho-duyet' || rawMuc === 'uy-quyen' || rawMuc === 'quy-trinh'
+    rawMuc === 'tong-quan' || rawMuc === 'cho-duyet' || rawMuc === 'uy-quyen' || rawMuc === 'quy-trinh'
       ? rawMuc
       : 'don-cua-toi';
 
@@ -594,6 +594,7 @@ export function FlowWorkspace() {
         role="tablist"
         aria-label="Chuyên mục QFlow"
       >
+        <Tab value="tong-quan" label="Tổng quan" panelId={panelId} />
         <Tab
           value="don-cua-toi"
           label="Đơn của tôi"
@@ -621,7 +622,64 @@ export function FlowWorkspace() {
       </TabList>
 
       <div id={panelId} role="tabpanel">
-        {activeMuc === 'don-cua-toi' || activeMuc === 'cho-duyet' ? (
+        {activeMuc === 'tong-quan' ? (
+          <VStack gap={4}>
+            <KpiGrid items={kpiItems} ariaLabel="Tổng quan quy trình và đơn từ" />
+            <Card padding={4} xstyle={flowStyles.sectionCard}>
+              <VStack gap={3}>
+                <HStack gap={2} hAlign="between" vAlign="center" wrap="wrap">
+                  <Heading level={2}>Đơn từ cần xử lý ngay</Heading>
+                  <Button
+                    size="sm"
+                    variant="secondary"
+                    label="Mở hàng chờ duyệt"
+                    onClick={() => switchMuc('cho-duyet')}
+                  />
+                </HStack>
+                {pendingMyApproval.length === 0 ? (
+                  <EmptyState
+                    inline
+                    title="Không có đơn chờ bạn phê duyệt"
+                    description="Mọi quy trình phê duyệt đang được xử lý đúng hạn."
+                  />
+                ) : (
+                  <Table density="balanced" dividers="rows">
+                    <TableHeader>
+                      <TableRow isHeaderRow>
+                        <TableHeaderCell>Mã đơn</TableHeaderCell>
+                        <TableHeaderCell>Tiêu đề</TableHeaderCell>
+                        <TableHeaderCell>Người gửi</TableHeaderCell>
+                        <TableHeaderCell>Trạng thái</TableHeaderCell>
+                      </TableRow>
+                    </TableHeader>
+                    <TableBody>
+                      {pendingMyApproval.slice(0, 5).map((req) => (
+                        <TableRow key={req.id}>
+                          <TableCell>
+                            <Text size="sm" weight="semibold" hasTabularNumbers>
+                              {req.code}
+                            </Text>
+                          </TableCell>
+                          <TableCell>
+                            <Text size="sm">{req.title}</Text>
+                          </TableCell>
+                          <TableCell>
+                            <Text size="sm" color="secondary">
+                              {req.requesterName}
+                            </Text>
+                          </TableCell>
+                          <TableCell>
+                            <Badge variant="warning" label="Chờ duyệt" />
+                          </TableCell>
+                        </TableRow>
+                      ))}
+                    </TableBody>
+                  </Table>
+                )}
+              </VStack>
+            </Card>
+          </VStack>
+        ) : activeMuc === 'don-cua-toi' || activeMuc === 'cho-duyet' ? (
           <Card padding={0} xstyle={flowStyles.sectionCard}>
             <div {...stylex.props(flowStyles.toolbar)}>
               <div {...stylex.props(flowStyles.tabWrap)}>

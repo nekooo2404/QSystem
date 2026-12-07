@@ -315,6 +315,8 @@ describe('QTask workspace', () => {
     expect(screen.getByRole('heading', { level: 2, name: 'Lịch' })).toBeInTheDocument();
     expect(screen.getByRole('heading', { level: 2, name: 'Tiến độ' })).toBeInTheDocument();
     expect(screen.getByRole('heading', { level: 2, name: 'Việc cần chú ý' })).toBeInTheDocument();
+    expect(screen.getByRole('tab', { name: /Chờ duyệt/ })).toBeInTheDocument();
+    expect(screen.getByText('Tới hạn')).toBeInTheDocument();
   });
 
   it('neutralizes CSV spreadsheet formula prefixes and validates calendar dates strictly', () => {

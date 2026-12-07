@@ -214,11 +214,11 @@ export function QhrmAnalytics({ me }: QhrmAnalyticsProps) {
   }
 
   return (
-    <div style={{ display: 'grid', gap: 16 }}>
+    <div {...stylex.props(qhrmStyles.stackLg)}>
       <PageHeader
         title="Báo cáo nhân sự & Bảng điều khiển tổng hợp"
         actions={
-          <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+          <HStack gap={2} vAlign="center" wrap="wrap">
             <input
               type="month"
               aria-label="Chọn tháng báo cáo"
@@ -227,7 +227,7 @@ export function QhrmAnalytics({ me }: QhrmAnalyticsProps) {
                 if (e.target.value) setMonth(e.target.value);
               }}
               className="qhrm-field-control"
-              style={{ width: 'auto' }}
+              {...stylex.props(qhrmStyles.autoWidthControl)}
             />
             <Button
               variant="secondary"
@@ -255,7 +255,7 @@ export function QhrmAnalytics({ me }: QhrmAnalyticsProps) {
                 if (isDirector && activeTab === 'governance') loadGovernance();
               }}
             />
-          </div>
+          </HStack>
         }
       />
 
@@ -293,23 +293,23 @@ export function QhrmAnalytics({ me }: QhrmAnalyticsProps) {
             onRetry={() => loadAnalytics(month)}
           />
         ) : (
-          <div style={{ display: 'grid', gap: 16 }}>
+          <div {...stylex.props(qhrmStyles.stackLg)}>
             {/* Row 1: Department Structure & Contract Breakdown */}
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(280px, 100%), 1fr))', gap: 16 }}>
+            <div {...stylex.props(qhrmStyles.autoGridCards)}>
               <Card padding={4}>
                 <Heading level={2}>Cơ cấu nhân sự theo phòng ban</Heading>
                 <Text as="p" size="sm" color="secondary">
                   Phân bổ {data.headcount.active} nhân sự đang hoạt động.
                 </Text>
-                <div style={{ display: 'grid', gap: 10, marginTop: 12 }}>
+                <div {...stylex.props(qhrmStyles.metricStack)}>
                   {data.byDepartment.length === 0 ? (
                     <EmptyState inline title="Chưa có dữ liệu phòng ban" />
                   ) : (
                     data.byDepartment.map((d) => (
-                      <div key={d.departmentId ?? 'none'} style={{ display: 'grid', gap: 4 }}>
-                        <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 13 }}>
+                      <div key={d.departmentId ?? 'none'} {...stylex.props(qhrmStyles.metricItemStack)}>
+                        <div {...stylex.props(qhrmStyles.metricRowBetween)}>
                           <span>{d.departmentName}</span>
-                          <strong style={{ fontVariantNumeric: 'tabular-nums' }}>
+                          <strong {...stylex.props(qhrmStyles.tabularStrong)}>
                             {d.count} người ({d.pct}%)
                           </strong>
                         </div>
@@ -330,7 +330,7 @@ export function QhrmAnalytics({ me }: QhrmAnalyticsProps) {
                 <Text as="p" size="sm" color="secondary">
                   Phân loại HĐLĐ đang hiệu lực theo Bộ luật Lao động VN.
                 </Text>
-                <div style={{ marginTop: 12 }}>
+                <div {...stylex.props(qhrmStyles.mt3)}>
                   <AccurateDonutChart
                     segments={[
                       {
@@ -368,13 +368,13 @@ export function QhrmAnalytics({ me }: QhrmAnalyticsProps) {
                   />
                 </div>
                 {data.contracts.expiringSoon30Days.length > 0 ? (
-                  <div style={{ marginTop: 12, display: 'grid', gap: 6 }}>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 13, fontWeight: 600 }}>
+                  <div {...stylex.props(qhrmStyles.metricStack)}>
+                    <div {...stylex.props(qhrmStyles.inlineAlertTitle)}>
                       <AlertTriangle size={14} aria-hidden="true" />
                       <span>Sắp hết hạn trong 30 ngày ({data.contracts.expiringSoon30Days.length})</span>
                     </div>
                     {data.contracts.expiringSoon30Days.map((c) => (
-                      <div key={c.id} style={{ fontSize: 13, display: 'flex', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap' }}>
+                      <div key={c.id} {...stylex.props(qhrmStyles.metricRowBetween)}>
                         <span>
                           {c.userName} ({c.contractNo})
                         </span>
@@ -391,10 +391,10 @@ export function QhrmAnalytics({ me }: QhrmAnalyticsProps) {
             </div>
 
             {/* Row 2: Attendance/OT/Leave & Recruitment Funnel */}
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(280px, 100%), 1fr))', gap: 16 }}>
+            <div {...stylex.props(qhrmStyles.autoGridCards)}>
               <Card padding={4}>
                 <Heading level={2}>Chấm công, OT & Nghỉ phép ({data.month})</Heading>
-                <div style={{ display: 'grid', gap: 8, marginTop: 12, fontSize: 13 }}>
+                <div {...stylex.props(qhrmStyles.metricStack)}>
                   <MetricRow label="Tổng lượt chấm công" value={`${data.attendanceAndLeave.presentRecords} lượt`} />
                   <MetricRow label="Lượt đi muộn" value={`${data.attendanceAndLeave.lateRecords} lượt`} />
                   <MetricRow
@@ -408,7 +408,7 @@ export function QhrmAnalytics({ me }: QhrmAnalyticsProps) {
 
               <Card padding={4}>
                 <Heading level={2}>Phễu tuyển dụng (6 vòng)</Heading>
-                <div style={{ display: 'grid', gap: 8, marginTop: 12 }}>
+                <div {...stylex.props(qhrmStyles.metricStack)}>
                   {(Object.keys(HRM_CANDIDATE_STAGE_LABELS) as HrmCandidateStage[]).map((st) => {
                     const count = data.recruitment.stageCounts[st] ?? 0;
                     const pct =
@@ -416,10 +416,10 @@ export function QhrmAnalytics({ me }: QhrmAnalyticsProps) {
                         ? Math.round((count / data.recruitment.totalCandidates) * 100)
                         : 0;
                     return (
-                      <div key={st} style={{ display: 'grid', gap: 4 }}>
-                        <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 13 }}>
+                      <div key={st} {...stylex.props(qhrmStyles.metricItemStack)}>
+                        <div {...stylex.props(qhrmStyles.metricRowBetween)}>
                           <span>{HRM_CANDIDATE_STAGE_LABELS[st]}</span>
-                          <strong style={{ fontVariantNumeric: 'tabular-nums' }}>
+                          <strong {...stylex.props(qhrmStyles.tabularStrong)}>
                             {count} ({pct}%)
                           </strong>
                         </div>
@@ -437,7 +437,7 @@ export function QhrmAnalytics({ me }: QhrmAnalyticsProps) {
             </div>
 
             {/* Row 3: Performance Distribution & Payroll 6-month Trend */}
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(280px, 100%), 1fr))', gap: 16 }}>
+            <div {...stylex.props(qhrmStyles.autoGridCards)}>
               <Card padding={4}>
                 <Heading level={2}>Phân bố xếp loại hiệu suất</Heading>
                 <Text as="p" size="sm" color="secondary">
@@ -445,7 +445,7 @@ export function QhrmAnalytics({ me }: QhrmAnalyticsProps) {
                     ? `Kỳ gần nhất: ${data.performanceAndTraining.latestCycleName} (${data.performanceAndTraining.finalizedReviews}/${data.performanceAndTraining.totalReviews} phiếu đã chốt)`
                     : 'Chưa có kỳ đánh giá hiệu suất nào.'}
                 </Text>
-                <div style={{ display: 'grid', gap: 10, marginTop: 12, fontSize: 13 }}>
+                <div {...stylex.props(qhrmStyles.metricStack)}>
                   {(() => {
                     const gradeEntries = Object.entries(data.performanceAndTraining.gradeDistribution);
                     const totalGrades = Math.max(
@@ -455,10 +455,10 @@ export function QhrmAnalytics({ me }: QhrmAnalyticsProps) {
                     return gradeEntries.map(([grade, count]) => {
                       const pct = Math.round((count / totalGrades) * 100);
                       return (
-                        <div key={grade} style={{ display: 'grid', gap: 4 }}>
-                          <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 13 }}>
+                        <div key={grade} {...stylex.props(qhrmStyles.metricItemStack)}>
+                          <div {...stylex.props(qhrmStyles.metricRowBetween)}>
                             <span>{grade}</span>
-                            <strong style={{ fontVariantNumeric: 'tabular-nums' }}>
+                            <strong {...stylex.props(qhrmStyles.tabularStrong)}>
                               {count} nhân sự ({pct}%)
                             </strong>
                           </div>

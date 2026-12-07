@@ -810,4 +810,49 @@ export const qhrmStyles = stylex.create({
       outlineOffset: focusVars['--focus-outline-offset'],
     },
   },
+  autoGridCards: {
+    display: 'grid',
+    gridTemplateColumns: 'repeat(auto-fit, minmax(min(280px, 100%), 1fr))',
+    gap: spacingVars['--spacing-4'],
+  },
+  mt3: {
+    marginTop: spacingVars['--spacing-3'],
+  },
+  metricStack: {
+    display: 'grid',
+    gap: spacingVars['--spacing-2'],
+    marginTop: spacingVars['--spacing-3'],
+    fontSize: textSizeVars['--font-size-sm'],
+  },
+  metricItemStack: {
+    display: 'grid',
+    gap: spacingVars['--spacing-1'],
+  },
+  metricRowBetween: {
+    display: 'flex',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: spacingVars['--spacing-2'],
+    flexWrap: 'wrap',
+    fontSize: textSizeVars['--font-size-sm'],
+  },
+  inlineAlertTitle: {
+    display: 'flex',
+    alignItems: 'center',
+    gap: spacingVars['--spacing-1-5'],
+    fontSize: textSizeVars['--font-size-sm'],
+    fontWeight: fontWeightVars['--font-weight-semibold'],
+  },
+  tabularStrong: {
+    fontVariantNumeric: 'tabular-nums',
+  },
+  autoWidthControl: {
+    width: 'auto',
+  },
+  compactNumControl: {
+    width: '68px',
+    minHeight: '30px',
+    paddingBlock: spacingVars['--spacing-0-5'],
+    paddingInline: spacingVars['--spacing-1-5'],
+  },
 });

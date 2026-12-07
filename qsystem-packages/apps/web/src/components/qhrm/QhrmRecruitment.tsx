@@ -491,7 +491,7 @@ export function QhrmRecruitment({ me, users, departments }: QhrmRecruitmentProps
       : 0;
 
   return (
-    <div style={{ display: 'grid', gap: 16 }}>
+    <div {...stylex.props(qhrmStyles.stackLg)}>
       <PageHeader
         title="Tuyển dụng & Hội nhập nhân sự"
       />
@@ -507,7 +507,7 @@ export function QhrmRecruitment({ me, users, departments }: QhrmRecruitmentProps
       </TabList>
 
       {activeTab === 'recruitment' ? (
-        <div style={{ display: 'grid', gap: 16 }}>
+        <div {...stylex.props(qhrmStyles.stackLg)}>
           {/* Job Postings Section */}
           <Card padding={4}>
             <div
@@ -969,7 +969,7 @@ export function QhrmRecruitment({ me, users, departments }: QhrmRecruitmentProps
         </div>
       ) : (
         /* ==================== TAB 2: ONBOARDING & OFFBOARDING ==================== */
-        <div style={{ display: 'grid', gap: 16 }}>
+        <div {...stylex.props(qhrmStyles.stackLg)}>
           <Card padding={4}>
             <div
               style={{
@@ -1305,7 +1305,7 @@ export function QhrmRecruitment({ me, users, departments }: QhrmRecruitmentProps
         }
       >
         {detailCand ? (
-          <div style={{ display: 'grid', gap: 16 }}>
+          <div {...stylex.props(qhrmStyles.stackLg)}>
             <section className="qhrm-drawer-section">
               <Heading level={3}>Thông tin ứng viên</Heading>
               <div style={{ display: 'grid', gap: 6, fontSize: 13 }}>

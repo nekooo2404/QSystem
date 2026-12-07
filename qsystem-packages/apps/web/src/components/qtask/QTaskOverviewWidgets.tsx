@@ -11,6 +11,7 @@ import { VStack } from '@astryxdesign/core/VStack';
 import * as stylex from '@stylexjs/stylex';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { addLocalDaysIso, getLocalDateIso } from '../../lib/date';
+import type { TaskOverviewDailyPoint } from '../../features/task/types/task-workspace.types';
 import { EmptyState } from '../ui';
 import type { TaskViewItem } from './TaskDetailContent';
 import { qtaskStyles } from './qtask.styles';
@@ -37,7 +38,7 @@ function getMondayOfIsoWeek(todayIso: string): string {
   const parts = parseIsoParts(todayIso);
   if (!parts) return todayIso;
   const d = new Date(parts.year, parts.month - 1, parts.day);
-  const dow = d.getDay(); // 0 = Sun, 1 = Mon, ...
+  const dow = d.getDay();
   const diffToMon = dow === 0 ? -6 : 1 - dow;
   d.setDate(d.getDate() + diffToMon);
   return toIsoDate(d.getFullYear(), d.getMonth() + 1, d.getDate());
@@ -69,7 +70,13 @@ function buildSmoothPath(points: ReadonlyArray<{ x: number; y: number }>): strin
   return d;
 }
 
-export function OverviewSplineChart({ tasks }: { tasks: TaskViewItem[] }) {
+export function OverviewSplineChart({
+  tasks,
+  serverDailySeries,
+}: {
+  tasks: TaskViewItem[];
+  serverDailySeries?: ReadonlyArray<TaskOverviewDailyPoint>;
+}) {
   const [range, setRange] = React.useState<ChartRange>('this-week');
   const todayIso = getLocalDateIso();
   const gradientId = React.useId();
@@ -81,29 +88,48 @@ export function OverviewSplineChart({ tasks }: { tasks: TaskViewItem[] }) {
       ? new Date(startParts.year, startParts.month - 1, startParts.day)
       : new Date();
     const dates = Array.from({ length: 7 }, (_, i) => addLocalDaysIso(i, startDate));
-    const countsByDate = new Map<string, number>();
-    for (const task of tasks) {
-      if (!task.dueDate) continue;
-      countsByDate.set(task.dueDate, (countsByDate.get(task.dueDate) ?? 0) + 1);
+
+    const serverByDate = new Map<string, TaskOverviewDailyPoint>();
+    if (serverDailySeries && serverDailySeries.length > 0) {
+      for (const point of serverDailySeries) {
+        serverByDate.set(point.date, point);
+      }
     }
+
+    const fallbackByDate = new Map<string, { due: number; completed: number }>();
+    if (serverByDate.size === 0) {
+      for (const task of tasks) {
+        if (!task.dueDate) continue;
+        const entry = fallbackByDate.get(task.dueDate) ?? { due: 0, completed: 0 };
+        entry.due += 1;
+        if (task.status === 'Hoàn thành') entry.completed += 1;
+        fallbackByDate.set(task.dueDate, entry);
+      }
+    }
+
     return dates.map((iso) => {
       const parts = parseIsoParts(iso);
+      const fromServer = serverByDate.get(iso);
+      const fromLocal = fallbackByDate.get(iso);
       return {
         iso,
         label: weekdayLabelForIso(iso),
-        shortDate: parts ? `${String(parts.day).padStart(2, '0')}/${String(parts.month).padStart(2, '0')}` : iso,
-        count: countsByDate.get(iso) ?? 0,
+        shortDate: parts
+          ? `${String(parts.day).padStart(2, '0')}/${String(parts.month).padStart(2, '0')}`
+          : iso,
+        due: fromServer ? fromServer.due : (fromLocal?.due ?? 0),
+        completed: fromServer ? fromServer.completed : (fromLocal?.completed ?? 0),
         isToday: iso === todayIso,
       };
     });
-  }, [tasks, range, todayIso]);
+  }, [tasks, serverDailySeries, range, todayIso]);
 
   const defaultIndex = React.useMemo(() => {
     const todayIdx = series.findIndex((s) => s.isToday);
     if (todayIdx >= 0) return todayIdx;
     let peakIdx = 0;
     for (let i = 1; i < series.length; i += 1) {
-      if (series[i].count > series[peakIdx].count) peakIdx = i;
+      if (series[i].due > series[peakIdx].due) peakIdx = i;
     }
     return peakIdx;
   }, [series]);
@@ -121,25 +147,33 @@ export function OverviewSplineChart({ tasks }: { tasks: TaskViewItem[] }) {
   const padB = 18;
   const chartW = viewW - padL - padR;
   const chartH = viewH - padT - padB;
-  const maxVal = Math.max(3, ...series.map((s) => s.count));
+  const maxVal = Math.max(3, ...series.map((s) => Math.max(s.due, s.completed)));
   const yCeiling = Math.ceil(maxVal / 3) * 3;
   const yTicks = [0, Math.round(yCeiling / 3), Math.round((yCeiling * 2) / 3), yCeiling];
 
-  const points = series.map((item, idx) => {
+  const duePoints = series.map((item, idx) => {
     const x = padL + (chartW * idx) / Math.max(1, series.length - 1);
-    const ratio = yCeiling > 0 ? item.count / yCeiling : 0;
-    const y = padT + chartH - ratio * chartH;
+    const y = padT + chartH - (yCeiling > 0 ? item.due / yCeiling : 0) * chartH;
     return { ...item, x, y };
   });
 
-  const linePath = buildSmoothPath(points);
-  const areaPath =
-    points.length > 0
-      ? `${linePath} L ${points[points.length - 1].x.toFixed(1)} ${(padT + chartH).toFixed(1)} L ${points[0].x.toFixed(1)} ${(padT + chartH).toFixed(1)} Z`
+  const donePoints = series.map((item, idx) => {
+    const x = padL + (chartW * idx) / Math.max(1, series.length - 1);
+    const y = padT + chartH - (yCeiling > 0 ? item.completed / yCeiling : 0) * chartH;
+    return { ...item, x, y };
+  });
+
+  const dueLinePath = buildSmoothPath(duePoints);
+  const doneLinePath = buildSmoothPath(donePoints);
+  const dueAreaPath =
+    duePoints.length > 0
+      ? `${dueLinePath} L ${duePoints[duePoints.length - 1].x.toFixed(1)} ${(padT + chartH).toFixed(1)} L ${duePoints[0].x.toFixed(1)} ${(padT + chartH).toFixed(1)} Z`
       : '';
 
-  const activePoint = points[Math.min(activeIndex, Math.max(0, points.length - 1))];
-  const tooltipW = 72;
+  const safeIdx = Math.min(activeIndex, Math.max(0, duePoints.length - 1));
+  const activePoint = duePoints[safeIdx];
+  const tooltipText = activePoint ? `${activePoint.due} tới hạn · ${activePoint.completed} xong` : '';
+  const tooltipW = 128;
   const tooltipX = activePoint
     ? Math.min(viewW - tooltipW - 4, Math.max(padL, activePoint.x - tooltipW / 2))
     : padL;
@@ -149,7 +183,24 @@ export function OverviewSplineChart({ tasks }: { tasks: TaskViewItem[] }) {
     <Card padding={5} xstyle={qtaskStyles.sectionCard}>
       <VStack gap={3}>
         <HStack gap={2} hAlign="between" vAlign="center" wrap="wrap">
-          <Heading level={2}>Tiến độ công việc</Heading>
+          <VStack gap={1}>
+            <Heading level={2}>Tiến độ công việc</Heading>
+            <div {...stylex.props(qtaskStyles.splineLegendRow)}>
+              <HStack gap={1.5} vAlign="center">
+                <span {...stylex.props(qtaskStyles.splineLegendDotDue)} aria-hidden="true" />
+                <Text type="supporting" color="secondary">
+                  Tới hạn
+                </Text>
+              </HStack>
+              <HStack gap={1.5} vAlign="center">
+                <span {...stylex.props(qtaskStyles.splineLegendDotDone)} aria-hidden="true" />
+                <Text type="supporting" color="secondary">
+                  Hoàn thành
+                </Text>
+              </HStack>
+            </div>
+          </VStack>
+
           <div {...stylex.props(qtaskStyles.overviewSelectorCompact)}>
             <Selector
               id="overview-chart-range"
@@ -171,12 +222,12 @@ export function OverviewSplineChart({ tasks }: { tasks: TaskViewItem[] }) {
           <svg
             viewBox={`0 0 ${viewW} ${viewH}`}
             role="img"
-            aria-label="Biểu đồ khối lượng công việc theo ngày trong tuần"
+            aria-label="Biểu đồ khối lượng công việc tới hạn và hoàn thành theo ngày"
             {...stylex.props(qtaskStyles.splineSvg)}
           >
             <defs>
               <linearGradient id={gradientId} x1="0" y1="0" x2="0" y2="1">
-                <stop offset="0%" stopColor="var(--color-accent)" stopOpacity="0.22" />
+                <stop offset="0%" stopColor="var(--color-accent)" stopOpacity="0.18" />
                 <stop offset="100%" stopColor="var(--color-accent)" stopOpacity="0.01" />
               </linearGradient>
             </defs>
@@ -207,23 +258,48 @@ export function OverviewSplineChart({ tasks }: { tasks: TaskViewItem[] }) {
               );
             })}
 
-            {areaPath ? <path d={areaPath} fill={`url(#${gradientId})`} /> : null}
-            {linePath ? (
+            {dueAreaPath ? <path d={dueAreaPath} fill={`url(#${gradientId})`} /> : null}
+            {dueLinePath ? (
               <path
-                d={linePath}
+                d={dueLinePath}
                 fill="none"
                 stroke="var(--color-accent)"
-                strokeWidth="2.5"
+                strokeWidth="2.4"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              />
+            ) : null}
+            {doneLinePath ? (
+              <path
+                d={doneLinePath}
+                fill="none"
+                stroke="var(--color-icon-green)"
+                strokeWidth="2.2"
                 strokeLinecap="round"
                 strokeLinejoin="round"
               />
             ) : null}
 
-            {points.map((pt, idx) => {
-              const isSelected = idx === activeIndex;
+            {donePoints.map((pt, idx) => (
+              <circle
+                key={`done-${pt.iso}`}
+                cx={pt.x}
+                cy={pt.y}
+                r={idx === safeIdx ? 4.2 : 2.6}
+                fill={idx === safeIdx ? 'var(--color-background-card)' : 'var(--color-icon-green)'}
+                stroke="var(--color-icon-green)"
+                strokeWidth={idx === safeIdx ? 2 : 1.2}
+                style={{ cursor: 'pointer' }}
+                onMouseEnter={() => setActiveIndex(idx)}
+                onClick={() => setActiveIndex(idx)}
+              />
+            ))}
+
+            {duePoints.map((pt, idx) => {
+              const isSelected = idx === safeIdx;
               return (
                 <circle
-                  key={pt.iso}
+                  key={`due-${pt.iso}`}
                   cx={pt.x}
                   cy={pt.y}
                   r={isSelected ? 5 : 3.2}
@@ -253,24 +329,24 @@ export function OverviewSplineChart({ tasks }: { tasks: TaskViewItem[] }) {
                   x={tooltipX + tooltipW / 2}
                   y={tooltipY + 15.5}
                   textAnchor="middle"
-                  fontSize="11"
+                  fontSize="10.5"
                   fontWeight="600"
                   fill="var(--color-text-primary)"
                 >
-                  {`${activePoint.count} việc`}
+                  {tooltipText}
                 </text>
               </g>
             ) : null}
           </svg>
 
           <div {...stylex.props(qtaskStyles.splineDayRow)}>
-            {points.map((pt, idx) => {
-              const isSelected = idx === activeIndex;
+            {duePoints.map((pt, idx) => {
+              const isSelected = idx === safeIdx;
               return (
                 <button
                   key={pt.iso}
                   type="button"
-                  aria-label={`${pt.label} (${pt.shortDate}): ${pt.count} công việc`}
+                  aria-label={`${pt.label} (${pt.shortDate}): ${pt.due} tới hạn, ${pt.completed} hoàn thành`}
                   aria-pressed={isSelected}
                   onClick={() => setActiveIndex(idx)}
                   onMouseEnter={() => setActiveIndex(idx)}
@@ -293,11 +369,30 @@ export function OverviewSplineChart({ tasks }: { tasks: TaskViewItem[] }) {
 const DONUT_RADIUS = 46;
 const DONUT_CIRCUMFERENCE = 2 * Math.PI * DONUT_RADIUS;
 
-export function OverviewPriorityDonut({ tasks }: { tasks: TaskViewItem[] }) {
-  const highCount = tasks.filter((t) => t.priority === 'Ưu tiên cao').length;
-  const lowCount = tasks.filter((t) => t.priority === 'Thấp').length;
-  const mediumCount = Math.max(0, tasks.length - highCount - lowCount);
-  const total = tasks.length;
+export function OverviewPriorityDonut({
+  tasks,
+  serverByPriority,
+  serverTotal,
+}: {
+  tasks: TaskViewItem[];
+  serverByPriority?: Record<string, number>;
+  serverTotal?: number;
+}) {
+  const hasServerPriority =
+    serverByPriority !== undefined &&
+    typeof serverTotal === 'number' &&
+    serverTotal >= 0;
+
+  const highCount = hasServerPriority
+    ? (serverByPriority.HIGH ?? 0) + (serverByPriority.URGENT ?? 0)
+    : tasks.filter((t) => t.priority === 'Ưu tiên cao').length;
+  const lowCount = hasServerPriority
+    ? (serverByPriority.LOW ?? 0)
+    : tasks.filter((t) => t.priority === 'Thấp').length;
+  const total = hasServerPriority ? serverTotal : tasks.length;
+  const mediumCount = hasServerPriority
+    ? Math.max(0, serverByPriority.NORMAL ?? total - highCount - lowCount)
+    : Math.max(0, total - highCount - lowCount);
 
   const segments = [
     {
@@ -423,7 +518,7 @@ export function OverviewMiniCalendar({
 
   const cells = React.useMemo(() => {
     const firstDay = new Date(cursor.year, cursor.month - 1, 1);
-    const startOffset = (firstDay.getDay() + 6) % 7; // Monday = 0
+    const startOffset = (firstDay.getDay() + 6) % 7;
     const daysInMonth = new Date(cursor.year, cursor.month, 0).getDate();
     const prevMonthDays = new Date(cursor.year, cursor.month - 1, 0).getDate();
 

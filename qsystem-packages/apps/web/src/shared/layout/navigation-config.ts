@@ -124,6 +124,7 @@ export const MODULE_NAV_BY_ID: Record<ModuleId, { navLabel: string; nav: NavItem
   qflow: {
     navLabel: 'Điều hướng',
     nav: [
+      { label: 'Tổng quan', href: '/flow?muc=tong-quan', icon: Home, match: '/flow?tong-quan' },
       { label: 'Đơn của tôi', href: '/flow', icon: FileCheck2, match: '/flow' },
       { label: 'Chờ tôi duyệt', href: '/flow?muc=cho-duyet', icon: Check, match: '/flow?cho-duyet' },
       { label: 'Ủy quyền duyệt', href: '/flow?muc=uy-quyen', icon: UserRound, match: '/flow?uy-quyen' },
@@ -133,6 +134,7 @@ export const MODULE_NAV_BY_ID: Record<ModuleId, { navLabel: string; nav: NavItem
   qsupply: {
     navLabel: 'Điều hướng',
     nav: [
+      { label: 'Tổng quan', href: '/supply?muc=tong-quan', icon: Home, match: '/supply?tong-quan' },
       { label: 'Hàng hóa & Tồn kho', href: '/supply', icon: Package, match: '/supply' },
       { label: 'Xuất – Nhập – Tồn', href: '/supply?muc=xuat-nhap-ton', icon: Truck, match: '/supply?xuat-nhap-ton' },
       { label: 'Nhà cung cấp', href: '/supply?muc=nha-cung-cap', icon: Building2, match: '/supply?nha-cung-cap' },
@@ -142,6 +144,7 @@ export const MODULE_NAV_BY_ID: Record<ModuleId, { navLabel: string; nav: NavItem
   qasset: {
     navLabel: 'Điều hướng',
     nav: [
+      { label: 'Tổng quan', href: '/assets?muc=tong-quan', icon: Home, match: '/assets?tong-quan' },
       { label: 'Danh sách tài sản', href: '/assets', icon: HardDrive, match: '/assets' },
       { label: 'Khấu hao đường thẳng', href: '/assets?muc=khau-hao', icon: Calculator, match: '/assets?khau-hao' },
       { label: 'Đề xuất từ QFlow', href: '/assets?muc=lien-thong', icon: GitBranch, match: '/assets?lien-thong' },
@@ -150,6 +153,7 @@ export const MODULE_NAV_BY_ID: Record<ModuleId, { navLabel: string; nav: NavItem
   qfinance: {
     navLabel: 'Điều hướng',
     nav: [
+      { label: 'Tổng quan', href: '/finance?muc=tong-quan', icon: Home, match: '/finance?tong-quan' },
       { label: 'Phiếu Thu / Chi', href: '/finance', icon: Receipt, match: '/finance' },
       { label: 'Sổ quỹ & Tài khoản', href: '/finance?muc=tai-khoan', icon: Landmark, match: '/finance?tai-khoan' },
       { label: 'Liên thông chứng từ', href: '/finance?muc=lien-thong', icon: Link2, match: '/finance?lien-thong' },

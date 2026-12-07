@@ -11,6 +11,7 @@ import { Heading } from '@astryxdesign/core/Heading';
 import { HStack } from '@astryxdesign/core/HStack';
 import { MoreMenu } from '@astryxdesign/core/MoreMenu';
 import { ProgressBar } from '@astryxdesign/core/ProgressBar';
+import { SegmentedControl, SegmentedControlItem } from '@astryxdesign/core/SegmentedControl';
 import { Selector } from '@astryxdesign/core/Selector';
 import { Tab, TabList } from '@astryxdesign/core/TabList';
 import { Text } from '@astryxdesign/core/Text';
@@ -24,9 +25,11 @@ import {
   CheckCircle2,
   Clock,
   Flag,
+  GitBranch,
   ListTodo,
   Plus,
 } from 'lucide-react';
+import type { TaskOverviewAnalytics } from '../../features/task/types/task-workspace.types';
 import { EmptyState, KpiGrid, PageHeader } from '../ui';
 import {
   formatDueDate,
@@ -47,6 +50,9 @@ export interface QTaskOverviewProps {
   statDone: number;
   statOverdue: string;
   completionPct: number;
+  analyticsOverview?: TaskOverviewAnalytics | null;
+  currentUserId?: string;
+  currentUserName?: string;
   onCreateTask?: () => void;
   onSelectTask: (task: TaskViewItem) => void;
   onToggleComplete?: (task: TaskViewItem, completed: boolean) => void;
@@ -58,7 +64,8 @@ export interface QTaskOverviewProps {
   permissions?: readonly string[];
 }
 
-type StatusTab = 'all' | 'Cần làm' | 'Đang làm' | 'Hoàn thành';
+type StatusTab = 'all' | 'Cần làm' | 'Đang làm' | 'Chờ duyệt' | 'Hoàn thành';
+type ScopeMode = 'mine' | 'all';
 type PriorityFilter = 'all' | 'Ưu tiên cao' | 'Trung bình' | 'Thấp';
 type SortMode = 'dueDate' | 'priority' | 'status';
 
@@ -91,8 +98,8 @@ function priorityRank(priority?: TaskViewItem['priority']): number {
 }
 
 function statusRank(status: TaskViewItem['status']): number {
-  if (status === 'Đang làm') return 0;
-  if (status === 'Chờ duyệt') return 1;
+  if (status === 'Chờ duyệt') return 0;
+  if (status === 'Đang làm') return 1;
   if (status === 'Cần làm') return 2;
   return 3;
 }
@@ -104,37 +111,65 @@ export function QTaskOverview({
   statDone,
   statOverdue,
   completionPct,
+  analyticsOverview,
+  currentUserId,
+  currentUserName,
   onCreateTask,
   onSelectTask,
   onToggleComplete,
   pendingIds,
   isOverdue,
+  role,
 }: QTaskOverviewProps) {
+  const isManagerial = role === 'DIRECTOR' || role === 'MANAGER';
+  const matchesCurrentUser = React.useCallback(
+    (task: TaskViewItem) => {
+      if (currentUserId && task.assigneeId) return task.assigneeId === currentUserId;
+      if (currentUserName && task.assigneeName) return task.assigneeName === currentUserName;
+      return false;
+    },
+    [currentUserId, currentUserName],
+  );
+
+  const myTasksCount = React.useMemo(
+    () => (currentUserId || currentUserName ? tasks.filter(matchesCurrentUser).length : 0),
+    [tasks, currentUserId, currentUserName, matchesCurrentUser],
+  );
+
+  const [scopeMode, setScopeMode] = React.useState<ScopeMode>('all');
   const [statusTab, setStatusTab] = React.useState<StatusTab>('all');
   const [priorityFilter, setPriorityFilter] = React.useState<PriorityFilter>('all');
   const [sortMode, setSortMode] = React.useState<SortMode>('dueDate');
   const [selectedDate, setSelectedDate] = React.useState<string | null>(null);
 
   const overdueNum = Number(statOverdue) || 0;
-  const pendingApproval = tasks.filter((t) => t.status === 'Chờ duyệt').length;
+  const pendingApproval =
+    analyticsOverview?.byStatus['Chờ duyệt'] ??
+    tasks.filter((t) => t.status === 'Chờ duyệt').length;
+  const blockedCount =
+    analyticsOverview?.blockedCount ??
+    tasks.filter((t) => t.status !== 'Hoàn thành' && (t.blockedByCount ?? 0) > 0).length;
 
   const dueDateSet = React.useMemo(() => {
-    const set = new Set<string>();
+    const set = new Set<string>(analyticsOverview?.dueDates ?? []);
     for (const task of tasks) {
       if (task.dueDate) set.add(task.dueDate);
     }
     return set;
-  }, [tasks]);
+  }, [tasks, analyticsOverview?.dueDates]);
+
+  const scopedTasks = React.useMemo(() => {
+    if (scopeMode === 'mine' && (currentUserId || currentUserName)) {
+      return tasks.filter(matchesCurrentUser);
+    }
+    return tasks;
+  }, [tasks, scopeMode, currentUserId, currentUserName, matchesCurrentUser]);
 
   const filteredTasks = React.useMemo(() => {
-    return tasks
+    return scopedTasks
       .filter((task) => {
-        if (statusTab !== 'all') {
-          if (statusTab === 'Đang làm') {
-            if (task.status !== 'Đang làm' && task.status !== 'Chờ duyệt') return false;
-          } else if (task.status !== statusTab) {
-            return false;
-          }
+        if (statusTab !== 'all' && task.status !== statusTab) {
+          return false;
         }
         if (priorityFilter !== 'all') {
           const normalized = task.priority ?? 'Trung bình';
@@ -161,7 +196,7 @@ export function QTaskOverview({
         if (aDone !== bDone) return aDone - bDone;
         return (a.dueDate || '9999-99-99').localeCompare(b.dueDate || '9999-99-99');
       });
-  }, [tasks, statusTab, priorityFilter, sortMode, selectedDate]);
+  }, [scopedTasks, statusTab, priorityFilter, sortMode, selectedDate]);
 
   const visibleTasks = filteredTasks.slice(0, 6);
 
@@ -172,6 +207,9 @@ export function QTaskOverview({
         const aOver = isOverdue(a) ? 0 : 1;
         const bOver = isOverdue(b) ? 0 : 1;
         if (aOver !== bOver) return aOver - bOver;
+        const aPending = a.status === 'Chờ duyệt' ? 0 : 1;
+        const bPending = b.status === 'Chờ duyệt' ? 0 : 1;
+        if (aPending !== bPending) return aPending - bPending;
         const dateDiff = (a.dueDate || '9999-99-99').localeCompare(b.dueDate || '9999-99-99');
         if (dateDiff !== 0) return dateDiff;
         return priorityRank(a.priority) - priorityRank(b.priority);
@@ -198,6 +236,9 @@ export function QTaskOverview({
         : []),
     ];
   }
+
+  const showBottleneckStrip = isManagerial && (pendingApproval > 0 || blockedCount > 0);
+  const canSwitchScope = Boolean(currentUserId || currentUserName) && (isManagerial || myTasksCount > 0);
 
   return (
     <section aria-label="Tổng quan QTask" {...stylex.props(qtaskStyles.page)}>
@@ -259,11 +300,63 @@ export function QTaskOverview({
             ]}
           />
 
-          {/* ── My Tasks Card ────────────────────────────────────────────── */}
+          {showBottleneckStrip ? (
+            <div role="region" aria-label="Tín hiệu điều hành cần xử lý" {...stylex.props(qtaskStyles.bottleneckStrip)}>
+              <HStack gap={2} vAlign="center" wrap="wrap">
+                <AlertTriangle size={15} strokeWidth={1.8} aria-hidden="true" />
+                <Text size="sm" weight="medium" hasTabularNumbers>
+                  {[
+                    pendingApproval > 0 ? `${pendingApproval} việc đang chờ phê duyệt` : null,
+                    blockedCount > 0 ? `${blockedCount} việc đang bị chặn phụ thuộc` : null,
+                  ]
+                    .filter(Boolean)
+                    .join(' · ')}
+                </Text>
+              </HStack>
+              <HStack gap={2} vAlign="center" wrap="wrap">
+                {pendingApproval > 0 ? (
+                  <Button
+                    size="sm"
+                    variant="secondary"
+                    label="Xem việc chờ duyệt"
+                    onClick={() => {
+                      setScopeMode('all');
+                      setStatusTab('Chờ duyệt');
+                    }}
+                  />
+                ) : null}
+                {blockedCount > 0 ? (
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    as={Link}
+                    href="/workflow"
+                    icon={<GitBranch size={14} strokeWidth={1.6} aria-hidden="true" />}
+                    label="Mở luồng công việc"
+                  />
+                ) : null}
+              </HStack>
+            </div>
+          ) : null}
+
+          {/* ── Tasks Card ───────────────────────────────────────────────── */}
           <Card padding={0} xstyle={qtaskStyles.sectionCard}>
             <div {...stylex.props(qtaskStyles.overviewCardHeader)}>
               <HStack gap={2} vAlign="center" wrap="wrap">
-                <Heading level={2}>Công việc của tôi</Heading>
+                <Heading level={2}>
+                  {scopeMode === 'mine' ? 'Công việc của tôi' : 'Công việc của tôi'}
+                </Heading>
+                {canSwitchScope ? (
+                  <SegmentedControl
+                    label="Phạm vi công việc"
+                    size="sm"
+                    value={scopeMode}
+                    onChange={(val) => setScopeMode(val as ScopeMode)}
+                  >
+                    <SegmentedControlItem value="all" label="Toàn phạm vi" />
+                    <SegmentedControlItem value="mine" label={`Của tôi (${myTasksCount})`} />
+                  </SegmentedControl>
+                ) : null}
                 {selectedDate ? (
                   <span {...stylex.props(qtaskStyles.dateFilterChip)}>
                     <span>{`Ngày ${formatDueDate(selectedDate)}`}</span>
@@ -321,11 +414,21 @@ export function QTaskOverview({
                 value={statusTab}
                 onChange={(val) => setStatusTab(val as StatusTab)}
                 size="sm"
+                role="tablist"
                 aria-label="Lọc nhanh trạng thái công việc"
               >
                 <Tab value="all" label="Tất cả" />
                 <Tab value="Cần làm" label="Cần làm" />
                 <Tab value="Đang làm" label="Đang làm" />
+                <Tab
+                  value="Chờ duyệt"
+                  label="Chờ duyệt"
+                  endContent={
+                    pendingApproval > 0 ? (
+                      <Badge variant="warning" label={String(pendingApproval)} />
+                    ) : undefined
+                  }
+                />
                 <Tab value="Hoàn thành" label="Hoàn thành" />
               </TabList>
             </div>
@@ -339,7 +442,7 @@ export function QTaskOverview({
                   description={
                     selectedDate
                       ? 'Không có đầu việc đến hạn vào ngày đã chọn.'
-                      : 'Thử thay đổi bộ lọc hoặc tạo công việc mới.'
+                      : 'Thử thay đổi bộ lọc hoặc phạm vi hiển thị.'
                   }
                 />
               </div>
@@ -361,7 +464,7 @@ export function QTaskOverview({
                     >
                       <CheckboxInput
                         size="sm"
-                        label={`Hoàn thành ${task.title}`}
+                        label={`Hoàn thành ${task.code}`}
                         isLabelHidden
                         value={isDone}
                         isDisabled={!onToggleComplete || busy}
@@ -398,8 +501,20 @@ export function QTaskOverview({
                       </span>
 
                       <Badge
-                        variant={overdue ? 'error' : getPriorityBadgeVariant(task.priority)}
-                        label={overdue ? 'Quá hạn' : shortPriorityLabel(task.priority)}
+                        variant={
+                          overdue
+                            ? 'error'
+                            : task.status === 'Chờ duyệt'
+                              ? 'warning'
+                              : getPriorityBadgeVariant(task.priority)
+                        }
+                        label={
+                          overdue
+                            ? 'Quá hạn'
+                            : task.status === 'Chờ duyệt'
+                              ? 'Chờ duyệt'
+                              : shortPriorityLabel(task.priority)
+                        }
                       />
 
                       <MoreMenu
@@ -429,10 +544,17 @@ export function QTaskOverview({
             ) : null}
           </Card>
 
-          {/* ── Bottom Analytics Row (Spline + Priority Donut) ───────────── */}
+          {/* ── Bottom Analytics Row (Dual-Series Spline + Server-Authoritative Priority Donut) ── */}
           <div {...stylex.props(qtaskStyles.overviewChartsGrid)}>
-            <OverviewSplineChart tasks={tasks} />
-            <OverviewPriorityDonut tasks={tasks} />
+            <OverviewSplineChart
+              tasks={tasks}
+              serverDailySeries={analyticsOverview?.dailySeries}
+            />
+            <OverviewPriorityDonut
+              tasks={tasks}
+              serverByPriority={analyticsOverview?.byPriority}
+              serverTotal={analyticsOverview?.total}
+            />
           </div>
         </div>
 

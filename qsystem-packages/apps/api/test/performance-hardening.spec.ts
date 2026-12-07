@@ -287,6 +287,13 @@ describe('Section 3 Performance, Data Consistency & Unified RLS Hardening', () =
             if (by[0] === 'priority') {
               return [{ priority: 'HIGH', _count: { _all: 5 } }];
             }
+            if (by[0] === 'dueDate') {
+              const todayStr = new Date().toISOString().slice(0, 10);
+              return [
+                { dueDate: todayStr, status: 'Hoàn thành', _count: { _all: 2 } },
+                { dueDate: todayStr, status: 'Đang làm', _count: { _all: 1 } },
+              ];
+            }
             if (by[0] === 'assigneeId' && !where) {
               return [
                 { assigneeId: 'u-1', assigneeName: 'Nguyen An', _count: { _all: 4 } },
@@ -295,7 +302,9 @@ describe('Section 3 Performance, Data Consistency & Unified RLS Hardening', () =
             }
             return [{ assigneeId: 'u-1', assigneeName: 'Nguyen An', _count: { _all: 2 } }];
           }),
-          count: vi.fn(async () => 1),
+          count: vi.fn(async ({ where }: { where?: { blockedBy?: unknown } }) =>
+            where?.blockedBy ? 2 : 1,
+          ),
           findMany: vi.fn(async () => [
             // Completed 2 months ago, edited today -> MUST count in 2 months ago, NOT this month!
             {
@@ -322,6 +331,9 @@ describe('Section 3 Performance, Data Consistency & Unified RLS Hardening', () =
       expect(res.completionRate).toBe(60);
       expect(res.completedThisMonth).toBe(1); // Old completed task edited today did NOT pollute this month!
       expect(res.overdue).toBe(1);
+      expect(res.blockedCount).toBe(2);
+      expect(res.dailySeries.length).toBeGreaterThanOrEqual(7);
+      expect(res.dueDates.length).toBeGreaterThanOrEqual(1);
       // Same display name with different assigneeIds kept distinct by assigneeId
       expect(res.workload).toHaveLength(2);
       expect(res.workload[0].assigneeId).toBe('u-1');
