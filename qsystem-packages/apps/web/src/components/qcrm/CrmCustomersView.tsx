@@ -904,41 +904,6 @@ export function CrmCustomersView({
         }
       />
 
-      <KpiGrid
-        ariaLabel="Thống kê khách hàng"
-        items={[
-          {
-            id: 'total-customers',
-            label: 'Tổng khách hàng',
-            value: formatViCount(customers.length),
-            note: 'Hồ sơ đang lưu trong hệ thống',
-            icon: <Users size={16} strokeWidth={1.75} aria-hidden="true" />,
-          },
-          {
-            id: 'enterprise-customers',
-            label: 'Doanh nghiệp',
-            value: formatViCount(enterpriseCount),
-            note: 'Khách hàng tổ chức',
-            icon: <Building2 size={16} strokeWidth={1.75} aria-hidden="true" />,
-          },
-          {
-            id: 'individual-customers',
-            label: 'Cá nhân',
-            value: formatViCount(individualCount),
-            note: 'Khách hàng cá nhân',
-            icon: <User size={16} strokeWidth={1.75} aria-hidden="true" />,
-          },
-          {
-            id: 'active-care',
-            label: 'Đang chăm sóc',
-            value: formatViCount(activeCareCount),
-            note: 'Khách hàng đã ký hoặc duy trì',
-            tone: 'success',
-            icon: <UserCheck size={16} strokeWidth={1.75} aria-hidden="true" />,
-          },
-        ]}
-      />
-
       <div {...stylex.props(qcrmStyles.splitBody)}>
         <div {...stylex.props(qcrmStyles.splitMain)}>
           <Card padding={0} xstyle={qcrmStyles.sectionCard}>

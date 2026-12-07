@@ -405,42 +405,6 @@ export function AssetWorkspace() {
         ) : null}
       </TabList>
 
-      <KpiGrid
-        ariaLabel="Tổng quan quản lý tài sản"
-        items={[
-          {
-            id: 'total-assets',
-            label: 'Tổng số tài sản',
-            value: String(summary.totalCount),
-            note: `${summary.assignedCount} đang cấp phát · ${summary.availableCount} sẵn sàng`,
-            icon: <HardDrive size={16} strokeWidth={1.6} aria-hidden="true" />,
-          },
-          {
-            id: 'total-cost',
-            label: 'Tổng nguyên giá',
-            value: formatAssetVnd(summary.totalCostVnd),
-            note: 'Toàn bộ tài sản đang quản lý',
-            icon: <Calculator size={16} strokeWidth={1.6} aria-hidden="true" />,
-          },
-          {
-            id: 'acc-dep',
-            label: 'Khấu hao lũy kế',
-            value: formatAssetVnd(summary.totalAccumulatedDepreciationVnd),
-            note: 'Phương pháp đường thẳng theo tháng',
-            tone: 'warning',
-            icon: <Wrench size={16} strokeWidth={1.6} aria-hidden="true" />,
-          },
-          {
-            id: 'nbv',
-            label: 'Giá trị còn lại (NBV)',
-            value: formatAssetVnd(summary.totalNetBookValueVnd),
-            note: `${summary.maintenanceCount} tài sản đang bảo trì`,
-            tone: 'success',
-            icon: <CheckCircle2 size={16} strokeWidth={1.6} aria-hidden="true" />,
-          },
-        ]}
-      />
-
       {loadError ? (
         <ErrorState title="Không tải được phân hệ QAsset" description={loadError} onRetry={() => void loadAll()} />
       ) : loading ? (

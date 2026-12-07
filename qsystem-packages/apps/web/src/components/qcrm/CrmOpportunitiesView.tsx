@@ -765,54 +765,6 @@ export function CrmOpportunitiesView({
         }
       />
 
-      <KpiGrid
-        ariaLabel="Thống kê cơ hội bán hàng"
-        items={[
-          {
-            id: 'open-deals',
-            label: 'Cơ hội đang mở',
-            value: formatViCount(openDeals.length),
-            note: 'Trên 4 giai đoạn đang xử lý',
-            icon: <Target size={16} strokeWidth={1.75} aria-hidden="true" />,
-          },
-          {
-            id: 'open-pipeline',
-            label: 'Giá trị pipeline đang mở',
-            value: formatVndCompact(openPipelineVnd),
-            note: (
-              <Text type="supporting" color="secondary" hasTabularNumbers>
-                {formatVnd(openPipelineVnd)}
-              </Text>
-            ),
-            tone: 'info',
-            icon: <Banknote size={16} strokeWidth={1.75} aria-hidden="true" />,
-          },
-          {
-            id: 'weighted-pipeline',
-            label: 'Giá trị theo xác suất',
-            value: formatVndCompact(weightedPipelineVnd),
-            note: (
-              <Text type="supporting" color="secondary" hasTabularNumbers>
-                {formatVnd(weightedPipelineVnd)}
-              </Text>
-            ),
-            icon: <TrendingUp size={16} strokeWidth={1.75} aria-hidden="true" />,
-          },
-          {
-            id: 'won-deals',
-            label: 'Chốt thành công',
-            value: formatViCount(wonDeals.length),
-            note: (
-              <Text type="supporting" color="secondary" hasTabularNumbers>
-                {formatVndCompact(wonRevenueVnd)}
-              </Text>
-            ),
-            tone: 'success',
-            icon: <CheckCircle2 size={16} strokeWidth={1.75} aria-hidden="true" />,
-          },
-        ]}
-      />
-
       <div {...stylex.props(qcrmStyles.splitBody)}>
         <div {...stylex.props(qcrmStyles.splitMain)}>
           <Card padding={0} xstyle={qcrmStyles.sectionCard}>

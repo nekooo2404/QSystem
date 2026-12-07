@@ -464,46 +464,6 @@ export function QhrmPayroll({ me }: QhrmPayrollProps) {
         description="Kiểm tra dữ liệu chấm công, hợp đồng, phụ cấp và bảo hiểm trước khi lập bảng lương."
       />
 
-      {period ? (
-        <KpiGrid
-          ariaLabel={`Tổng hợp kỳ lương tháng ${month}`}
-          items={[
-            {
-              id: 'payroll-gross',
-              label: 'Tổng quỹ lương (Gross)',
-              value: formatVnd(totals.gross),
-              note: `${payslips.length} nhân sự · ${period.standardWorkDays} ngày công chuẩn`,
-              icon: <Banknote size={16} strokeWidth={1.6} />,
-              tone: 'accent',
-            },
-            {
-              id: 'payroll-net',
-              label: 'Tổng thực lĩnh (Net)',
-              value: formatVnd(totals.net),
-              note: 'Sau BHXH/BHYT/BHTN & thuế TNCN',
-              icon: <CheckSquare size={16} strokeWidth={1.6} />,
-              tone: 'success',
-            },
-            {
-              id: 'payroll-er-ins',
-              label: 'BH phần doanh nghiệp (21.5%)',
-              value: formatVnd(totals.erIns),
-              note: 'BHXH 17.5% · BHYT 3% · BHTN 1%',
-              icon: <ShieldCheck size={16} strokeWidth={1.6} />,
-              tone: 'info',
-            },
-            {
-              id: 'payroll-pit',
-              label: 'Tổng thuế TNCN khấu trừ',
-              value: formatVnd(totals.pit),
-              note: 'Biểu thuế lũy tiến 7 bậc (5%–35%)',
-              icon: <Calculator size={16} strokeWidth={1.6} />,
-              tone: 'warning',
-            },
-          ]}
-        />
-      ) : null}
-
       <Card padding={0}>
         <div
           style={{

@@ -164,16 +164,6 @@ export function HrmMonthlyTimesheetPanel() {
         </div>
       </Card>
 
-      <KpiGrid
-        ariaLabel="Tổng hợp bảng công tháng"
-        items={[
-          { id: 'ts-staff', label: 'Nhân sự theo dõi', value: rows.length, note: `Tháng ${month}` },
-          { id: 'ts-days', label: 'Tổng ngày công', value: totalPresent, note: `Chuẩn ${standardWorkDays} ngày/người` },
-          { id: 'ts-late', label: 'Lượt đi muộn', value: totalLate, note: 'Tính sau phút ân hạn' },
-          { id: 'ts-ot', label: 'Giờ OT đã duyệt', value: `${totalOt}h`, note: `Quy đổi: ${totalOtWeighted}h` },
-        ]}
-      />
-
       <Card padding={0}>
         {loading ? (
           <div {...stylex.props(qhrmStyles.paddedBox)}>

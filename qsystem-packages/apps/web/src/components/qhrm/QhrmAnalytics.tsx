@@ -294,52 +294,6 @@ export function QhrmAnalytics({ me }: QhrmAnalyticsProps) {
           />
         ) : (
           <div style={{ display: 'grid', gap: 16 }}>
-            {/* Top Executive KPIs */}
-            <KpiGrid
-              ariaLabel="Chỉ số nhân sự cốt lõi"
-              items={[
-                {
-                  id: 'ana-staff',
-                  label: 'Nhân sự đang hoạt động',
-                  value: `${data.headcount.active}/${data.headcount.total}`,
-                  note: `${data.contracts.activeTotal} HĐLĐ hiệu lực · ${data.contracts.expiringSoon30Days.length} sắp hết hạn`,
-                  icon: <Users size={16} strokeWidth={1.6} />,
-                  tone: 'accent',
-                },
-                {
-                  id: 'ana-payroll',
-                  label: `Quỹ lương Gross (${data.month})`,
-                  value: data.payroll.current
-                    ? formatVnd(data.payroll.current.totalGrossVnd)
-                    : 'Chưa tính',
-                  note: data.payroll.current
-                    ? `Net: ${formatVnd(data.payroll.current.totalNetVnd)} · ${HRM_PAYROLL_STATUS_LABELS[data.payroll.current.status]}`
-                    : 'Chưa khởi tạo kỳ lương tháng này',
-                  icon: <Banknote size={16} strokeWidth={1.6} />,
-                  tone: 'info',
-                },
-                {
-                  id: 'ana-recruit',
-                  label: 'Tuyển dụng & Hội nhập',
-                  value: `${data.recruitment.openJobs} vị trí mở`,
-                  note: `${data.recruitment.totalCandidates} ứng viên · ${data.recruitment.hiredCount} đã tuyển · TB hội nhập ${data.recruitment.avgOnboardingProgressPct}%`,
-                  icon: <Briefcase size={16} strokeWidth={1.6} />,
-                  tone: 'info',
-                },
-                {
-                  id: 'ana-perf',
-                  label: 'Hiệu suất & Đào tạo',
-                  value:
-                    data.performanceAndTraining.avgFinalScore !== null
-                      ? `${data.performanceAndTraining.avgFinalScore}/100`
-                      : 'Chưa có điểm',
-                  note: `${data.performanceAndTraining.openCourses} khóa học mở · ${data.performanceAndTraining.certificatesIssued} chứng nhận`,
-                  icon: <Award size={16} strokeWidth={1.6} />,
-                  tone: 'success',
-                },
-              ]}
-            />
-
             {/* Row 1: Department Structure & Contract Breakdown */}
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(280px, 100%), 1fr))', gap: 16 }}>
               <Card padding={4}>
@@ -631,42 +585,6 @@ export function QhrmAnalytics({ me }: QhrmAnalyticsProps) {
       ) : (
         /* ==================== TAB 2: DATA RETENTION GOVERNANCE (DIRECTOR) ==================== */
         <div {...stylex.props(qhrmStyles.stackLg)}>
-          <KpiGrid
-            ariaLabel="Thống kê lưu trữ và xóa dữ liệu"
-            items={[
-              {
-                id: 'gov-trash',
-                label: 'Bài viết trong Thùng rác (30 ngày)',
-                value: gov?.trashedPostsCount ?? data?.retention.trashedPostsCount ?? 0,
-                note: `${gov?.expiredTrashCount ?? data?.retention.expiredTrashCount ?? 0} mục quá hạn cần dọn`,
-              },
-              {
-                id: 'gov-del',
-                label: 'Tài khoản chờ xóa (30 ngày)',
-                value:
-                  gov?.users.filter((u) => u.deletionScheduledFor !== null).length ??
-                  data?.retention.pendingAccountDeletions ??
-                  0,
-                note: 'Người dùng có thể hủy trong 30 ngày',
-              },
-              {
-                id: 'gov-hold',
-                label: 'Đang lưu giữ pháp lý',
-                value:
-                  gov?.users.filter((u) => u.legalHold).length ??
-                  data?.retention.legalHoldUsersCount ??
-                  0,
-                note: 'Tạm hoãn xóa khi có khiếu nại/an ninh',
-              },
-              {
-                id: 'gov-audit',
-                label: 'Nhật ký xử lý xóa/xuất dữ liệu',
-                value: gov?.recentAuditLogs.length ?? 0,
-                note: 'Ghi nhận đầy đủ trong nhật ký kiểm tra',
-              },
-            ]}
-          />
-
           <Card padding={4}>
             <div {...stylex.props(qhrmStyles.rowBetweenWrap)}>
               <VStack gap={0.5}>

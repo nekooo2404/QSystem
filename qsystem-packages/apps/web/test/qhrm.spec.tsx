@@ -374,16 +374,13 @@ describe('QhrmDirectory & QHRM modules', () => {
     // Verify Employee cannot approve/reject directly
     expect(screen.queryByRole('button', { name: /^Duyệt đơn/ })).toBeNull();
 
-    // Verify leave balance cards (initial seed: 12 entitled, 2 used, 0 pending, 10 remaining)
-    const balanceRegion = screen.getByLabelText('Quỹ ngày phép của bạn');
-    expect(within(balanceRegion).getByText('12 ngày')).toBeInTheDocument();
-    expect(within(balanceRegion).getByText('2 ngày')).toBeInTheDocument();
-    expect(within(balanceRegion).getByText('0 ngày')).toBeInTheDocument();
-    expect(within(balanceRegion).getByText('10 ngày')).toBeInTheDocument();
+    // Top KPI strip is reserved for Overview only; team leave balance table shows detailed balances
+    expect(screen.queryByLabelText('Quỹ ngày phép của bạn')).toBeNull();
 
     // Expand team leave balances
     await user.click(screen.getByRole('button', { name: /Quỹ phép nhân sự/ }));
-    expect(await screen.findByRole('table', { name: 'Bảng quỹ ngày phép nhân sự' })).toBeInTheDocument();
+    const balanceTable = await screen.findByRole('table', { name: 'Bảng quỹ ngày phép nhân sự' });
+    expect(balanceTable).toBeInTheDocument();
 
     // Open + Gửi đơn nghỉ phép modal
     await user.click(screen.getByRole('button', { name: /Gửi đơn nghỉ phép/ }));
@@ -407,9 +404,8 @@ describe('QhrmDirectory & QHRM modules', () => {
     await user.type(within(modal).getByLabelText(/Lý do nghỉ phép/), 'Nghỉ phép khám sức khỏe');
     await user.click(within(modal).getByRole('button', { name: 'Gửi đơn nghỉ phép' }));
 
-    // Pending days incremented from 0 -> 1, remaining 10 -> 9
-    expect(within(balanceRegion).getByText('1 ngày')).toBeInTheDocument();
-    expect(within(balanceRegion).getByText('9 ngày')).toBeInTheDocument();
+    // Pending days incremented from 0 -> 1, remaining 10 -> 9 in team balance table
+    expect(within(balanceTable).getAllByText('9 ngày').length).toBeGreaterThanOrEqual(1);
     expect(
       (await screen.findAllByText(/Đã gửi đơn nghỉ phép NP-1005/)).length,
     ).toBeGreaterThanOrEqual(1);

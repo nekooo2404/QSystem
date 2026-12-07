@@ -864,42 +864,6 @@ export function MyTasksView() {
         }
       />
 
-      <TaskSummaryStrip
-        ariaLabel="Thống kê công việc của tôi"
-        items={[
-          {
-            id: 'assigned',
-            label: 'Được giao',
-            value: totalCount,
-            icon: <ListTodo size={14} strokeWidth={1.7} />,
-            tone: 'accent',
-          },
-          {
-            id: 'today',
-            label: 'Cần làm hôm nay',
-            value: todayCount,
-            note: todayCount === 0 ? 'Không có hạn hôm nay' : 'Đến hạn hôm nay',
-            icon: <Calendar size={14} strokeWidth={1.7} />,
-            tone: 'info',
-          },
-          {
-            id: 'overdue',
-            label: 'Quá hạn',
-            value: overdueCount,
-            note: overdueCount > 0 ? 'Cần ưu tiên' : 'Đúng tiến độ',
-            icon: <AlertTriangle size={14} strokeWidth={1.7} />,
-            tone: overdueCount > 0 ? 'error' : 'neutral',
-          },
-          {
-            id: 'done-week',
-            label: 'Hoàn thành tuần này',
-            value: doneCount,
-            icon: <CheckSquare size={14} strokeWidth={1.7} />,
-            tone: 'success',
-          },
-        ]}
-      />
-
       {loadError ? (
         <ErrorState
           title="Không tải được công việc của tôi"

@@ -166,47 +166,6 @@ export function QTaskAnalyticsView() {
         />
       ) : (
         <>
-          <KpiGrid
-            ariaLabel="Chỉ số phân tích hiệu suất"
-            items={[
-              {
-                id: 'completed-month',
-                label: 'Hoàn thành tháng này',
-                value: data?.completedThisMonth ?? 0,
-                delta: hasVerifiedDelta
-                  ? `${doneDelta >= 0 ? '+' : ''}${doneDelta} so với tháng trước`
-                  : undefined,
-                note: `Tổng đã xong: ${doneCount}/${totalTasks} việc (${data?.completionRate ?? 0}%)`,
-                icon: <CheckSquare size={16} strokeWidth={1.6} />,
-                tone: hasVerifiedDelta ? (trendUp ? 'success' : 'warning') : 'success',
-              },
-              {
-                id: 'total-tasks',
-                label: 'Tổng công việc',
-                value: totalTasks,
-                note: `${pendingApprovalCount} việc đang chờ duyệt`,
-                icon: <ListTodo size={16} strokeWidth={1.6} />,
-                tone: 'accent',
-              },
-              {
-                id: 'active-members',
-                label: 'Thành viên có việc',
-                value: workload.length,
-                note: 'Có công việc được phân công',
-                icon: <Users size={16} strokeWidth={1.6} />,
-                tone: 'info',
-              },
-              {
-                id: 'overdue',
-                label: 'Quá hạn',
-                value: data?.overdue ?? 0,
-                note: data && data.overdue > 0 ? 'Cần ưu tiên xử lý' : 'Không có việc quá hạn',
-                icon: <AlertTriangle size={16} strokeWidth={1.6} />,
-                tone: data && data.overdue > 0 ? 'error' : 'neutral',
-              },
-            ]}
-          />
-
           <div {...stylex.props(qtaskStyles.analyticsGrid)}>
             <Card padding={5} xstyle={qtaskStyles.sectionCard}>
               <VStack gap={4}>

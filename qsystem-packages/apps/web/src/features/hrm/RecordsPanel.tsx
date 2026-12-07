@@ -53,15 +53,6 @@ export function RecordsPanel({me,departments,onProfile}:{me:MeResponse;departmen
   const signing=data.contracts.find(c=>c.id===signingContract);
   return <VStack gap={4}>
     <PageHeader title="Hợp đồng & quyết định" actions={<Button label="Làm mới" variant="secondary" onClick={reload}/>}/>
-    <KpiGrid
-      ariaLabel="Tổng quan hợp đồng và quyết định"
-      items={[
-        { id: 'active', label: 'Đang hiệu lực', value: data.contracts.filter(c=>c.displayStatus==='ACTIVE').length, tone: 'success' },
-        { id: 'expiring', label: 'Sắp hết hạn 30 ngày', value: data.contracts.filter(c=>c.alert==='EXPIRING').length, tone: 'warning' },
-        { id: 'pending', label: 'Cần phê duyệt', value: data.contracts.filter(c=>c.status==='SUBMITTED').length+data.decisions.filter(d=>d.status==='SUBMITTED').length, tone: 'info' },
-        { id: 'approved', label: 'Chờ ký', value: data.contracts.filter(c=>c.status==='APPROVED').length, tone: 'accent' },
-      ]}
-    />
     <TabList value={tab} onChange={v=>{setTab(v);setStatus('ALL');setSearch('');}} hasDivider size="sm">
       <Tab value="contracts" label="Hợp đồng"/><Tab value="decisions" label="Quyết định"/><Tab value="alerts" label="Cảnh báo"/>
     </TabList>

@@ -383,53 +383,6 @@ export function QhrmAttendance({
         </div>
       </Card>
 
-      <KpiGrid
-        ariaLabel="Thống kê chấm công"
-        columns={{ minWidth: 210, max: 4 }}
-        items={[
-          {
-            id: 'on-time',
-            label: 'Đúng giờ',
-            value: onTimeCount,
-            note: (
-              <Text type="supporting" color="secondary" hasTabularNumbers>
-                {`Vào ca trước ${SHIFT_START_HM}`}
-              </Text>
-            ),
-            icon: <CheckSquare size={16} strokeWidth={1.6} />,
-            tone: 'success',
-          },
-          {
-            id: 'late',
-            label: 'Đi muộn',
-            value: lateCount,
-            note: (
-              <Text type="supporting" color="secondary" hasTabularNumbers>
-                {`Giờ vào sau ${SHIFT_START_HM}`}
-              </Text>
-            ),
-            icon: <Clock size={16} strokeWidth={1.6} />,
-            tone: lateCount > 0 ? 'error' : 'neutral',
-          },
-          {
-            id: 'leave',
-            label: 'Đang nghỉ phép',
-            value: leaveCount,
-            note: 'Đơn nghỉ đã duyệt',
-            icon: <Calendar size={16} strokeWidth={1.6} />,
-            tone: 'info',
-          },
-          {
-            id: 'total-hours',
-            label: 'Tổng giờ công',
-            value: formatWorkedHoursSum(totalHours),
-            note: `Chưa chấm công: ${unrecordedCount}`,
-            icon: <BarChart3 size={16} strokeWidth={1.6} />,
-            tone: 'accent',
-          },
-        ]}
-      />
-
       <div {...stylex.props(qhrmStyles.splitBody)}>
         <div {...stylex.props(qhrmStyles.splitMain)}>
           <Card padding={0} xstyle={qhrmStyles.sectionCard}>

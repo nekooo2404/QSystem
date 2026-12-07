@@ -629,42 +629,6 @@ export function TaskWorkflowCanvas({
         />
       ) : null}
 
-      <KpiGrid
-        ariaLabel="Tổng quan sơ đồ workflow QTask"
-        items={[
-          {
-            id: 'wf-nodes',
-            label: 'Nút công việc',
-            value: String(graph.stats.taskCount),
-            note: `${graph.stats.doneCount} đã hoàn thành`,
-            icon: <GitBranch size={16} strokeWidth={1.6} aria-hidden="true" />,
-          },
-          {
-            id: 'wf-edges',
-            label: 'Liên kết luồng',
-            value: String(graph.stats.explicitEdgeCount + graph.stats.suggestedEdgeCount),
-            note: `${graph.stats.explicitEdgeCount} phụ thuộc thật · ${graph.stats.suggestedEdgeCount} tự động đề xuất`,
-            icon: <Link2 size={16} strokeWidth={1.6} aria-hidden="true" />,
-          },
-          {
-            id: 'wf-blocked',
-            label: 'Nút đang bị chặn',
-            value: String(graph.stats.blockedCount),
-            note: 'Chờ công việc tiên quyết hoàn tất',
-            tone: graph.stats.blockedCount > 0 ? 'warning' : 'neutral',
-            icon: <ShieldCheck size={16} strokeWidth={1.6} aria-hidden="true" />,
-          },
-          {
-            id: 'wf-overdue',
-            label: 'Cảnh báo quá hạn',
-            value: String(graph.stats.overdueCount),
-            note: 'Nút thắt cần ưu tiên xử lý',
-            tone: graph.stats.overdueCount > 0 ? 'error' : 'success',
-            icon: <AlertTriangle size={16} strokeWidth={1.6} aria-hidden="true" />,
-          },
-        ]}
-      />
-
       <Card padding={0} xstyle={s.toolbarCard}>
         <div {...stylex.props(s.toolbarRow)}>
           <TabList

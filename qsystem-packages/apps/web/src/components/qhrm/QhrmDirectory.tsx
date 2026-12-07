@@ -1511,54 +1511,6 @@ export function QhrmDirectory({ me }: { me: MeResponse }) {
         }
       />
 
-      <KpiGrid
-        ariaLabel="Thống kê nhân sự"
-        items={[
-          {
-            id: 'total-staff',
-            label: 'Tổng nhân sự',
-            value: totalStaffStat,
-            note: (
-              <Text type="supporting" color="secondary" hasTabularNumbers>
-                {totalDeptStat === 0
-                  ? 'Trong toàn công ty'
-                  : `Trên ${totalDeptStat} phòng ban hoạt động`}
-              </Text>
-            ),
-            icon: <Users size={16} strokeWidth={1.6} />,
-            tone: 'accent',
-          },
-          {
-            id: 'total-depts',
-            label: 'Phòng ban',
-            value: totalDeptStat,
-            note: totalDeptStat === 0 ? 'Chưa có phòng ban' : 'Cơ cấu đang hoạt động',
-            icon: <Building2 size={16} strokeWidth={1.6} />,
-            tone: 'info',
-          },
-          {
-            id: 'active-staff',
-            label: 'Đang làm việc',
-            value: activeStaffStat,
-            note: (
-              <Text type="supporting" color="secondary" hasTabularNumbers>
-                {activePctLabel}
-              </Text>
-            ),
-            icon: <CheckSquare size={16} strokeWidth={1.6} />,
-            tone: 'success',
-          },
-          {
-            id: 'leave-staff',
-            label: 'Đang nghỉ phép',
-            value: leaveStaffStat,
-            note: 'Trong ngày hôm nay',
-            icon: <Calendar size={16} strokeWidth={1.6} />,
-            tone: leaveStaffStat > 0 ? 'warning' : 'neutral',
-          },
-        ]}
-      />
-
       <div {...stylex.props(qhrmStyles.directoryGrid)}>
         <aside aria-label="Phòng ban" {...stylex.props(qhrmStyles.deptAside)}>
           <Card padding={4} xstyle={qhrmStyles.deptSidebar}>

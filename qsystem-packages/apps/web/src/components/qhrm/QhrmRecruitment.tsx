@@ -508,36 +508,6 @@ export function QhrmRecruitment({ me, users, departments }: QhrmRecruitmentProps
 
       {activeTab === 'recruitment' ? (
         <div style={{ display: 'grid', gap: 16 }}>
-          <KpiGrid
-            ariaLabel="Thống kê tuyển dụng"
-            items={[
-              {
-                id: 'rec-open',
-                label: 'Vị trí đang tuyển',
-                value: openJobsCount,
-                note: `Tổng ${jobs.length} tin tuyển dụng`,
-              },
-              {
-                id: 'rec-cand',
-                label: 'Tổng hồ sơ ứng viên',
-                value: candidates.length,
-                note: 'Toàn bộ quy trình tuyển dụng',
-              },
-              {
-                id: 'rec-pipe',
-                label: 'Đang phỏng vấn / Đề nghị',
-                value: activePipelineCount,
-                note: 'Cần theo sát tiến độ',
-              },
-              {
-                id: 'rec-hired',
-                label: 'Đã tuyển thành công',
-                value: hiredCount,
-                note: 'Sẵn sàng tạo kế hoạch hội nhập',
-              },
-            ]}
-          />
-
           {/* Job Postings Section */}
           <Card padding={4}>
             <div
@@ -1000,36 +970,6 @@ export function QhrmRecruitment({ me, users, departments }: QhrmRecruitmentProps
       ) : (
         /* ==================== TAB 2: ONBOARDING & OFFBOARDING ==================== */
         <div style={{ display: 'grid', gap: 16 }}>
-          <KpiGrid
-            ariaLabel="Tổng quan hội nhập và bàn giao nhân sự"
-            items={[
-              {
-                id: 'ob-total',
-                label: 'Tổng kế hoạch',
-                value: plans.length,
-                note: 'Hội nhập & Bàn giao',
-              },
-              {
-                id: 'ob-prog',
-                label: 'Đang triển khai',
-                value: inProgressPlansCount,
-                note: 'Cần hoàn tất danh mục công việc',
-              },
-              {
-                id: 'ob-done',
-                label: 'Đã hoàn tất',
-                value: completedPlansCount,
-                note: '100% đầu việc hoàn thành',
-              },
-              {
-                id: 'ob-avg',
-                label: 'Tiến độ trung bình',
-                value: `${avgProgressPct}%`,
-                note: 'Trên toàn bộ kế hoạch',
-              },
-            ]}
-          />
-
           <Card padding={4}>
             <div
               style={{

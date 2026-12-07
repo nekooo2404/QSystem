@@ -382,42 +382,6 @@ export function FinanceWorkspace() {
         />
       </TabList>
 
-      <KpiGrid
-        ariaLabel="Tổng quan sổ quỹ và dòng tiền"
-        items={[
-          {
-            id: 'total-balance',
-            label: 'Tổng số dư hiện tại',
-            value: formatFinanceVnd(accountSummary.totalBalanceVnd),
-            note: `Tiền mặt: ${formatFinanceVnd(accountSummary.cashBalanceVnd)} · Ngân hàng: ${formatFinanceVnd(accountSummary.bankBalanceVnd)}`,
-            icon: <Wallet size={16} strokeWidth={1.6} aria-hidden="true" />,
-          },
-          {
-            id: 'total-receipts',
-            label: 'Tổng thu đã ghi sổ',
-            value: formatFinanceVnd(voucherSummary.postedReceiptsVnd),
-            note: 'Phiếu thu đã hạch toán vào quỹ',
-            tone: 'success',
-            icon: <ArrowDownLeft size={16} strokeWidth={1.6} aria-hidden="true" />,
-          },
-          {
-            id: 'total-payments',
-            label: 'Tổng chi đã ghi sổ',
-            value: formatFinanceVnd(voucherSummary.postedPaymentsVnd),
-            note: 'Phiếu chi đã hạch toán ra quỹ',
-            tone: 'warning',
-            icon: <ArrowUpRight size={16} strokeWidth={1.6} aria-hidden="true" />,
-          },
-          {
-            id: 'net-cashflow',
-            label: 'Dòng tiền thuần',
-            value: formatFinanceVnd(voucherSummary.netCashflowVnd),
-            note: `${voucherSummary.pendingCount} chứng từ chờ duyệt / ghi sổ`,
-            icon: <Banknote size={16} strokeWidth={1.6} aria-hidden="true" />,
-          },
-        ]}
-      />
-
       {loadError ? (
         <ErrorState title="Không tải được phân hệ QFinance" description={loadError} onRetry={() => void loadAll()} />
       ) : loading ? (

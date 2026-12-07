@@ -347,59 +347,6 @@ export function CrmReportsView({
         }
       />
 
-      <KpiGrid
-        ariaLabel="Chỉ số báo cáo theo kỳ"
-        columns={{ minWidth: 210, max: 4 }}
-        items={[
-          {
-            id: 'report-open-pipeline',
-            label: 'Giá trị pipeline đang mở',
-            value: formatVndCompact(openPipelineVnd),
-            note: (
-              <Text type="supporting" color="secondary" hasTabularNumbers>
-                {`${formatViCount(openOpps.length)} cơ hội đang mở · ${formatVnd(openPipelineVnd)}`}
-              </Text>
-            ),
-            tone: 'info',
-            icon: <Banknote size={16} strokeWidth={1.75} aria-hidden="true" />,
-          },
-          {
-            id: 'report-won-revenue',
-            label: 'Doanh thu đã chốt thành công',
-            value: formatVndCompact(wonRevenueVnd),
-            note: (
-              <Text type="supporting" color="secondary" hasTabularNumbers>
-                {`${formatViCount(wonOpps.length)} cơ hội chốt · ${formatVnd(wonRevenueVnd)}`}
-              </Text>
-            ),
-            tone: 'success',
-            icon: <TrendingUp size={16} strokeWidth={1.75} aria-hidden="true" />,
-          },
-          {
-            id: 'report-win-rate',
-            label: 'Tỷ lệ thắng cơ hội',
-            value: `${winRatePct}%`,
-            note: (
-              <Text type="supporting" color="secondary" hasTabularNumbers>
-                {`${formatViCount(wonOpps.length)} thắng / ${formatViCount(closedCount)} đã đóng`}
-              </Text>
-            ),
-            icon: <Award size={16} strokeWidth={1.75} aria-hidden="true" />,
-          },
-          {
-            id: 'report-avg-deal',
-            label: 'Giá trị trung bình mỗi cơ hội',
-            value: formatVndCompact(avgDealValueVnd),
-            note: (
-              <Text type="supporting" color="secondary" hasTabularNumbers>
-                {`Trên ${formatViCount(scopedOpportunities.length)} cơ hội trong kỳ`}
-              </Text>
-            ),
-            icon: <Target size={16} strokeWidth={1.75} aria-hidden="true" />,
-          },
-        ]}
-      />
-
       <Card padding={0} xstyle={qcrmStyles.sectionCard}>
         <div {...stylex.props(qcrmStyles.cardHeadBar)}>
           <div>

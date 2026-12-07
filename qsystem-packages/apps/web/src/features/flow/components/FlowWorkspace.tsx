@@ -620,8 +620,6 @@ export function FlowWorkspace() {
         />
       </TabList>
 
-      <KpiGrid items={kpiItems} ariaLabel="Tổng quan quy trình và đơn từ" />
-
       <div id={panelId} role="tabpanel">
         {activeMuc === 'don-cua-toi' || activeMuc === 'cho-duyet' ? (
           <Card padding={0} xstyle={flowStyles.sectionCard}>

@@ -295,44 +295,6 @@ export function QhrmLeave({
         <HrmHolidaysPanel me={me} />
       ) : (
         <>
-          <KpiGrid
-            ariaLabel="Quỹ ngày phép của bạn"
-        items={[
-          {
-            id: 'entitled',
-            label: 'Phép năm được cấp',
-            value: `${myBalance.entitledDays} ngày`,
-            note: 'Định mức hiện hành',
-            icon: <Calendar size={16} strokeWidth={1.6} />,
-            tone: 'accent',
-          },
-          {
-            id: 'used',
-            label: 'Đã sử dụng',
-            value: `${myBalance.usedDays} ngày`,
-            note: 'Đơn đã được duyệt',
-            icon: <CheckSquare size={16} strokeWidth={1.6} />,
-            tone: 'info',
-          },
-          {
-            id: 'pending',
-            label: 'Đang chờ duyệt',
-            value: `${myBalance.pendingDays} ngày`,
-            note: 'Đang xử lý',
-            icon: <Clock size={16} strokeWidth={1.6} />,
-            tone: myBalance.pendingDays > 0 ? 'warning' : 'neutral',
-          },
-          {
-            id: 'remaining',
-            label: 'Còn lại',
-            value: `${myBalance.remainingDays} ngày`,
-            note: 'Ngày phép có thể dùng',
-            icon: <Wallet size={16} strokeWidth={1.6} />,
-            tone: 'success',
-          },
-        ]}
-      />
-
       {showTeamBalances ? (
         <Card
           padding={0}

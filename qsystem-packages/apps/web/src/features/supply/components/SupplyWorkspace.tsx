@@ -558,8 +558,6 @@ export function SupplyWorkspace() {
         <Tab value="mua-hang" label="Mua hàng (PO)" endContent={<Badge variant="neutral" label={orders.length} />} panelId={panelId} />
       </TabList>
 
-      <KpiGrid items={kpis} ariaLabel="Tổng quan kho và mua hàng" />
-
       <Card padding={0} xstyle={styles.card}>
         <div {...stylex.props(styles.toolbar)}>
           <Text weight="semibold">

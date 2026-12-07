@@ -235,6 +235,10 @@ function AllTasksWorkspace({ initialView }: { initialView?: ViewId }) {
               completionPct={ws.completionPct}
               onCreateTask={ws.canAssignTasks ? () => ws.setCreating(true) : undefined}
               onSelectTask={(task) => ws.setSelectedId(task.id)}
+              onToggleComplete={(task, completed) => {
+                void ws.changeStatus(task, completed ? 'Hoàn thành' : 'Đang làm');
+              }}
+              pendingIds={ws.pendingIds}
               isOverdue={isOverdue}
               role={ws.effectiveRole}
               departmentName={ws.sessionMe?.departmentName}
@@ -311,46 +315,6 @@ function AllTasksWorkspace({ initialView }: { initialView?: ViewId }) {
             ) : null}
           </>
         }
-      />
-
-      <TaskSummaryStrip
-        ariaLabel="Chỉ số công việc"
-        items={[
-          {
-            id: 'total',
-            label: 'Tổng công việc',
-            value: ws.statTotal,
-            icon: <ListTodo size={14} strokeWidth={1.7} />,
-            tone: 'accent',
-          },
-          {
-            id: 'in-progress',
-            label: 'Đang thực hiện',
-            value: ws.statInProgress,
-            note:
-              ws.statTotal > 0
-                ? `${Math.round((ws.statInProgress / ws.statTotal) * 100)}% tổng số`
-                : undefined,
-            icon: <Clock size={14} strokeWidth={1.7} />,
-            tone: 'info',
-          },
-          {
-            id: 'done',
-            label: 'Hoàn thành',
-            value: ws.statDone,
-            note: `Tỷ lệ ${ws.completionPct}%`,
-            icon: <CheckSquare size={14} strokeWidth={1.7} />,
-            tone: 'success',
-          },
-          {
-            id: 'overdue',
-            label: 'Quá hạn',
-            value: ws.statOverdue,
-            note: overdueNum > 0 ? 'Cần ưu tiên' : 'Đúng tiến độ',
-            icon: <AlertTriangle size={14} strokeWidth={1.7} />,
-            tone: overdueNum > 0 ? 'error' : 'neutral',
-          },
-        ]}
       />
 
       {ws.loadError ? (

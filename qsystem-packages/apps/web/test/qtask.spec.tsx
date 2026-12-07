@@ -309,8 +309,12 @@ describe('QTask workspace', () => {
     renderWorkspace();
 
     expect(await screen.findByRole('heading', { level: 1, name: 'Tổng quan công việc' })).toBeInTheDocument();
-    expect(screen.getByText('Tiến độ công việc')).toBeInTheDocument();
-    expect(screen.getByText('Việc cần chú ý')).toBeInTheDocument();
+    expect(screen.getByRole('heading', { level: 2, name: 'Công việc của tôi' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { level: 2, name: 'Tiến độ công việc' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { level: 2, name: 'Theo mức ưu tiên' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { level: 2, name: 'Lịch' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { level: 2, name: 'Tiến độ' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { level: 2, name: 'Việc cần chú ý' })).toBeInTheDocument();
   });
 
   it('neutralizes CSV spreadsheet formula prefixes and validates calendar dates strictly', () => {
@@ -345,12 +349,11 @@ describe('QTask workspace', () => {
     expect(screen.getByRole('button', { name: 'Thử lại' })).toBeInTheDocument();
   });
 
-  it('renders ProjectsView, opens project detail dialog, and updates KPIs on create', async () => {
+  it('renders ProjectsView, opens project detail dialog, and adds new project without top KPI strip', async () => {
     const user = userEvent.setup();
     renderWithTheme(<ProjectsView />);
 
-    expect(screen.getByText('8')).toBeInTheDocument();
-    expect(screen.getByText('128')).toBeInTheDocument();
+    expect(screen.queryByLabelText('Chỉ số danh mục dự án')).toBeNull();
 
     await user.click(screen.getByRole('button', { name: 'QSystem Core' }));
     const detailDialog = screen.getByRole('dialog', { name: 'QSystem Core' });
@@ -364,8 +367,6 @@ describe('QTask workspace', () => {
     await user.click(within(createDialog).getByRole('button', { name: 'Tạo dự án' }));
 
     expect(screen.getByText('QAudit Automation')).toBeInTheDocument();
-    expect(screen.getByText('9')).toBeInTheDocument();
-    expect(screen.getByText('136')).toBeInTheDocument();
   });
 
   it('renders QTaskCalendarView with Astryx Calendar and creates/deletes events without native selects', async () => {
@@ -397,7 +398,7 @@ describe('QTask workspace', () => {
     expect(screen.getByText('11 (46%)')).toBeInTheDocument();
     expect(screen.getByText('10 (42%)')).toBeInTheDocument();
     expect(screen.getByText('2 (8%)')).toBeInTheDocument();
-    expect(screen.getAllByText('24').length).toBeGreaterThanOrEqual(1);
+    expect(screen.queryByLabelText('Chỉ số phân tích hiệu suất')).toBeNull();
     expect(container.querySelector('[class*="qx-"], [class*="qs-"], [class*="qtk-"]')).toBeNull();
   });
 

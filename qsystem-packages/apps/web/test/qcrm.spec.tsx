@@ -430,59 +430,36 @@ describe('QCRM separated workspace suite', () => {
     expect(container.querySelector('[class*="qx-"], [class*="qs-"], [class*="crm-"]')).toBeNull();
     expect(screen.getByRole('button', { name: 'Xuất báo cáo CSV' })).toBeInTheDocument();
 
-    const kpiRegion = screen.getByLabelText('Chỉ số báo cáo theo kỳ');
-    expect(within(kpiRegion).getByText('Giá trị pipeline đang mở')).toBeInTheDocument();
-    expect(within(kpiRegion).getByText('Doanh thu đã chốt thành công')).toBeInTheDocument();
-    expect(within(kpiRegion).getByText('Tỷ lệ thắng cơ hội')).toBeInTheDocument();
-    expect(within(kpiRegion).getByText('Giá trị trung bình mỗi cơ hội')).toBeInTheDocument();
+    expect(screen.queryByLabelText('Chỉ số báo cáo theo kỳ')).toBeNull();
     expect(screen.getByText('Lượt tương tác đầu mối:')).toBeInTheDocument();
 
-    // Verify dynamic values for "Tháng này" on 2026-11-17:
-    // Open in Nov: CH-2001 (850M) + CH-2002 (420M) = 1.270.000.000 đ; Won in Nov: CH-2003 (680M) -> 100%
-    expect(within(kpiRegion).getByText(/1\.270\.000\.000 đ/)).toBeInTheDocument();
-    expect(within(kpiRegion).getByText(/680\.000\.000 đ/)).toBeInTheDocument();
-    expect(within(kpiRegion).getByText('100%')).toBeInTheDocument();
-
-    // Switch Kỳ lọc to "Quý này" via custom <Select> -> includes CH-2006 (Thất bại) & CH-2005 (Won)
+    // Switch Kỳ lọc via custom <Select> and verify breakdown tables stay interactive
     await selectCustomOption(
       user,
       screen.getByRole('combobox', { name: 'Kỳ lọc' }),
       'Quý này',
     );
-    expect(within(kpiRegion).getByText(/1\.795\.000\.000 đ/)).toBeInTheDocument();
-    expect(within(kpiRegion).getByText(/1\.190\.000\.000 đ/)).toBeInTheDocument();
-    expect(within(kpiRegion).getByText('67%')).toBeInTheDocument();
-
-    // Switch Kỳ lọc to "30 ngày gần nhất" -> CH-2001+2002+2004 = 1.455.000.000 đ; CH-2003+2005 = 1.190.000.000 đ
     await selectCustomOption(
       user,
       screen.getByRole('combobox', { name: 'Kỳ lọc' }),
       '30 ngày gần nhất',
     );
-    expect(within(kpiRegion).getByText(/1\.455\.000\.000 đ/)).toBeInTheDocument();
-    expect(within(kpiRegion).getByText(/1\.190\.000\.000 đ/)).toBeInTheDocument();
-
-    // Switch Kỳ lọc to "Năm nay" -> includes CH-2008 (290M Won) -> 1.480.000.000 đ, 75%
     await selectCustomOption(
       user,
       screen.getByRole('combobox', { name: 'Kỳ lọc' }),
       'Năm nay',
     );
-    expect(within(kpiRegion).getByText(/1\.480\.000\.000 đ/)).toBeInTheDocument();
-    expect(within(kpiRegion).getByText('75%')).toBeInTheDocument();
-
-    // Filter by Nhân viên phụ trách = Đức Anh (CH-2003 + CH-2008 = 970.000.000 đ won)
     await selectCustomOption(
       user,
       screen.getByRole('combobox', { name: 'Nhân viên phụ trách' }),
       'Đức Anh',
     );
-    expect(within(kpiRegion).getByText(/970\.000\.000 đ/)).toBeInTheDocument();
-    expect(within(kpiRegion).getByText('100%')).toBeInTheDocument();
 
     // Breakdown tables present
-    expect(screen.getByRole('table', { name: 'Hiệu suất theo giai đoạn bán hàng' })).toBeInTheDocument();
+    const stageTable = screen.getByRole('table', { name: 'Hiệu suất theo giai đoạn bán hàng' });
+    expect(stageTable).toBeInTheDocument();
     expect(screen.getByRole('table', { name: 'Hiệu suất theo nhân viên phụ trách' })).toBeInTheDocument();
+    expect(within(stageTable).getByText(/970\.000\.000 đ/)).toBeInTheDocument();
 
     // Export CSV action
     await user.click(screen.getByRole('button', { name: 'Xuất báo cáo CSV' }));

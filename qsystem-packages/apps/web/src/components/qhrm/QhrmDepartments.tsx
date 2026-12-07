@@ -419,49 +419,6 @@ export function QhrmDepartments({
         }
       />
 
-      <KpiGrid
-        ariaLabel="Chỉ số cơ cấu phòng ban"
-        items={[
-          {
-            id: 'dept-count',
-            label: 'Tổng phòng ban',
-            value: departments.length,
-            icon: <Building2 size={14} strokeWidth={1.7} />,
-            tone: 'accent',
-          },
-          {
-            id: 'managed-count',
-            label: 'Đã có trưởng phòng',
-            value: `${managedDeptCount}/${departments.length}`,
-            note:
-              departments.length > 0
-                ? `${Math.round((managedDeptCount / departments.length) * 100)}% đơn vị`
-                : undefined,
-            icon: <UserCheck size={14} strokeWidth={1.7} />,
-            tone: managedDeptCount === departments.length && departments.length > 0 ? 'success' : 'warning',
-          },
-          {
-            id: 'assigned-staff',
-            label: 'Nhân sự đã phân bổ',
-            value: totalHeadcount,
-            note:
-              unassignedStaffCount > 0
-                ? `${unassignedStaffCount} người chưa gán phòng`
-                : 'Đã gán đủ phòng ban',
-            icon: <Users size={14} strokeWidth={1.7} />,
-            tone: unassignedStaffCount > 0 ? 'warning' : 'info',
-          },
-          {
-            id: 'avg-size',
-            label: 'Quy mô trung bình',
-            value: `${avgHeadcount}`,
-            note: 'Nhân sự / phòng ban',
-            icon: <GitBranch size={14} strokeWidth={1.7} />,
-            tone: 'neutral',
-          },
-        ]}
-      />
-
       {viewMode === 'chart' ? (
         <HrmOrgChart onSelectUser={onOpenEmployeeProfile} />
       ) : (

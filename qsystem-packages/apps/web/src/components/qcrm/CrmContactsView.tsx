@@ -653,46 +653,6 @@ export function CrmContactsView({
         }
       />
 
-      <KpiGrid
-        ariaLabel="Thống kê đầu mối liên hệ"
-        items={[
-          {
-            id: 'total-contacts',
-            label: 'Tổng đầu mối liên hệ',
-            value: formatViCount(contacts.length),
-            note: (
-              <Text type="supporting" color="secondary" hasTabularNumbers>
-                {`Gắn với ${formatViCount(customers.length)} khách hàng`}
-              </Text>
-            ),
-            icon: <Users size={16} strokeWidth={1.75} aria-hidden="true" />,
-          },
-          {
-            id: 'primary-contacts',
-            label: 'Đầu mối chính',
-            value: formatViCount(primaryContactsCount),
-            note: 'Người quyết định và phê duyệt chính',
-            tone: 'success',
-            icon: <UserCheck size={16} strokeWidth={1.75} aria-hidden="true" />,
-          },
-          {
-            id: 'recent-contacts',
-            label: 'Tương tác 7 ngày qua',
-            value: formatViCount(interactedLast7Days),
-            note: 'Đầu mối vừa có trao đổi gần đây',
-            tone: 'info',
-            icon: <Clock size={16} strokeWidth={1.75} aria-hidden="true" />,
-          },
-          {
-            id: 'total-interactions',
-            label: 'Tổng lượt tương tác',
-            value: formatViCount(totalInteractionsCount),
-            note: 'Lịch sử trao đổi đã ghi nhận',
-            icon: <BarChart3 size={16} strokeWidth={1.75} aria-hidden="true" />,
-          },
-        ]}
-      />
-
       <div {...stylex.props(qcrmStyles.splitBody)}>
         <div {...stylex.props(qcrmStyles.splitMain)}>
           <Card padding={0} xstyle={qcrmStyles.sectionCard}>

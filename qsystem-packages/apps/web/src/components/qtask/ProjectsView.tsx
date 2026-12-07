@@ -614,44 +614,6 @@ export function ProjectsView() {
         }
       />
 
-      <KpiGrid
-        ariaLabel="Chỉ số danh mục dự án"
-        items={[
-          {
-            id: 'active-portfolio',
-            label: 'Dự án hoạt động',
-            value: activePortfolioCount,
-            note: `${activeNoteCount} đang thực hiện`,
-            icon: <FolderKanban size={16} strokeWidth={1.6} />,
-            tone: 'accent',
-          },
-          {
-            id: 'on-track',
-            label: 'Đúng tiến độ',
-            value: onTrackCount,
-            note: `${onTrackPct}% danh mục`,
-            icon: <CheckCircle2 size={16} strokeWidth={1.6} />,
-            tone: 'success',
-          },
-          {
-            id: 'attention',
-            label: 'Cần chú ý',
-            value: attentionCount,
-            note: attentionCount > 0 ? 'Có rủi ro trễ hạn' : 'Không có rủi ro trễ hạn',
-            icon: <AlertTriangle size={16} strokeWidth={1.6} />,
-            tone: attentionCount > 0 ? 'warning' : 'neutral',
-          },
-          {
-            id: 'portfolio-tasks',
-            label: 'Công việc dự án',
-            value: portfolioTotalTasks,
-            note: `Đã hoàn thành ${portfolioDoneTasks}`,
-            icon: <ListTodo size={16} strokeWidth={1.6} />,
-            tone: 'info',
-          },
-        ]}
-      />
-
       <div {...stylex.props(qtaskStyles.projToolbar)}>
         <TabList
           value={tab}

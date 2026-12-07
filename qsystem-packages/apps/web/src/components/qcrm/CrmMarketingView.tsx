@@ -312,8 +312,6 @@ export function CrmMarketingView() {
         }
       />
 
-      <KpiGrid items={kpis} ariaLabel="Hiệu quả chiến dịch Marketing" />
-
       <Card padding={0} xstyle={styles.card}>
         <div {...stylex.props(styles.toolbar)}>
           <TabList

@@ -551,8 +551,6 @@ export function CrmSalesView({ customers, opportunities }: CrmSalesViewProps) {
         }
       />
 
-      <KpiGrid items={kpis} ariaLabel="Tổng quan bán hàng và công nợ" />
-
       <Card padding={0} xstyle={styles.card}>
         <div {...stylex.props(styles.toolbar)}>
           <TabList

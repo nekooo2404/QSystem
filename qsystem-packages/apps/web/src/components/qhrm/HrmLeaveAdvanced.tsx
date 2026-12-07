@@ -99,18 +99,6 @@ export function HrmAnnualLeaveBalancePanel({ me }: { me: MeResponse }) {
         </div>
       </Card>
 
-      {myRow ? (
-        <KpiGrid
-          ariaLabel="Phép năm của bạn"
-          items={[
-            { id: 'lv-entitled', label: 'Tổng phép được hưởng', value: `${myRow.totalEntitledDays} ngày`, note: `Cơ bản ${myRow.baseDays} + Thâm niên ${myRow.seniorityDays}` },
-            { id: 'lv-used', label: 'Đã sử dụng', value: `${myRow.usedDays} ngày`, note: `Năm ${year}` },
-            { id: 'lv-pending', label: 'Đang chờ duyệt', value: `${myRow.pendingDays} ngày`, note: 'Đơn Phép năm' },
-            { id: 'lv-remain', label: 'Số phép còn lại', value: `${myRow.remainingDays} ngày`, note: myRow.carryOverDays > 0 ? `Gồm ${myRow.carryOverDays} ngày tồn` : 'Khả dụng' },
-          ]}
-        />
-      ) : null}
-
       <Card padding={0}>
         {loading ? (
           <div {...stylex.props(qhrmStyles.paddedBox)}>

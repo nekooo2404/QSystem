@@ -520,36 +520,6 @@ export function QhrmPerformance({ me, users }: QhrmPerformanceProps) {
 
       {activeTab === 'performance' ? (
         <div style={{ display: 'grid', gap: 16 }}>
-          <KpiGrid
-            ariaLabel="Tổng quan đánh giá hiệu suất"
-            items={[
-              {
-                id: 'perf-cycles',
-                label: 'Kỳ đánh giá đang mở',
-                value: activeCyclesCount,
-                note: `Tổng ${cycles.length} kỳ đánh giá`,
-              },
-              {
-                id: 'perf-done',
-                label: 'Phiếu đã chốt kết quả',
-                value: `${finalizedReviewsCount}/${reviews.length}`,
-                note: 'Trong kỳ đang chọn',
-              },
-              {
-                id: 'perf-avg',
-                label: 'Điểm tổng hợp TB',
-                value: avgScore !== null ? `${avgScore}/100` : '—',
-                note: '80% Quản lý + 20% 360°',
-              },
-              {
-                id: 'perf-360',
-                label: 'Đánh giá 360° đã gửi',
-                value: `${submittedPeersCount}/${peerTargets.length}`,
-                note: 'Góp ý đồng nghiệp',
-              },
-            ]}
-          />
-
           {/* Cycle Selector & Creation */}
           <Card padding={4}>
             <div
@@ -874,36 +844,6 @@ export function QhrmPerformance({ me, users }: QhrmPerformanceProps) {
       ) : (
         /* ==================== TAB 2: INTERNAL TRAINING (LMS) ==================== */
         <div style={{ display: 'grid', gap: 16 }}>
-          <KpiGrid
-            ariaLabel="Thống kê đào tạo nội bộ"
-            items={[
-              {
-                id: 'tr-open',
-                label: 'Khóa học đang mở',
-                value: openCoursesCount,
-                note: `Tổng ${courses.length} khóa đào tạo`,
-              },
-              {
-                id: 'tr-enrolled',
-                label: 'Tổng lượt ghi danh',
-                value: totalEnrollments,
-                note: 'Nhân sự tham gia học',
-              },
-              {
-                id: 'tr-certs',
-                label: 'Chứng nhận đã cấp',
-                value: totalCerts,
-                note: 'Hoàn thành 100% khóa học',
-              },
-              {
-                id: 'tr-mandatory',
-                label: 'Khóa bắt buộc',
-                value: mandatoryCoursesCount,
-                note: 'Tuân thủ / An toàn / Hội nhập',
-              },
-            ]}
-          />
-
           <Card padding={4}>
             <div
               style={{
