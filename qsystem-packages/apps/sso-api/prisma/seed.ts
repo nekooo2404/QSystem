@@ -97,6 +97,66 @@ async function main() {
   });
 
   console.log(`Seeded tenant (${defaultTenant.slug}), SSO admin (${admin.email}), and client (qsystem-web).`);
+
+  // Sync existing QSystem users (public.users) into sso.sso_users preserving Argon2 password_hash.
+  // Safe no-op if apps/sso-api runs on a separate DB without public.users.
+  const tableCheck = await prisma.$queryRaw<Array<{ reg: string | null }>>`
+    SELECT to_regclass('public.users')::text AS reg
+  `;
+  if (tableCheck[0]?.reg) {
+    const qUsers = await prisma.$queryRaw<
+      Array<{
+        id: string;
+        email: string;
+        name: string;
+        avatar_url: string | null;
+        password_hash: string;
+        role: string;
+        status: string;
+      }>
+    >`
+      SELECT id, email, name, avatar_url, password_hash, role::text AS role, status
+      FROM public.users
+    `;
+
+    let synced = 0;
+    for (const u of qUsers) {
+      const normalizedEmail = u.email?.trim().toLowerCase();
+      if (!normalizedEmail) continue;
+      const isDirector = u.role === 'DIRECTOR';
+      const ssoStatus = u.status === 'ACTIVE' ? 'ACTIVE' : 'DISABLED';
+      const existing = await prisma.ssoUser.findUnique({ where: { email: normalizedEmail } });
+      if (!existing) {
+        await prisma.ssoUser.create({
+          data: {
+            tenantId: defaultTenant.id,
+            email: normalizedEmail,
+            emailVerified: true,
+            name: u.name || normalizedEmail.split('@')[0],
+            avatarUrl: u.avatar_url,
+            externalId: u.id,
+            passwordHash: u.password_hash,
+            groups: ['qsystem-users', u.role.toLowerCase()],
+            ssoRole: isDirector ? 'SSO_SUPER_ADMIN' : 'SSO_USER',
+            isAdmin: isDirector,
+            status: ssoStatus,
+          },
+        });
+      } else {
+        await prisma.ssoUser.update({
+          where: { id: existing.id },
+          data: {
+            name: u.name || existing.name,
+            externalId: existing.externalId ?? u.id,
+            ...(existing.passwordHash ? {} : { passwordHash: u.password_hash }),
+            ...(ssoStatus === 'DISABLED' ? { status: 'DISABLED', disabledAt: new Date() } : {}),
+          },
+        });
+      }
+      synced += 1;
+    }
+    console.log(`Synced ${synced} QSystem user(s) from public.users into sso.sso_users.`);
+  }
 }
 
 main()

@@ -32,14 +32,17 @@ describe('@qsystem/sso-api core', () => {
 
     const mockUser = {
       id: 'user-1',
+      tenantId: 'default',
       email: 'alice@qsystem.vn',
       emailVerified: true,
       name: 'Alice Nguyen',
       avatarUrl: null,
       groups: ['engineering'],
+      ssoRole: 'SSO_USER' as const,
       isAdmin: false,
       status: 'ACTIVE',
       mfaEnabled: false,
+      securityStamp: 'stamp-1',
     };
 
     const mockSession = {
@@ -138,6 +141,8 @@ describe('@qsystem/sso-api core', () => {
     const auth = new SsoAuthService(mockPrisma as never, audit);
     vi.spyOn(auth, 'resolveSession').mockResolvedValue({
       sessionId: mockSession.id,
+      tenantId: 'default',
+      stepUpVerifiedAt: new Date(),
       amr: ['pwd'],
       user: mockUser,
     });
