@@ -220,9 +220,22 @@ export class IamController {
     const forwardedProto = trustProxy
       ? req.get('x-forwarded-proto')?.split(',')[0]?.trim()
       : undefined;
-    if (forwardedHost) {
+    if (forwardedHost && !/^(api|web|localhost|127\.0\.0\.1)(:\d+)?$/i.test(forwardedHost)) {
       const proto = forwardedProto || req.protocol || 'https';
       return `${proto}://${forwardedHost}`.replace(/\/+$/, '');
+    }
+    const referer = req.get('referer')?.trim();
+    if (referer) {
+      try {
+        return new URL(referer).origin.replace(/\/+$/, '');
+      } catch {
+        // ignore invalid referer
+      }
+    }
+    const host = req.get('host')?.trim();
+    if (host && !/^(api|web)(:\d+)?$/i.test(host)) {
+      const proto = forwardedProto || req.protocol || 'https';
+      return `${proto}://${host}`.replace(/\/+$/, '');
     }
     return (process.env.APP_ORIGIN?.trim() || 'http://localhost:3000').replace(/\/+$/, '');
   }
@@ -271,10 +284,12 @@ export class IamController {
 
     let redirectUrl = authReq.url;
     const publicSsoRaw = process.env.OIDC_PUBLIC_URL?.trim().replace(/\/+$/, '');
-    const publicSsoUrl = publicSsoRaw === 'same-origin' ? appOrigin : publicSsoRaw;
-    if (publicSsoUrl) {
+    if (publicSsoRaw === 'same-origin') {
       const parsed = new URL(authReq.url);
-      redirectUrl = `${publicSsoUrl}${parsed.pathname}${parsed.search}`;
+      redirectUrl = `${parsed.pathname}${parsed.search}`;
+    } else if (publicSsoRaw) {
+      const parsed = new URL(authReq.url);
+      redirectUrl = `${publicSsoRaw}${parsed.pathname}${parsed.search}`;
     }
     return res.redirect(302, redirectUrl);
   }
@@ -289,7 +304,8 @@ export class IamController {
     @Req() req: ExpressRequest,
     @Res() res: ExpressResponse,
   ) {
-    const fallbackOrigin = this.resolvePublicAppOrigin(req);
+    const fallbackOrigin =
+      process.env.OIDC_PUBLIC_URL?.trim() === 'same-origin' ? '' : this.resolvePublicAppOrigin(req);
     const clearTx = () => res.clearCookie('qsystem_sso_tx', { path: '/' });
 
     if (oidcError) {
@@ -319,7 +335,8 @@ export class IamController {
       return res.redirect(302, `${fallbackOrigin}/login?sso_error=invalid_sso_state`);
     }
 
-    const appOrigin = tx.appOrigin || fallbackOrigin;
+    const appOrigin =
+      process.env.OIDC_PUBLIC_URL?.trim() === 'same-origin' ? '' : tx.appOrigin || fallbackOrigin;
     if (tx.state !== state) {
       clearTx();
       return res.redirect(302, `${appOrigin}/login?sso_error=state_mismatch`);
