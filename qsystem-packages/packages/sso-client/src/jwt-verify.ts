@@ -40,6 +40,10 @@ export function verifyRs256Signature<TPayload = Record<string, unknown>>(
   if (decoded.header.alg !== 'RS256') {
     return false;
   }
+  const rawHeader = decoded.header as Record<string, unknown>;
+  if ('jku' in rawHeader || 'x5u' in rawHeader || 'jwk' in rawHeader || 'x5c' in rawHeader) {
+    return false;
+  }
   const publicKey = createPublicKey({
     key: {
       kty: 'RSA',

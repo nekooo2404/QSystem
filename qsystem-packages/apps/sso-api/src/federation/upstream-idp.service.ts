@@ -125,6 +125,7 @@ export class UpstreamIdpService {
     const userInfo = claims?.email ? claims : await client.fetchUserInfo(tokens.access_token);
     const providerSub = String(userInfo.sub ?? '');
     const email = String(userInfo.email ?? '').trim().toLowerCase();
+    const emailVerified = userInfo.email_verified === true;
     const name = String(userInfo.name ?? email.split('@')[0] ?? 'Người dùng SSO');
     const avatarUrl = typeof userInfo.picture === 'string' ? userInfo.picture : null;
 
@@ -142,12 +143,20 @@ export class UpstreamIdpService {
     });
 
     if (!user) {
-      user = await this.prisma.ssoUser.findUnique({ where: { email } });
+      const existingByEmail = await this.prisma.ssoUser.findUnique({ where: { email } });
+      // SSO-026: Never link an unverified upstream email to an existing local account
+      if (existingByEmail && !emailVerified) {
+        throw new UnauthorizedException({
+          code: 'UNVERIFIED_ACCOUNT_LINKING_BLOCKED',
+          message: 'Không thể liên kết tài khoản với địa chỉ email chưa được xác minh.',
+        });
+      }
+      user = existingByEmail;
       if (!user) {
         user = await this.prisma.ssoUser.create({
           data: {
             email,
-            emailVerified: true,
+            emailVerified,
             name,
             avatarUrl,
             groups: ['sso-users'],

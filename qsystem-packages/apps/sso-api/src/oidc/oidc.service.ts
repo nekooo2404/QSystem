@@ -3,6 +3,7 @@ import {
   ForbiddenException,
   Inject,
   Injectable,
+  Optional,
   UnauthorizedException,
 } from '@nestjs/common';
 import type { Request as ExpressRequest, Response as ExpressResponse } from 'express';
@@ -12,20 +13,26 @@ import { SsoPrismaService } from '../prisma/sso-prisma.service';
 import { JwksService } from '../crypto/jwks.service';
 import { SsoAuthService, type AuthenticatedSsoSession } from '../auth/sso-auth.service';
 import { SsoAuditService } from '../audit/sso-audit.service';
+import { SsoMetricsService } from '../observability/sso-metrics.service';
 import { generateOpaqueToken, sha256Hex, verifySecret } from '../crypto/hash';
+import { isValidRedirectUri } from '../security/url-guard';
 
 const BACKCHANNEL_LOGOUT_EVENT = 'http://schemas.openid.net/event/backchannel-logout';
 
 @Injectable()
 export class OidcService {
+  // In-process per-token mutex to serialize concurrent refresh requests (SSO-023)
+  private readonly refreshLocks = new Map<string, Promise<unknown>>();
+
   constructor(
     @Inject(SsoPrismaService) private readonly prisma: SsoPrismaService,
     @Inject(JwksService) private readonly jwks: JwksService,
     @Inject(SsoAuthService) private readonly auth: SsoAuthService,
     @Inject(SsoAuditService) private readonly audit: SsoAuditService,
+    @Optional() @Inject(SsoMetricsService) private readonly metrics?: SsoMetricsService,
   ) {}
 
-  getDiscoveryDocument(): OidcDiscoveryDocument {
+  getDiscoveryDocument(): OidcDiscoveryDocument & { introspection_endpoint: string } {
     const { issuer } = getSsoConfig();
     return {
       issuer,
@@ -34,6 +41,7 @@ export class OidcService {
       userinfo_endpoint: `${issuer}/oauth/userinfo`,
       jwks_uri: `${issuer}/.well-known/jwks.json`,
       revocation_endpoint: `${issuer}/oauth/revoke`,
+      introspection_endpoint: `${issuer}/oauth/introspect`,
       end_session_endpoint: `${issuer}/oauth/logout`,
       response_types_supported: ['code'],
       subject_types_supported: ['public'],
@@ -81,10 +89,10 @@ export class OidcService {
         error_description: 'Only response_type=code is supported',
       });
     }
-    if (!query.client_id || !query.redirect_uri) {
+    if (!query.client_id || !query.redirect_uri || !isValidRedirectUri(query.redirect_uri)) {
       throw new BadRequestException({
         error: 'invalid_request',
-        error_description: 'client_id and redirect_uri are required',
+        error_description: 'Valid client_id and redirect_uri are required',
       });
     }
     if (!query.code_challenge || (query.code_challenge_method ?? 'S256') !== 'S256') {
@@ -101,6 +109,7 @@ export class OidcService {
         error_description: 'Unknown or inactive OAuth client',
       });
     }
+    // Exact redirect_uri matching (anti-Open Redirect — SSO-008)
     if (!client.redirectUris.includes(query.redirect_uri)) {
       throw new BadRequestException({
         error: 'invalid_request',
@@ -158,6 +167,23 @@ export class OidcService {
     });
     if (!client || !client.active) {
       throw new BadRequestException({ error: 'unauthorized_client', error_description: 'Client inactive' });
+    }
+
+    // Tenant isolation check (SSO-016)
+    const allowedTenants = client.allowedTenants ?? [];
+    if (allowedTenants.length > 0 && !allowedTenants.includes(session.tenantId)) {
+      throw new ForbiddenException({
+        error: 'access_denied',
+        error_description: 'User tenant is not permitted to access this client',
+      });
+    }
+
+    // Client-level MFA enforcement (SSO-014, SSO-030: strictly server-side session.amr)
+    if (client.mfaPolicy === 'REQUIRED' && !session.amr.includes('mfa')) {
+      throw new ForbiddenException({
+        error: 'mfa_required',
+        error_description: 'This application requires multi-factor authentication (MFA).',
+      });
     }
 
     const requestedScopes = interaction.scope.split(/\s+/).filter(Boolean);
@@ -302,8 +328,9 @@ export class OidcService {
       throw new UnauthorizedException({ error: 'invalid_client', error_description: 'Missing client_id' });
     }
     const client = await this.prisma.ssoClient.findUnique({ where: { clientId: resolvedId } });
+    // SSO-021: Disabled client rejected
     if (!client || !client.active) {
-      throw new UnauthorizedException({ error: 'invalid_client', error_description: 'Client not found' });
+      throw new UnauthorizedException({ error: 'invalid_client', error_description: 'Client not found or disabled' });
     }
     if (client.clientSecretHash) {
       const ok = await verifySecret(client.clientSecretHash, resolvedSecret ?? '');
@@ -330,11 +357,22 @@ export class OidcService {
     authHeader?: string,
   ) {
     const client = await this.authenticateClient(body.client_id, body.client_secret, authHeader);
+    const allowedGrants = client.allowedGrantTypes?.length
+      ? client.allowedGrantTypes
+      : ['authorization_code', 'refresh_token'];
+
+    if (!body.grant_type || !allowedGrants.includes(body.grant_type)) {
+      throw new BadRequestException({
+        error: 'unauthorized_client',
+        error_description: `grant_type "${body.grant_type ?? ''}" is not allowed for this client`,
+      });
+    }
+
     if (body.grant_type === 'authorization_code') {
-      return this.handleAuthorizationCodeGrant(client.clientId, body);
+      return this.handleAuthorizationCodeGrant(client, body);
     }
     if (body.grant_type === 'refresh_token') {
-      return this.handleRefreshTokenGrant(client.clientId, body.refresh_token);
+      return this.handleRefreshTokenGrantSerialized(client, body.refresh_token);
     }
     throw new BadRequestException({
       error: 'unsupported_grant_type',
@@ -343,7 +381,13 @@ export class OidcService {
   }
 
   private async handleAuthorizationCodeGrant(
-    clientId: string,
+    client: {
+      clientId: string;
+      allowedAudiences?: string[];
+      accessTokenTtlSeconds?: number | null;
+      idTokenTtlSeconds?: number | null;
+      refreshTokenTtlSeconds?: number | null;
+    },
     body: { code?: string; redirect_uri?: string; code_verifier?: string },
   ) {
     if (!body.code || !body.redirect_uri || !body.code_verifier) {
@@ -359,16 +403,24 @@ export class OidcService {
       include: { user: true, session: true },
     });
 
+    const now = new Date();
     if (
       !record ||
       record.usedAt ||
-      record.expiresAt <= new Date() ||
-      record.clientId !== clientId ||
+      record.expiresAt <= now ||
+      record.clientId !== client.clientId ||
       record.redirectUri !== body.redirect_uri
     ) {
       throw new BadRequestException({
         error: 'invalid_grant',
         error_description: 'Authorization code is invalid, expired, or already used',
+      });
+    }
+
+    if (record.user.status !== 'ACTIVE' || record.session.revokedAt) {
+      throw new BadRequestException({
+        error: 'invalid_grant',
+        error_description: 'User or session is no longer active',
       });
     }
 
@@ -379,43 +431,111 @@ export class OidcService {
       });
     }
 
-    await this.prisma.ssoAuthorizationCode.update({
-      where: { id: record.id },
-      data: { usedAt: new Date() },
-    });
+    // Atomic single-use claim (SSO-007)
+    if (typeof this.prisma.ssoAuthorizationCode.updateMany === 'function') {
+      const claimed = await this.prisma.ssoAuthorizationCode.updateMany({
+        where: { id: record.id, usedAt: null },
+        data: { usedAt: now },
+      });
+      if (claimed.count === 0) {
+        throw new BadRequestException({
+          error: 'invalid_grant',
+          error_description: 'Authorization code has already been used',
+        });
+      }
+    } else {
+      await this.prisma.ssoAuthorizationCode.update({
+        where: { id: record.id },
+        data: { usedAt: now },
+      });
+    }
 
-    return this.mintTokenBundle({
-      clientId,
+    const bundle = await this.mintTokenBundle({
+      client,
       user: record.user,
       sessionId: record.sessionId,
       amr: record.session.amr,
       scope: record.scope,
       nonce: record.nonce ?? undefined,
     });
+    this.metrics?.inc('token_issued');
+    const { refreshTokenId: _omit, ...response } = bundle;
+    return response;
   }
 
-  private async handleRefreshTokenGrant(clientId: string, rawRefreshToken: string | undefined) {
+  /** Serializes concurrent refresh attempts for the same tokenHash (SSO-023). */
+  private async handleRefreshTokenGrantSerialized(
+    client: {
+      clientId: string;
+      allowedAudiences?: string[];
+      accessTokenTtlSeconds?: number | null;
+      idTokenTtlSeconds?: number | null;
+      refreshTokenTtlSeconds?: number | null;
+    },
+    rawRefreshToken: string | undefined,
+  ) {
     if (!rawRefreshToken) {
       throw new BadRequestException({
         error: 'invalid_request',
         error_description: 'refresh_token is required',
       });
     }
+    const lockKey = sha256Hex(rawRefreshToken);
+    const prev = this.refreshLocks.get(lockKey) ?? Promise.resolve();
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const nextLock = prev.then(() => gate);
+    this.refreshLocks.set(lockKey, nextLock);
+
+    try {
+      await prev;
+      return await this.handleRefreshTokenGrant(client, rawRefreshToken);
+    } finally {
+      release();
+      if (this.refreshLocks.get(lockKey) === nextLock) {
+        this.refreshLocks.delete(lockKey);
+      }
+    }
+  }
+
+  private async handleRefreshTokenGrant(
+    client: {
+      clientId: string;
+      allowedAudiences?: string[];
+      accessTokenTtlSeconds?: number | null;
+      idTokenTtlSeconds?: number | null;
+      refreshTokenTtlSeconds?: number | null;
+    },
+    rawRefreshToken: string,
+  ) {
     const tokenHash = sha256Hex(rawRefreshToken);
     const existing = await this.prisma.ssoRefreshToken.findUnique({
       where: { tokenHash },
       include: { user: true, session: true },
     });
 
-    if (!existing || existing.clientId !== clientId) {
+    if (!existing || existing.clientId !== client.clientId) {
       throw new BadRequestException({ error: 'invalid_grant', error_description: 'Invalid refresh_token' });
     }
 
-    // Reuse detection: if a revoked token is presented again, revoke the entire token family.
+    const now = new Date();
+    // Reuse detection: if a revoked token is presented again, revoke the entire token family (SSO-011)
     if (existing.revokedAt) {
       await this.prisma.ssoRefreshToken.updateMany({
         where: { familyId: existing.familyId, revokedAt: null },
-        data: { revokedAt: new Date() },
+        data: { revokedAt: now },
+      });
+      this.metrics?.inc('refresh_token_reuse');
+      await this.audit.record({
+        actorUserId: existing.userId,
+        targetUserId: existing.userId,
+        tenantId: existing.user.tenantId,
+        clientId: client.clientId,
+        action: 'REFRESH_TOKEN_REUSE',
+        result: 'FAILURE',
+        metadata: { familyId: existing.familyId },
       });
       throw new BadRequestException({
         error: 'invalid_grant',
@@ -423,15 +543,43 @@ export class OidcService {
       });
     }
 
-    if (existing.expiresAt <= new Date() || existing.session.revokedAt || existing.user.status !== 'ACTIVE') {
+    // SSO-017 & SSO-018: Disabled user, expired user, logged-out session, or changed securityStamp
+    const stampMismatch = Boolean(
+      existing.session.securityStamp &&
+        existing.user.securityStamp &&
+        existing.session.securityStamp !== existing.user.securityStamp,
+    );
+    if (
+      existing.expiresAt <= now ||
+      existing.session.revokedAt ||
+      existing.user.status !== 'ACTIVE' ||
+      (existing.user.expiresAt && existing.user.expiresAt <= now) ||
+      stampMismatch
+    ) {
       throw new BadRequestException({
         error: 'invalid_grant',
-        error_description: 'Refresh token or SSO session expired',
+        error_description: 'Refresh token, user, or SSO session is no longer valid',
+      });
+    }
+
+    // Atomic single-use rotation claim
+    const claimed = await this.prisma.ssoRefreshToken.updateMany({
+      where: { id: existing.id, revokedAt: null },
+      data: { revokedAt: now },
+    });
+    if (claimed && typeof claimed.count === 'number' && claimed.count === 0) {
+      await this.prisma.ssoRefreshToken.updateMany({
+        where: { familyId: existing.familyId, revokedAt: null },
+        data: { revokedAt: now },
+      });
+      throw new BadRequestException({
+        error: 'invalid_grant',
+        error_description: 'Concurrent refresh token reuse detected',
       });
     }
 
     const bundle = await this.mintTokenBundle({
-      clientId,
+      client,
       user: existing.user,
       sessionId: existing.sessionId,
       amr: existing.session.amr,
@@ -441,22 +589,31 @@ export class OidcService {
 
     await this.prisma.ssoRefreshToken.update({
       where: { id: existing.id },
-      data: { revokedAt: new Date(), replacedById: bundle.refreshTokenId ?? null },
+      data: { replacedById: bundle.refreshTokenId ?? null },
     });
 
+    this.metrics?.inc('token_refreshed');
     const { refreshTokenId: _omit, ...response } = bundle;
     return response;
   }
 
   private async mintTokenBundle(params: {
-    clientId: string;
+    client: {
+      clientId: string;
+      allowedAudiences?: string[];
+      accessTokenTtlSeconds?: number | null;
+      idTokenTtlSeconds?: number | null;
+      refreshTokenTtlSeconds?: number | null;
+    };
     user: {
       id: string;
+      tenantId?: string;
       email: string;
       emailVerified: boolean;
       name: string;
       avatarUrl: string | null;
       groups: string[];
+      securityStamp?: string;
     };
     sessionId: string;
     amr: string[];
@@ -467,29 +624,56 @@ export class OidcService {
     const cfg = getSsoConfig();
     const now = Math.floor(Date.now() / 1000);
     const scopes = params.scope.split(/\s+/).filter(Boolean);
+    const accessTtl = params.client.accessTokenTtlSeconds ?? cfg.accessTokenTtlSeconds;
+    const idTtl = params.client.idTokenTtlSeconds ?? cfg.idTokenTtlSeconds;
+    const refreshTtl = params.client.refreshTokenTtlSeconds ?? cfg.refreshTokenTtlSeconds;
+    const tenantId = params.user.tenantId || 'default';
+    const acr = params.amr.includes('mfa') ? 'urn:qsystem:aal2' : 'urn:qsystem:aal1';
 
-    const accessToken = await this.jwks.signJwt({
-      iss: cfg.issuer,
-      sub: params.user.id,
-      aud: [params.clientId, `${cfg.issuer}/oauth/userinfo`],
-      sid: params.sessionId,
-      scope: params.scope,
-      email: scopes.includes('email') ? params.user.email : undefined,
-      name: scopes.includes('profile') ? params.user.name : undefined,
-      groups: scopes.includes('groups') ? params.user.groups : undefined,
-      iat: now,
-      exp: now + cfg.accessTokenTtlSeconds,
-      jti: generateOpaqueToken(12),
-    });
+    const audiences = Array.from(
+      new Set([
+        params.client.clientId,
+        `${cfg.issuer}/oauth/userinfo`,
+        ...(params.client.allowedAudiences ?? []),
+      ]),
+    );
 
+    // RFC 9068 Access Token: typ = "at+jwt" & token_use = "access"
+    const accessToken = await this.jwks.signJwt(
+      {
+        iss: cfg.issuer,
+        sub: params.user.id,
+        aud: audiences,
+        client_id: params.client.clientId,
+        tenant_id: tenantId,
+        sid: params.sessionId,
+        sstamp: params.user.securityStamp ?? '',
+        token_use: 'access',
+        amr: params.amr,
+        acr,
+        scope: params.scope,
+        email: scopes.includes('email') ? params.user.email : undefined,
+        name: scopes.includes('profile') ? params.user.name : undefined,
+        groups: scopes.includes('groups') ? params.user.groups : undefined,
+        iat: now,
+        exp: now + accessTtl,
+        jti: generateOpaqueToken(12),
+      },
+      'at+jwt',
+    );
+
+    // OIDC ID Token: typ = "JWT" & token_use = "id"
     const idTokenPayload: Record<string, unknown> = {
       iss: cfg.issuer,
       sub: params.user.id,
-      aud: params.clientId,
+      aud: params.client.clientId,
+      tenant_id: tenantId,
       sid: params.sessionId,
+      token_use: 'id',
       iat: now,
-      exp: now + cfg.idTokenTtlSeconds,
+      exp: now + idTtl,
       amr: params.amr,
+      acr,
     };
     if (params.nonce) idTokenPayload.nonce = params.nonce;
     if (scopes.includes('email')) {
@@ -503,7 +687,7 @@ export class OidcService {
     if (scopes.includes('groups')) {
       idTokenPayload.groups = params.user.groups;
     }
-    const idToken = await this.jwks.signJwt(idTokenPayload);
+    const idToken = await this.jwks.signJwt(idTokenPayload, 'JWT');
 
     let rawRefreshToken: string | undefined;
     let refreshTokenId: string | undefined;
@@ -513,11 +697,11 @@ export class OidcService {
         data: {
           tokenHash: sha256Hex(rawRefreshToken),
           familyId: params.familyId ?? generateOpaqueToken(16),
-          clientId: params.clientId,
+          clientId: params.client.clientId,
           userId: params.user.id,
           sessionId: params.sessionId,
           scope: params.scope,
-          expiresAt: new Date(Date.now() + cfg.refreshTokenTtlSeconds * 1000),
+          expiresAt: new Date(Date.now() + refreshTtl * 1000),
         },
       });
       refreshTokenId = created.id;
@@ -526,7 +710,7 @@ export class OidcService {
     return {
       access_token: accessToken,
       token_type: 'Bearer' as const,
-      expires_in: cfg.accessTokenTtlSeconds,
+      expires_in: accessTtl,
       id_token: idToken,
       refresh_token: rawRefreshToken,
       scope: params.scope,
@@ -534,21 +718,55 @@ export class OidcService {
     };
   }
 
+  /**
+   * OIDC UserInfo — strictly requires an Access Token (typ="at+jwt", token_use="access").
+   * Rejects ID tokens (SSO-006), revoked tokens, disabled users, or stale securityStamp.
+   */
   async getUserInfo(authHeader: string | undefined) {
     if (!authHeader?.startsWith('Bearer ')) {
       throw new UnauthorizedException({ error: 'invalid_token', error_description: 'Missing Bearer token' });
     }
+    const cfg = getSsoConfig();
     const token = authHeader.slice(7).trim();
-    const claims = await this.jwks.verifyToken<{ sub: string; scope?: string }>(token);
-    if (!claims?.sub) {
-      throw new UnauthorizedException({ error: 'invalid_token', error_description: 'Invalid access token' });
+    const claims = await this.jwks.verifyToken<{
+      sub: string;
+      jti?: string;
+      sid?: string;
+      sstamp?: string;
+      token_use?: string;
+      scope?: string;
+    }>(token, {
+      expectedIssuer: cfg.issuer,
+      expectedAudience: `${cfg.issuer}/oauth/userinfo`,
+      expectedTyp: 'at+jwt',
+    });
+    if (!claims?.sub || claims.token_use !== 'access') {
+      throw new UnauthorizedException({
+        error: 'invalid_token',
+        error_description: 'Invalid access token (ID tokens cannot be used for API calls)',
+      });
     }
+
+    if (claims.jti && typeof this.prisma.ssoRevokedToken?.findUnique === 'function') {
+      const revoked = await this.prisma.ssoRevokedToken.findUnique({ where: { jti: claims.jti } });
+      if (revoked) {
+        throw new UnauthorizedException({ error: 'invalid_token', error_description: 'Token has been revoked' });
+      }
+    }
+
     const user = await this.prisma.ssoUser.findUnique({ where: { id: claims.sub } });
-    if (!user || user.status !== 'ACTIVE') {
+    if (!user || user.status !== 'ACTIVE' || (user.expiresAt && user.expiresAt <= new Date())) {
       throw new UnauthorizedException({ error: 'invalid_token', error_description: 'User inactive' });
     }
+    if (claims.sstamp && user.securityStamp && claims.sstamp !== user.securityStamp) {
+      throw new UnauthorizedException({ error: 'invalid_token', error_description: 'Token invalidated by security event' });
+    }
+
     const scopes = (claims.scope ?? 'openid profile email').split(/\s+/);
-    const out: Record<string, unknown> = { sub: user.id };
+    const out: Record<string, unknown> = {
+      sub: user.id,
+      tenant_id: user.tenantId || 'default',
+    };
     if (scopes.includes('email')) {
       out.email = user.email;
       out.email_verified = user.emailVerified;
@@ -563,12 +781,98 @@ export class OidcService {
     return out;
   }
 
-  async revokeToken(body: { token?: string; client_id?: string; client_secret?: string }, authHeader?: string) {
+  /** RFC 7662 Token Introspection — returns { active: true, ... } or { active: false }. */
+  async introspectToken(
+    body: { token?: string; client_id?: string; client_secret?: string },
+    authHeader?: string,
+  ): Promise<Record<string, unknown>> {
     await this.authenticateClient(body.client_id, body.client_secret, authHeader);
+    if (!body.token) return { active: false };
+
+    const cfg = getSsoConfig();
+    const claims = await this.jwks.verifyToken<{
+      sub: string;
+      jti?: string;
+      sid?: string;
+      sstamp?: string;
+      client_id?: string;
+      tenant_id?: string;
+      token_use?: string;
+      scope?: string;
+      exp?: number;
+      iat?: number;
+      amr?: string[];
+      groups?: string[];
+    }>(body.token, {
+      expectedIssuer: cfg.issuer,
+      expectedTyp: 'at+jwt',
+    });
+
+    if (!claims?.sub || claims.token_use !== 'access') {
+      return { active: false };
+    }
+    if (claims.jti && typeof this.prisma.ssoRevokedToken?.findUnique === 'function') {
+      const revoked = await this.prisma.ssoRevokedToken.findUnique({ where: { jti: claims.jti } });
+      if (revoked) return { active: false };
+    }
+    const user = await this.prisma.ssoUser.findUnique({ where: { id: claims.sub } });
+    if (!user || user.status !== 'ACTIVE' || (user.expiresAt && user.expiresAt <= new Date())) {
+      return { active: false };
+    }
+    if (claims.sstamp && user.securityStamp && claims.sstamp !== user.securityStamp) {
+      return { active: false };
+    }
+    if (claims.sid) {
+      const session = await this.prisma.ssoSession.findUnique({ where: { id: claims.sid } });
+      if (!session || session.revokedAt || session.expiresAt <= new Date()) {
+        return { active: false };
+      }
+    }
+
+    return {
+      active: true,
+      sub: claims.sub,
+      sid: claims.sid,
+      client_id: claims.client_id,
+      tenant_id: claims.tenant_id ?? user.tenantId ?? 'default',
+      scope: claims.scope,
+      exp: claims.exp,
+      iat: claims.iat,
+      amr: claims.amr,
+      groups: user.groups,
+    };
+  }
+
+  /** RFC 7009 Token Revocation — supports both Refresh Tokens and JWT Access Token jti denylist. */
+  async revokeToken(body: { token?: string; client_id?: string; client_secret?: string }, authHeader?: string) {
+    const client = await this.authenticateClient(body.client_id, body.client_secret, authHeader);
     if (!body.token) return;
+
+    // 1. Revoke if opaque refresh token
     await this.prisma.ssoRefreshToken.updateMany({
       where: { tokenHash: sha256Hex(body.token), revokedAt: null },
       data: { revokedAt: new Date() },
+    });
+
+    // 2. Denylist if JWT access token
+    const claims = await this.jwks.verifyToken<{ sub?: string; jti?: string; exp?: number }>(body.token);
+    if (claims?.jti && typeof this.prisma.ssoRevokedToken?.upsert === 'function') {
+      await this.prisma.ssoRevokedToken.upsert({
+        where: { jti: claims.jti },
+        update: {},
+        create: {
+          jti: claims.jti,
+          userId: claims.sub ?? null,
+          reason: 'oauth_revoke',
+          expiresAt: new Date((claims.exp ?? Math.floor(Date.now() / 1000) + 900) * 1000),
+        },
+      });
+    }
+
+    await this.audit.record({
+      actorUserId: claims?.sub ?? null,
+      clientId: client.clientId,
+      action: 'TOKEN_REVOKED',
     });
   }
 
@@ -612,10 +916,11 @@ export class OidcService {
 
       await this.audit.record({
         actorUserId: session.user.id,
-        action: 'SSO_SINGLE_LOGOUT',
+        tenantId: session.tenantId,
+        action: 'TOKEN_REVOKED',
         ipAddress: this.auth.extractIp(req),
-        userAgent: req.get('user-agent'),
-        metadata: { sessionId: session.sessionId, backchannelNotified },
+        userAgent: req?.get?.('user-agent'),
+        metadata: { type: 'single_logout', sessionId: session.sessionId, backchannelNotified },
       });
     }
 
@@ -630,7 +935,7 @@ export class OidcService {
         const target = new URL(params.post_logout_redirect_uri);
         if (params.state) target.searchParams.set('state', params.state);
         redirectTo = target.toString();
-      } else if (!client) {
+      } else {
         throw new ForbiddenException({
           code: 'INVALID_POST_LOGOUT_URI',
           message: 'post_logout_redirect_uri chưa được đăng ký cho client.',

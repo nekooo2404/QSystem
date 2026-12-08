@@ -39,6 +39,22 @@ export class SsoAuthController {
     return this.auth.verifyMfaLogin(body, req, res);
   }
 
+  @Post('auth/password-reset/request')
+  @HttpCode(200)
+  async requestPasswordReset(@Body() body: { email: string }, @Req() req: ExpressRequest) {
+    const out = await this.auth.requestPasswordReset(body?.email ?? '', req);
+    return { ok: true, ...out };
+  }
+
+  @Post('auth/password-reset/confirm')
+  @HttpCode(200)
+  async confirmPasswordReset(
+    @Body() body: { token: string; newPassword: string },
+    @Req() req: ExpressRequest,
+  ) {
+    return this.auth.confirmPasswordReset(body?.token ?? '', body?.newPassword ?? '', req);
+  }
+
   @Get('account/me')
   async me(@Req() req: ExpressRequest) {
     const session = await this.auth.resolveSession(req);
@@ -47,9 +63,29 @@ export class SsoAuthController {
     }
     return {
       sessionId: session.sessionId,
+      tenantId: session.tenantId,
       amr: session.amr,
+      stepUpVerifiedAt: session.stepUpVerifiedAt,
       user: session.user,
     };
+  }
+
+  @Patch('account/profile')
+  async updateProfile(@Body() body: Record<string, unknown>, @Req() req: ExpressRequest) {
+    const session = await this.auth.resolveSession(req);
+    if (!session) throw new UnauthorizedException();
+    return this.auth.updateOwnProfile(session, body);
+  }
+
+  @Post('account/step-up')
+  @HttpCode(200)
+  async stepUp(
+    @Body() body: { password?: string; totpCode?: string },
+    @Req() req: ExpressRequest,
+  ) {
+    const session = await this.auth.resolveSession(req);
+    if (!session) throw new UnauthorizedException();
+    return this.auth.verifyStepUp(session, body ?? {}, req);
   }
 
   @Patch('account/password')
@@ -59,7 +95,13 @@ export class SsoAuthController {
   ) {
     const session = await this.auth.resolveSession(req);
     if (!session) throw new UnauthorizedException();
-    await this.auth.changePassword(session.user.id, body.currentPassword, body.newPassword, req);
+    await this.auth.changePassword(
+      session.user.id,
+      body.currentPassword,
+      body.newPassword,
+      req,
+      session.sessionId,
+    );
     return { ok: true };
   }
 
@@ -81,6 +123,7 @@ export class SsoAuthController {
   async disableMfa(@Req() req: ExpressRequest) {
     const session = await this.auth.resolveSession(req);
     if (!session) throw new UnauthorizedException();
+    this.auth.assertStepUpFresh(session);
     return this.auth.disableMfa(session.user.id, req);
   }
 

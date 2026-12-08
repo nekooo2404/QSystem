@@ -123,6 +123,15 @@ export class OidcController {
     return this.oidc.getUserInfo(authorization);
   }
 
+  @Post('oauth/introspect')
+  @HttpCode(200)
+  async introspect(
+    @Body() body: { token?: string; client_id?: string; client_secret?: string },
+    @Headers('authorization') authorization: string | undefined,
+  ) {
+    return this.oidc.introspectToken(body, authorization);
+  }
+
   @Post('oauth/revoke')
   @HttpCode(200)
   async revoke(

@@ -5,6 +5,7 @@ export interface OidcDiscoveryDocument {
   userinfo_endpoint: string;
   jwks_uri: string;
   revocation_endpoint?: string;
+  introspection_endpoint?: string;
   end_session_endpoint?: string;
   response_types_supported: string[];
   subject_types_supported: string[];

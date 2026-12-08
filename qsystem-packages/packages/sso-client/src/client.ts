@@ -276,17 +276,43 @@ export class QSystemSsoClient {
     return decoded.payload;
   }
 
-  async verifyAccessToken(accessToken: string): Promise<OidcIdTokenClaims> {
+  async verifyAccessToken(
+    accessToken: string,
+    options?: { expectedAudience?: string },
+  ): Promise<OidcIdTokenClaims> {
     const decoded = decodeJwt<OidcIdTokenClaims>(accessToken);
+    if (decoded.payload.token_use === 'id') {
+      throw new SsoClientError('TOKEN_SUBSTITUTION', 'ID token cannot be used as an API access token');
+    }
     const key = await this.findSigningKey(decoded.header.kid);
     if (!verifyRs256Signature(decoded, key)) {
       throw new SsoClientError('INVALID_SIGNATURE', 'Access token RS256 signature verification failed');
     }
     assertJwtClaims(decoded.payload, {
       expectedIssuer: this.issuer,
+      expectedAudience: options?.expectedAudience,
       clockToleranceSeconds: this.clockToleranceSeconds,
     });
     return decoded.payload;
+  }
+
+  async introspectToken(token: string): Promise<{ active: boolean; [key: string]: unknown }> {
+    const discovery = await this.discover();
+    const endpoint = discovery.introspection_endpoint ?? `${this.issuer}/oauth/introspect`;
+    const body = new URLSearchParams({ token, client_id: this.clientId });
+    if (this.clientSecret) body.set('client_secret', this.clientSecret);
+    const res = await this.fetchImpl(endpoint, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/x-www-form-urlencoded',
+        Accept: 'application/json',
+      },
+      body: body.toString(),
+    });
+    if (!res.ok) {
+      throw new SsoClientError('INTROSPECT_FAILED', `Introspection failed (${res.status})`, res.status);
+    }
+    return (await res.json()) as { active: boolean; [key: string]: unknown };
   }
 
   async verifyBackchannelLogoutToken(logoutToken: string): Promise<BackchannelLogoutClaims> {

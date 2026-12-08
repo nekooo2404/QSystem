@@ -5,19 +5,36 @@ import { PrismaClient } from '../src/generated/prisma';
 const prisma = new PrismaClient();
 
 async function main() {
+  const defaultTenant = await prisma.ssoTenant.upsert({
+    where: { id: 'default' },
+    update: { status: 'ACTIVE' },
+    create: {
+      id: 'default',
+      slug: 'default',
+      name: 'QSystem Organization',
+      status: 'ACTIVE',
+      maxConcurrentSessions: 5,
+      sessionIdleSeconds: 1800,
+      sessionAbsoluteSeconds: 43200,
+      adminIdleSeconds: 900,
+    },
+  });
+
   const adminEmail = (process.env.SSO_SEED_ADMIN_EMAIL ?? 'admin@qsystem.vn').trim().toLowerCase();
   const adminPassword = process.env.SSO_SEED_ADMIN_PASSWORD ?? 'Admin@123456';
   const adminHash = await argon2.hash(adminPassword, { type: argon2.argon2id });
 
   const admin = await prisma.ssoUser.upsert({
     where: { email: adminEmail },
-    update: { isAdmin: true, status: 'ACTIVE' },
+    update: { isAdmin: true, ssoRole: 'SSO_SUPER_ADMIN', status: 'ACTIVE', tenantId: defaultTenant.id },
     create: {
+      tenantId: defaultTenant.id,
       email: adminEmail,
       emailVerified: true,
       name: 'Quản trị viên SSO',
       passwordHash: adminHash,
       groups: ['sso-admins', 'qsystem-users'],
+      ssoRole: 'SSO_SUPER_ADMIN',
       isAdmin: true,
       status: 'ACTIVE',
     },
@@ -64,16 +81,22 @@ async function main() {
       clientSecretHash: qsystemSecretHash,
       name: 'QSystem Enterprise Platform',
       description: 'Hệ thống điều hành doanh nghiệp QSystem (QTask, QHRM, QCRM, QSocial)',
+      ownerEmail: adminEmail,
+      tenantId: defaultTenant.id,
+      allowedTenants: [defaultTenant.id],
       redirectUris,
       postLogoutRedirectUris,
       backchannelLogoutUri,
+      allowedGrantTypes: ['authorization_code', 'refresh_token'],
       allowedScopes: ['openid', 'profile', 'email', 'groups', 'offline_access'],
+      allowedAudiences: ['qsystem-web', 'qsystem-api'],
+      mfaPolicy: 'OPTIONAL',
       trusted: true,
       active: true,
     },
   });
 
-  console.log(`Seeded SSO admin (${admin.email}) and default OAuth client (qsystem-web).`);
+  console.log(`Seeded tenant (${defaultTenant.slug}), SSO admin (${admin.email}), and client (qsystem-web).`);
 }
 
 main()

@@ -1,7 +1,7 @@
 'use client';
 
 import * as React from 'react';
-import { AppWindow, Users, Activity, ShieldCheck, Plus, RefreshCw, Trash2, ArrowLeft } from 'lucide-react';
+import { AppWindow, Users, Activity, ShieldCheck, KeyRound, Plus, RefreshCw, Trash2, ArrowLeft, ShieldAlert } from 'lucide-react';
 import { Banner } from '@astryxdesign/core/Banner';
 import { Button } from '@astryxdesign/core/Button';
 import { Card } from '@astryxdesign/core/Card';
@@ -15,7 +15,13 @@ import * as stylex from '@stylexjs/stylex';
 import { SsoApiError, ssoFetch, ssoPath } from '../../lib/sso-api';
 import { ssoStyles } from '../../styles/sso.styles';
 
-type AdminTab = 'clients' | 'users' | 'sessions' | 'audit';
+type AdminTab = 'clients' | 'users' | 'keys' | 'sessions' | 'audit';
+
+interface SigningKeyItem {
+  kid: string;
+  primary: boolean;
+  alg?: string;
+}
 
 interface ClientItem {
   id: string;
@@ -51,6 +57,8 @@ interface AdminSessionItem {
 interface AuditLogItem {
   id: string;
   action: string;
+  severity?: string;
+  result?: string;
   targetType: string | null;
   targetId: string | null;
   ipAddress: string | null;
@@ -62,6 +70,7 @@ export default function AdminPortalPage() {
   const [tab, setTab] = React.useState<AdminTab>('clients');
   const [clients, setClients] = React.useState<ClientItem[]>([]);
   const [users, setUsers] = React.useState<UserItem[]>([]);
+  const [keys, setKeys] = React.useState<SigningKeyItem[]>([]);
   const [sessions, setSessions] = React.useState<AdminSessionItem[]>([]);
   const [auditLogs, setAuditLogs] = React.useState<AuditLogItem[]>([]);
   const [notice, setNotice] = React.useState<{ type: 'success' | 'error'; message: string } | null>(null);
@@ -83,14 +92,16 @@ export default function AdminPortalPage() {
 
   const loadAll = React.useCallback(async () => {
     try {
-      const [c, u, s, a] = await Promise.all([
+      const [c, u, k, s, a] = await Promise.all([
         ssoFetch<{ items: ClientItem[] }>('/sso/admin/clients'),
         ssoFetch<{ items: UserItem[] }>('/sso/admin/users'),
+        ssoFetch<{ items: SigningKeyItem[] }>('/sso/admin/keys').catch(() => ({ items: [] })),
         ssoFetch<{ items: AdminSessionItem[] }>('/sso/admin/sessions'),
         ssoFetch<{ items: AuditLogItem[] }>('/sso/admin/audit-logs'),
       ]);
       setClients(c.items);
       setUsers(u.items);
+      setKeys(k.items);
       setSessions(s.items);
       setAuditLogs(a.items);
     } catch (err) {
@@ -200,6 +211,30 @@ export default function AdminPortalPage() {
     await loadAll();
   }
 
+  async function handleRotateKey(emergency: boolean) {
+    const endpoint = emergency ? '/sso/admin/keys/emergency-rotate' : '/sso/admin/keys/rotate';
+    const res = await ssoFetch<{ newKid: string }>(endpoint, { method: 'POST' });
+    setNotice({
+      type: 'success',
+      message: emergency
+        ? `Đã xoay khóa KHẨN CẤP sang ${res.newKid} và thu hồi ngay các khóa cũ.`
+        : `Đã xoay khóa ký sang ${res.newKid} (giữ khóa cũ trong giai đoạn chuyển tiếp JWKS).`,
+    });
+    await loadAll();
+  }
+
+  async function handleVerifyAuditChain() {
+    const res = await ssoFetch<{ valid: boolean; checked: number; brokenAtId?: string }>(
+      '/sso/admin/audit-logs/verify',
+    );
+    setNotice({
+      type: res.valid ? 'success' : 'error',
+      message: res.valid
+        ? `Chuỗi Audit Hash-Chain toàn vẹn (${res.checked} bản ghi đã xác minh).`
+        : `CẢNH BÁO: Phát hiện sai lệch toàn vẹn Audit Log tại bản ghi ${res.brokenAtId}!`,
+    });
+  }
+
   return (
     <main {...stylex.props(ssoStyles.shellContainer)}>
       <VStack gap={5} width="100%">
@@ -231,6 +266,12 @@ export default function AdminPortalPage() {
             icon={<Users size={16} aria-hidden="true" />}
             label={`Tài khoản (${users.length})`}
             onClick={() => setTab('users')}
+          />
+          <Button
+            variant={tab === 'keys' ? 'primary' : 'secondary'}
+            icon={<KeyRound size={16} aria-hidden="true" />}
+            label={`Khóa ký (${keys.length})`}
+            onClick={() => setTab('keys')}
           />
           <Button
             variant={tab === 'sessions' ? 'primary' : 'secondary'}
@@ -509,36 +550,101 @@ export default function AdminPortalPage() {
           </Card>
         ) : null}
 
+        {tab === 'keys' ? (
+          <Card padding={5} elevation="low">
+            <VStack gap={4} width="100%">
+              <Heading level={2}>Quản lý Khóa ký RS256 (JWKS Key Rotation)</Heading>
+              <Text color="secondary">
+                Xoay khóa tiêu chuẩn phát hành K2 song song K1 để không gián đoạn phiên. Xoay khóa khẩn cấp thu hồi ngay K1 khi nghi ngờ lộ khóa.
+              </Text>
+              <HStack gap={2}>
+                <Button
+                  variant="primary"
+                  icon={<RefreshCw size={16} aria-hidden="true" />}
+                  label="Xoay khóa tiêu chuẩn (K1 → K2)"
+                  onClick={() => handleRotateKey(false)}
+                />
+                <Button
+                  variant="secondary"
+                  icon={<ShieldAlert size={16} aria-hidden="true" />}
+                  label="Xoay khóa KHẨN CẤP"
+                  onClick={() => handleRotateKey(true)}
+                />
+              </HStack>
+              <section {...stylex.props(ssoStyles.tableWrap)}>
+                <table {...stylex.props(ssoStyles.table)}>
+                  <thead>
+                    <tr>
+                      <th {...stylex.props(ssoStyles.th)}>Key ID (kid)</th>
+                      <th {...stylex.props(ssoStyles.th)}>Thuật toán</th>
+                      <th {...stylex.props(ssoStyles.th)}>Vai trò</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {keys.map((k) => (
+                      <tr key={k.kid}>
+                        <td {...stylex.props(ssoStyles.td)}>
+                          <code>{k.kid}</code>
+                        </td>
+                        <td {...stylex.props(ssoStyles.td)}>{k.alg ?? 'RS256'}</td>
+                        <td {...stylex.props(ssoStyles.td)}>
+                          {k.primary ? 'Khóa ký chính (Primary)' : 'Khóa chuyển tiếp (Verify-only)'}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </section>
+            </VStack>
+          </Card>
+        ) : null}
+
         {tab === 'audit' ? (
           <Card padding={5} elevation="low">
-            <section {...stylex.props(ssoStyles.tableWrap)}>
-              <table {...stylex.props(ssoStyles.table)}>
-                <thead>
-                  <tr>
-                    <th {...stylex.props(ssoStyles.th)}>Thời gian</th>
-                    <th {...stylex.props(ssoStyles.th)}>Hành động</th>
-                    <th {...stylex.props(ssoStyles.th)}>Người thực hiện</th>
-                    <th {...stylex.props(ssoStyles.th)}>Đối tượng / IP</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {auditLogs.map((log) => (
-                    <tr key={log.id}>
-                      <td {...stylex.props(ssoStyles.td)}>
-                        {new Date(log.createdAt).toLocaleString('vi-VN')}
-                      </td>
-                      <td {...stylex.props(ssoStyles.td)}>
-                        <code>{log.action}</code>
-                      </td>
-                      <td {...stylex.props(ssoStyles.td)}>{log.actorUser?.email ?? 'Hệ thống'}</td>
-                      <td {...stylex.props(ssoStyles.td)}>
-                        {log.targetId ?? '—'} · {log.ipAddress ?? '—'}
-                      </td>
+            <VStack gap={3} width="100%">
+              <section {...stylex.props(ssoStyles.rowBetween)}>
+                <Heading level={2}>Nhật ký bảo mật (Hash-Chain chống sửa/xóa)</Heading>
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  icon={<ShieldCheck size={14} aria-hidden="true" />}
+                  label="Kiểm tra toàn vẹn Hash-Chain"
+                  onClick={handleVerifyAuditChain}
+                />
+              </section>
+              <section {...stylex.props(ssoStyles.tableWrap)}>
+                <table {...stylex.props(ssoStyles.table)}>
+                  <thead>
+                    <tr>
+                      <th {...stylex.props(ssoStyles.th)}>Thời gian</th>
+                      <th {...stylex.props(ssoStyles.th)}>Mức độ</th>
+                      <th {...stylex.props(ssoStyles.th)}>Hành động</th>
+                      <th {...stylex.props(ssoStyles.th)}>Người thực hiện</th>
+                      <th {...stylex.props(ssoStyles.th)}>Đối tượng / IP</th>
                     </tr>
-                  ))}
-                </tbody>
-              </table>
-            </section>
+                  </thead>
+                  <tbody>
+                    {auditLogs.map((log) => (
+                      <tr key={log.id}>
+                        <td {...stylex.props(ssoStyles.td)}>
+                          {new Date(log.createdAt).toLocaleString('vi-VN')}
+                        </td>
+                        <td {...stylex.props(ssoStyles.td)}>
+                          <code>{log.severity ?? 'INFO'}</code>
+                        </td>
+                        <td {...stylex.props(ssoStyles.td)}>
+                          <code>{log.action}</code>
+                        </td>
+                        <td {...stylex.props(ssoStyles.td)}>{log.actorUser?.email ?? 'Hệ thống'}</td>
+                        <td {...stylex.props(ssoStyles.td)}>
+                          {log.targetId ?? '—'} · {log.ipAddress ?? '—'}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </section>
+            </VStack>
           </Card>
         ) : null}
       </VStack>
