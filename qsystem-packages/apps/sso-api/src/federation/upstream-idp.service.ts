@@ -1,0 +1,194 @@
+import { BadRequestException, Inject, Injectable, UnauthorizedException } from '@nestjs/common';
+import type { Request as ExpressRequest, Response as ExpressResponse } from 'express';
+import { QSystemSsoClient } from '@qsystem/sso-client';
+import { getSsoConfig } from '../config/sso.config';
+import { SsoPrismaService } from '../prisma/sso-prisma.service';
+import { SsoAuditService } from '../audit/sso-audit.service';
+import { SsoAuthService } from '../auth/sso-auth.service';
+
+export type UpstreamProviderId = 'google' | 'microsoft';
+
+interface UpstreamProviderDef {
+  id: UpstreamProviderId;
+  name: string;
+  issuer: string;
+  clientId: string;
+  clientSecret: string;
+}
+
+interface PendingUpstreamState {
+  provider: UpstreamProviderId;
+  codeVerifier: string;
+  nonce: string;
+  interactionId?: string;
+  expiresAt: number;
+}
+
+@Injectable()
+export class UpstreamIdpService {
+  private readonly pendingStates = new Map<string, PendingUpstreamState>();
+
+  constructor(
+    @Inject(SsoPrismaService) private readonly prisma: SsoPrismaService,
+    @Inject(SsoAuthService) private readonly auth: SsoAuthService,
+    @Inject(SsoAuditService) private readonly audit: SsoAuditService,
+  ) {}
+
+  getConfiguredProviders(env: Record<string, string | undefined> = process.env): UpstreamProviderDef[] {
+    const out: UpstreamProviderDef[] = [];
+    const googleId = env.GOOGLE_CLIENT_ID?.trim();
+    const googleSecret = env.GOOGLE_CLIENT_SECRET?.trim();
+    if (googleId && googleSecret) {
+      out.push({
+        id: 'google',
+        name: 'Google',
+        issuer: 'https://accounts.google.com',
+        clientId: googleId,
+        clientSecret: googleSecret,
+      });
+    }
+
+    const msId = env.MICROSOFT_CLIENT_ID?.trim();
+    const msSecret = env.MICROSOFT_CLIENT_SECRET?.trim();
+    if (msId && msSecret) {
+      const tenant = env.MICROSOFT_TENANT_ID?.trim() || 'common';
+      out.push({
+        id: 'microsoft',
+        name: 'Microsoft',
+        issuer: `https://login.microsoftonline.com/${tenant}/v2.0`,
+        clientId: msId,
+        clientSecret: msSecret,
+      });
+    }
+    return out;
+  }
+
+  private getProviderClient(providerId: UpstreamProviderId): {
+    def: UpstreamProviderDef;
+    client: QSystemSsoClient;
+  } {
+    const def = this.getConfiguredProviders().find((p) => p.id === providerId);
+    if (!def) {
+      throw new BadRequestException({
+        code: 'UPSTREAM_NOT_CONFIGURED',
+        message: `Nhà cung cấp ${providerId} chưa được cấu hình.`,
+      });
+    }
+    const cfg = getSsoConfig();
+    const redirectUri = `${cfg.issuer}/sso/federation/${providerId}/callback`;
+    const client = new QSystemSsoClient({
+      issuer: def.issuer,
+      clientId: def.clientId,
+      clientSecret: def.clientSecret,
+      redirectUri,
+      scopes: ['openid', 'profile', 'email'],
+    });
+    return { def, client };
+  }
+
+  async startLogin(providerId: UpstreamProviderId, interactionId?: string): Promise<string> {
+    const { client } = this.getProviderClient(providerId);
+    const req = await client.createAuthorizationRequest();
+    this.pendingStates.set(req.state, {
+      provider: providerId,
+      codeVerifier: req.codeVerifier,
+      nonce: req.nonce,
+      interactionId,
+      expiresAt: Date.now() + 10 * 60 * 1000,
+    });
+    return req.url;
+  }
+
+  async handleCallback(
+    providerId: UpstreamProviderId,
+    code: string,
+    state: string,
+    req: ExpressRequest,
+    res: ExpressResponse,
+  ): Promise<{ redirectTo: string }> {
+    const pending = this.pendingStates.get(state);
+    this.pendingStates.delete(state);
+    if (!pending || pending.provider !== providerId || pending.expiresAt <= Date.now()) {
+      throw new UnauthorizedException({
+        code: 'INVALID_FEDERATION_STATE',
+        message: 'Phiên đăng nhập liên kết không hợp lệ hoặc đã hết hạn.',
+      });
+    }
+
+    const { client } = this.getProviderClient(providerId);
+    const { tokens, claims } = await client.exchangeCode({
+      code,
+      codeVerifier: pending.codeVerifier,
+      expectedNonce: pending.nonce,
+    });
+
+    const userInfo = claims?.email ? claims : await client.fetchUserInfo(tokens.access_token);
+    const providerSub = String(userInfo.sub ?? '');
+    const email = String(userInfo.email ?? '').trim().toLowerCase();
+    const name = String(userInfo.name ?? email.split('@')[0] ?? 'Người dùng SSO');
+    const avatarUrl = typeof userInfo.picture === 'string' ? userInfo.picture : null;
+
+    if (!providerSub || !email) {
+      throw new UnauthorizedException({
+        code: 'FEDERATION_EMAIL_MISSING',
+        message: 'Nhà cung cấp không trả về địa chỉ email hợp lệ.',
+      });
+    }
+
+    let user = await this.prisma.ssoUser.findFirst({
+      where: {
+        externalIdentities: { some: { provider: providerId, providerSub } },
+      },
+    });
+
+    if (!user) {
+      user = await this.prisma.ssoUser.findUnique({ where: { email } });
+      if (!user) {
+        user = await this.prisma.ssoUser.create({
+          data: {
+            email,
+            emailVerified: true,
+            name,
+            avatarUrl,
+            groups: ['sso-users'],
+            status: 'ACTIVE',
+          },
+        });
+      }
+      await this.prisma.ssoExternalIdentity.upsert({
+        where: { provider_providerSub: { provider: providerId, providerSub } },
+        update: { email },
+        create: {
+          userId: user.id,
+          provider: providerId,
+          providerSub,
+          email,
+        },
+      });
+    }
+
+    if (user.status !== 'ACTIVE') {
+      throw new UnauthorizedException({
+        code: 'ACCOUNT_SUSPENDED',
+        message: 'Tài khoản SSO của bạn đang bị tạm khóa.',
+      });
+    }
+
+    const { sessionId } = await this.auth.createSessionForUser(user.id, req, res, ['fed', providerId]);
+    await this.audit.record({
+      actorUserId: user.id,
+      action: 'SSO_FEDERATION_LOGIN_SUCCESS',
+      ipAddress: this.auth.extractIp(req),
+      userAgent: req.get('user-agent'),
+      metadata: { provider: providerId, sessionId },
+    });
+
+    const cfg = getSsoConfig();
+    if (pending.interactionId) {
+      return {
+        redirectTo: `${cfg.issuer}/oauth/interactions/${encodeURIComponent(pending.interactionId)}/resume`,
+      };
+    }
+    return { redirectTo: `${cfg.ssoWebUrl}/account` };
+  }
+}

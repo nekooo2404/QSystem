@@ -131,8 +131,11 @@ const sourceRoots = [
   'apps/api/src',
   'apps/web/src',
   'apps/worker/src',
+  'apps/sso-api/src',
+  'apps/sso-web/src',
   'packages/contracts/src',
   'packages/domain-events/src',
+  'packages/sso-client/src',
 ];
 
 const graphs = new Map();

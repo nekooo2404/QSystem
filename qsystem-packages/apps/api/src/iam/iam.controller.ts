@@ -10,6 +10,7 @@ import {
   Post,
   Delete,
   Param,
+  Query,
   Req,
   Res,
   ValidationPipe,
@@ -27,7 +28,12 @@ import { CurrentUser } from './current-user.decorator';
 import { assertSameOriginCsrf, extractDeviceInfo } from './csrf.util';
 import { Public } from './jwt-auth.guard';
 import { LoginRateLimiter, loginLimitKey } from './login-rate-limit';
-import { getConfiguredSsoProviders } from './sso-oidc';
+import { isProductionLike } from '../config/env.config';
+import {
+  createSsoClientFromEnv,
+  getConfiguredSsoProviders,
+  isSsoEnforced,
+} from './sso-oidc';
 
 @Controller()
 export class IamController {
@@ -192,12 +198,144 @@ export class IamController {
   @Public()
   @Get(['api/v1/auth/sso/providers', 'auth/sso/providers'])
   listSsoProviders() {
+    const providers = getConfiguredSsoProviders();
     return {
-      providers: getConfiguredSsoProviders(),
+      providers,
+      ssoEnforced: providers.length > 0 && isSsoEnforced(),
       mfa: {
         totpSupported: true,
         recoveryCodesSupported: true,
       },
     };
+  }
+
+  /** Initiate OIDC Authorization Code + PKCE S256 login against QSystem SSO. */
+  @Public()
+  @Get(['api/v1/auth/sso/login', 'auth/sso/login'])
+  async startSsoLogin(
+    @Query('next') nextPath: string | undefined,
+    @Res() res: ExpressResponse,
+  ) {
+    const client = createSsoClientFromEnv();
+    if (!client) {
+      throw new HttpException(
+        { code: 'SSO_NOT_CONFIGURED', message: 'OIDC SSO is not configured on this server' },
+        HttpStatus.SERVICE_UNAVAILABLE,
+      );
+    }
+    const authReq = await client.createAuthorizationRequest();
+    const safeNext =
+      nextPath && nextPath.startsWith('/') && !nextPath.startsWith('//') && !nextPath.startsWith('/\\')
+        ? nextPath
+        : '/';
+    const txPayload = Buffer.from(
+      JSON.stringify({
+        state: authReq.state,
+        nonce: authReq.nonce,
+        codeVerifier: authReq.codeVerifier,
+        next: safeNext,
+      }),
+      'utf8',
+    ).toString('base64url');
+
+    res.cookie('qsystem_sso_tx', txPayload, {
+      httpOnly: true,
+      secure: isProductionLike() && process.env.COOKIE_SECURE !== 'false',
+      sameSite: 'lax',
+      path: '/',
+      maxAge: 10 * 60 * 1000,
+    });
+    return res.redirect(302, authReq.url);
+  }
+
+  /** OIDC Authorization Code callback — sets httpOnly refresh_token cookie and redirects to web callback. */
+  @Public()
+  @Get(['api/v1/auth/sso/callback', 'auth/sso/callback'])
+  async handleSsoCallback(
+    @Query('code') code: string | undefined,
+    @Query('state') state: string | undefined,
+    @Query('error') oidcError: string | undefined,
+    @Req() req: ExpressRequest,
+    @Res() res: ExpressResponse,
+  ) {
+    const appOrigin = (process.env.APP_ORIGIN?.trim() || 'http://localhost:3000').replace(/\/+$/, '');
+    const clearTx = () => res.clearCookie('qsystem_sso_tx', { path: '/' });
+
+    if (oidcError) {
+      clearTx();
+      return res.redirect(302, `${appOrigin}/login?sso_error=${encodeURIComponent(oidcError)}`);
+    }
+
+    const client = createSsoClientFromEnv();
+    const rawTx = (req.cookies as Record<string, string | undefined> | undefined)?.qsystem_sso_tx;
+    if (!client || !code || !state || !rawTx) {
+      clearTx();
+      return res.redirect(302, `${appOrigin}/login?sso_error=invalid_sso_callback`);
+    }
+
+    let tx: { state: string; nonce: string; codeVerifier: string; next?: string };
+    try {
+      tx = JSON.parse(Buffer.from(rawTx, 'base64url').toString('utf8'));
+    } catch {
+      clearTx();
+      return res.redirect(302, `${appOrigin}/login?sso_error=invalid_sso_state`);
+    }
+
+    if (tx.state !== state) {
+      clearTx();
+      return res.redirect(302, `${appOrigin}/login?sso_error=state_mismatch`);
+    }
+
+    try {
+      const { tokens, claims } = await client.exchangeCode({
+        code,
+        codeVerifier: tx.codeVerifier,
+        expectedNonce: tx.nonce,
+      });
+      const userInfo = claims?.email ? claims : await client.fetchUserInfo(tokens.access_token);
+      if (!userInfo.email) {
+        clearTx();
+        return res.redirect(302, `${appOrigin}/login?sso_error=missing_email`);
+      }
+
+      await this.iam.completeSsoLogin(
+        {
+          email: userInfo.email,
+          name: userInfo.name,
+          avatarUrl: typeof userInfo.picture === 'string' ? userInfo.picture : null,
+        },
+        res,
+        true,
+      );
+      clearTx();
+      const safeNext =
+        tx.next && tx.next.startsWith('/') && !tx.next.startsWith('//') && !tx.next.startsWith('/\\')
+          ? tx.next
+          : '/';
+      return res.redirect(302, `${appOrigin}/auth/sso/callback?next=${encodeURIComponent(safeNext)}`);
+    } catch {
+      clearTx();
+      return res.redirect(302, `${appOrigin}/login?sso_error=sso_exchange_failed`);
+    }
+  }
+
+  /** OIDC Back-Channel Logout receiver — revokes QSystem sessions when SSO logs out. */
+  @Public()
+  @Post(['api/v1/auth/sso/backchannel-logout', 'auth/sso/backchannel-logout'])
+  @HttpCode(200)
+  async handleSsoBackchannelLogout(@Body() body: { logout_token?: string }) {
+    const client = createSsoClientFromEnv();
+    if (!client || !body?.logout_token) {
+      throw new HttpException(
+        { code: 'INVALID_LOGOUT_TOKEN', message: 'Missing logout_token or SSO not configured' },
+        HttpStatus.BAD_REQUEST,
+      );
+    }
+    const claims = await client.verifyBackchannelLogoutToken(body.logout_token);
+    const email = (claims as unknown as { email?: string }).email;
+    if (email) {
+      await this.iam.revokeSessionsByEmail(email);
+    }
+    return { ok: true, sub: claims.sub, sid: claims.sid };
   }
 }

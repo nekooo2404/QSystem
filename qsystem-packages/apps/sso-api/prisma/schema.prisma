@@ -1,0 +1,214 @@
+generator client {
+  provider = "prisma-client-js"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("SSO_DATABASE_URL")
+}
+
+enum SsoUserStatus {
+  ACTIVE
+  SUSPENDED
+}
+
+enum SsoInteractionStatus {
+  PENDING
+  CONSENT_REQUIRED
+  APPROVED
+  DENIED
+}
+
+model SsoUser {
+  id                    String        @id @default(cuid())
+  email                 String        @unique
+  emailVerified         Boolean       @default(true) @map("email_verified")
+  name                  String
+  avatarUrl             String?       @map("avatar_url")
+  passwordHash          String?       @map("password_hash")
+  groups                String[]      @default([])
+  isAdmin               Boolean       @default(false) @map("is_admin")
+  status                SsoUserStatus @default(ACTIVE)
+  mfaEnabled            Boolean       @default(false) @map("mfa_enabled")
+  mfaSecret             String?       @map("mfa_secret")
+  mfaRecoveryCodeHashes String[]      @default([]) @map("mfa_recovery_code_hashes")
+  createdAt             DateTime      @default(now()) @map("created_at")
+  updatedAt             DateTime      @updatedAt @map("updated_at")
+
+  sessions           SsoSession[]
+  externalIdentities SsoExternalIdentity[]
+  consents           SsoConsent[]
+  authorizationCodes SsoAuthorizationCode[]
+  refreshTokens      SsoRefreshToken[]
+  auditLogs          SsoAuditLog[]
+
+  @@map("sso_users")
+}
+
+model SsoExternalIdentity {
+  id          String   @id @default(cuid())
+  userId      String   @map("user_id")
+  provider    String
+  providerSub String   @map("provider_sub")
+  email       String
+  createdAt   DateTime @default(now()) @map("created_at")
+
+  user SsoUser @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([provider, providerSub])
+  @@index([userId])
+  @@map("sso_external_identities")
+}
+
+model SsoClient {
+  id                     String   @id @default(cuid())
+  clientId               String   @unique @map("client_id")
+  clientSecretHash       String?  @map("client_secret_hash")
+  name                   String
+  description            String?
+  redirectUris           String[] @map("redirect_uris")
+  postLogoutRedirectUris String[] @default([]) @map("post_logout_redirect_uris")
+  backchannelLogoutUri   String?  @map("backchannel_logout_uri")
+  allowedScopes          String[] @default(["openid", "profile", "email", "offline_access"]) @map("allowed_scopes")
+  trusted                Boolean  @default(false)
+  active                 Boolean  @default(true)
+  createdAt              DateTime @default(now()) @map("created_at")
+  updatedAt              DateTime @updatedAt @map("updated_at")
+
+  consents           SsoConsent[]
+  authorizationCodes SsoAuthorizationCode[]
+  refreshTokens      SsoRefreshToken[]
+
+  @@map("sso_clients")
+}
+
+model SsoSession {
+  id         String    @id @default(cuid())
+  tokenHash  String    @unique @map("token_hash")
+  userId     String    @map("user_id")
+  ipAddress  String?   @map("ip_address")
+  userAgent  String?   @map("user_agent")
+  amr        String[]  @default(["pwd"])
+  expiresAt  DateTime  @map("expires_at")
+  revokedAt  DateTime? @map("revoked_at")
+  lastSeenAt DateTime  @default(now()) @map("last_seen_at")
+  createdAt  DateTime  @default(now()) @map("created_at")
+
+  user               SsoUser                @relation(fields: [userId], references: [id], onDelete: Cascade)
+  authorizationCodes SsoAuthorizationCode[]
+  refreshTokens      SsoRefreshToken[]
+
+  @@index([userId, revokedAt])
+  @@map("sso_sessions")
+}
+
+model SsoInteraction {
+  id                  String               @id @default(cuid())
+  clientId            String               @map("client_id")
+  userId              String?              @map("user_id")
+  redirectUri         String               @map("redirect_uri")
+  scope               String
+  state               String?
+  nonce               String?
+  codeChallenge       String               @map("code_challenge")
+  codeChallengeMethod String               @default("S256") @map("code_challenge_method")
+  prompt              String?
+  status              SsoInteractionStatus @default(PENDING)
+  expiresAt           DateTime             @map("expires_at")
+  createdAt           DateTime             @default(now()) @map("created_at")
+
+  @@index([expiresAt])
+  @@map("sso_interactions")
+}
+
+model SsoAuthorizationCode {
+  id                  String    @id @default(cuid())
+  codeHash            String    @unique @map("code_hash")
+  clientId            String    @map("client_id")
+  userId              String    @map("user_id")
+  sessionId           String    @map("session_id")
+  redirectUri         String    @map("redirect_uri")
+  scope               String
+  nonce               String?
+  codeChallenge       String    @map("code_challenge")
+  codeChallengeMethod String    @default("S256") @map("code_challenge_method")
+  usedAt              DateTime? @map("used_at")
+  expiresAt           DateTime  @map("expires_at")
+  createdAt           DateTime  @default(now()) @map("created_at")
+
+  client  SsoClient  @relation(fields: [clientId], references: [clientId], onDelete: Cascade)
+  user    SsoUser    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  session SsoSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+
+  @@index([expiresAt])
+  @@map("sso_authorization_codes")
+}
+
+model SsoRefreshToken {
+  id           String    @id @default(cuid())
+  tokenHash    String    @unique @map("token_hash")
+  familyId     String    @map("family_id")
+  clientId     String    @map("client_id")
+  userId       String    @map("user_id")
+  sessionId    String    @map("session_id")
+  scope        String
+  expiresAt    DateTime  @map("expires_at")
+  revokedAt    DateTime? @map("revoked_at")
+  replacedById String?   @map("replaced_by_id")
+  createdAt    DateTime  @default(now()) @map("created_at")
+
+  client  SsoClient  @relation(fields: [clientId], references: [clientId], onDelete: Cascade)
+  user    SsoUser    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  session SsoSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+
+  @@index([familyId])
+  @@index([sessionId])
+  @@index([userId, clientId])
+  @@map("sso_refresh_tokens")
+}
+
+model SsoConsent {
+  id        String   @id @default(cuid())
+  userId    String   @map("user_id")
+  clientId  String   @map("client_id")
+  scopes    String[]
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  user   SsoUser   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  client SsoClient @relation(fields: [clientId], references: [clientId], onDelete: Cascade)
+
+  @@unique([userId, clientId])
+  @@map("sso_consents")
+}
+
+model SsoSigningKey {
+  id            String    @id @default(cuid())
+  kid           String    @unique
+  publicJwk     Json      @map("public_jwk")
+  privateKeyPem String    @map("private_key_pem")
+  active        Boolean   @default(true)
+  createdAt     DateTime  @default(now()) @map("created_at")
+  retiredAt     DateTime? @map("retired_at")
+
+  @@map("sso_signing_keys")
+}
+
+model SsoAuditLog {
+  id          String   @id @default(cuid())
+  actorUserId String?  @map("actor_user_id")
+  action      String
+  targetType  String?  @map("target_type")
+  targetId    String?  @map("target_id")
+  ipAddress   String?  @map("ip_address")
+  userAgent   String?  @map("user_agent")
+  metadata    Json?
+  createdAt   DateTime @default(now()) @map("created_at")
+
+  actorUser SsoUser? @relation(fields: [actorUserId], references: [id], onDelete: SetNull)
+
+  @@index([createdAt])
+  @@index([actorUserId])
+  @@map("sso_audit_logs")
+}

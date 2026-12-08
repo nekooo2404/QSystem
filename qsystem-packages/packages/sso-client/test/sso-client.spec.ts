@@ -1,0 +1,163 @@
+import { generateKeyPairSync, sign } from 'node:crypto';
+import { describe, expect, it } from 'vitest';
+import {
+  QSystemSsoClient,
+  SsoClientError,
+  base64UrlEncode,
+  generatePkcePair,
+  verifyPkceS256,
+} from '../src';
+
+function createSignedJwt(
+  payload: Record<string, unknown>,
+  privateKeyPem: string,
+  kid = 'key-1',
+): string {
+  const header = base64UrlEncode(JSON.stringify({ alg: 'RS256', typ: 'JWT', kid }));
+  const body = base64UrlEncode(JSON.stringify(payload));
+  const input = `${header}.${body}`;
+  const sig = sign('RSA-SHA256', Buffer.from(input, 'utf8'), privateKeyPem);
+  return `${input}.${base64UrlEncode(sig)}`;
+}
+
+describe('@qsystem/sso-client', () => {
+  const { publicKey, privateKey } = generateKeyPairSync('rsa', { modulusLength: 2048 });
+  const publicJwk = publicKey.export({ format: 'jwk' }) as { kty: 'RSA'; n: string; e: string };
+  const privatePem = privateKey.export({ type: 'pkcs8', format: 'pem' }).toString();
+  const issuer = 'https://sso.qsystem.test';
+
+  function createMockFetch(overrides?: { idTokenNonce?: string }) {
+    return (async (input: string | URL | Request) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+      if (url === `${issuer}/.well-known/openid-configuration`) {
+        return new Response(
+          JSON.stringify({
+            issuer,
+            authorization_endpoint: `${issuer}/oauth/authorize`,
+            token_endpoint: `${issuer}/oauth/token`,
+            userinfo_endpoint: `${issuer}/oauth/userinfo`,
+            jwks_uri: `${issuer}/.well-known/jwks.json`,
+            revocation_endpoint: `${issuer}/oauth/revoke`,
+            end_session_endpoint: `${issuer}/oauth/logout`,
+            response_types_supported: ['code'],
+            subject_types_supported: ['public'],
+            id_token_signing_alg_values_supported: ['RS256'],
+            scopes_supported: ['openid', 'profile', 'email'],
+            code_challenge_methods_supported: ['S256'],
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        );
+      }
+      if (url === `${issuer}/.well-known/jwks.json`) {
+        return new Response(
+          JSON.stringify({
+            keys: [{ kty: 'RSA', use: 'sig', alg: 'RS256', kid: 'key-1', n: publicJwk.n, e: publicJwk.e }],
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        );
+      }
+      if (url === `${issuer}/oauth/token`) {
+        const now = Math.floor(Date.now() / 1000);
+        const idToken = createSignedJwt(
+          {
+            iss: issuer,
+            sub: 'sso-user-1',
+            aud: 'qsystem-web',
+            iat: now,
+            exp: now + 300,
+            nonce: overrides?.idTokenNonce ?? 'test-nonce',
+            email: 'alice@company.vn',
+            name: 'Alice Nguyen',
+          },
+          privatePem,
+        );
+        return new Response(
+          JSON.stringify({
+            access_token: 'access-123',
+            token_type: 'Bearer',
+            expires_in: 900,
+            refresh_token: 'refresh-123',
+            id_token: idToken,
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        );
+      }
+      return new Response('Not found', { status: 404 });
+    }) as typeof fetch;
+  }
+
+  it('generates and verifies PKCE S256 pairs', () => {
+    const pkce = generatePkcePair();
+    expect(pkce.codeChallengeMethod).toBe('S256');
+    expect(verifyPkceS256(pkce.codeVerifier, pkce.codeChallenge)).toBe(true);
+    expect(verifyPkceS256('wrong-verifier', pkce.codeChallenge)).toBe(false);
+  });
+
+  it('builds authorization URL and exchanges authorization code with RS256 ID token verification', async () => {
+    const client = new QSystemSsoClient({
+      issuer,
+      clientId: 'qsystem-web',
+      clientSecret: 'secret-1',
+      redirectUri: 'https://qsystem.test/auth/sso/callback',
+      fetchImpl: createMockFetch({ idTokenNonce: 'fixed-nonce' }),
+    });
+
+    const authReq = await client.createAuthorizationRequest({ nonce: 'fixed-nonce' });
+    const parsed = new URL(authReq.url);
+    expect(parsed.origin).toBe(issuer);
+    expect(parsed.pathname).toBe('/oauth/authorize');
+    expect(parsed.searchParams.get('code_challenge_method')).toBe('S256');
+    expect(parsed.searchParams.get('client_id')).toBe('qsystem-web');
+
+    const { tokens, claims } = await client.exchangeCode({
+      code: 'auth-code-xyz',
+      codeVerifier: authReq.codeVerifier,
+      expectedNonce: 'fixed-nonce',
+    });
+    expect(tokens.access_token).toBe('access-123');
+    expect(claims?.sub).toBe('sso-user-1');
+    expect(claims?.email).toBe('alice@company.vn');
+  });
+
+  it('verifies valid backchannel logout tokens and rejects tokens with nonce', async () => {
+    const client = new QSystemSsoClient({
+      issuer,
+      clientId: 'qsystem-web',
+      redirectUri: 'https://qsystem.test/auth/sso/callback',
+      fetchImpl: createMockFetch(),
+    });
+    const now = Math.floor(Date.now() / 1000);
+    const validLogout = createSignedJwt(
+      {
+        iss: issuer,
+        sub: 'sso-user-1',
+        sid: 'sid-1',
+        aud: 'qsystem-web',
+        iat: now,
+        exp: now + 120,
+        jti: 'jti-1',
+        events: { 'http://schemas.openid.net/event/backchannel-logout': {} },
+      },
+      privatePem,
+    );
+
+    const verified = await client.verifyBackchannelLogoutToken(validLogout);
+    expect(verified.sub).toBe('sso-user-1');
+    expect(verified.sid).toBe('sid-1');
+
+    const badLogout = createSignedJwt(
+      {
+        iss: issuer,
+        sub: 'sso-user-1',
+        aud: 'qsystem-web',
+        iat: now,
+        exp: now + 120,
+        jti: 'jti-2',
+        nonce: 'forbidden-nonce',
+        events: { 'http://schemas.openid.net/event/backchannel-logout': {} },
+      },
+      privatePem,
+    );
+    await expect(client.verifyBackchannelLogoutToken(badLogout)).rejects.toBeInstanceOf(SsoClientError);
+  });
+});

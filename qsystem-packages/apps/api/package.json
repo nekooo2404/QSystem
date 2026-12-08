@@ -18,7 +18,7 @@
   },
   "scripts": {
     "dev": "tsx watch src/main.ts",
-    "build": "corepack pnpm --filter @qsystem/contracts build && corepack pnpm --filter @qsystem/domain-events build && tsc -p tsconfig.build.json",
+    "build": "corepack pnpm --filter @qsystem/contracts build && corepack pnpm --filter @qsystem/domain-events build && corepack pnpm --filter @qsystem/sso-client build && tsc -p tsconfig.build.json",
     "start": "node dist/main.js",
     "typecheck": "tsc --noEmit",
     "test": "vitest run --no-file-parallelism --pool=forks --poolOptions.forks.singleFork",
@@ -37,6 +37,7 @@
     "@prisma/client": "^5.22.0",
     "@qsystem/contracts": "file:../../packages/contracts",
     "@qsystem/domain-events": "file:../../packages/domain-events",
+    "@qsystem/sso-client": "file:../../packages/sso-client",
     "argon2": "^0.45.2",
     "cookie-parser": "^1.4.7",
     "dotenv": "^16.4.5",

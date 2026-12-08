@@ -6,6 +6,7 @@ import {
   Lock,
   LogIn,
   Mail,
+  ShieldCheck,
 } from 'lucide-react';
 import { Banner } from '@astryxdesign/core/Banner';
 import { Button } from '@astryxdesign/core/Button';
@@ -39,9 +40,52 @@ export default function LoginPage() {
   const [error, setError] = React.useState<string | null>(null);
   const [fieldErrors, setFieldErrors] = React.useState<{ email?: string; password?: string }>({});
   const [pending, setPending] = React.useState(false);
+  const [ssoProviders, setSsoProviders] = React.useState<
+    Array<{ id: string; name: string; loginUrl?: string }>
+  >([]);
 
   const emailInputRef = React.useRef<HTMLInputElement | null>(null);
   const passwordInputRef = React.useRef<HTMLInputElement | null>(null);
+
+  React.useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const ssoError = params.get('sso_error');
+    if (ssoError) {
+      setError('Đăng nhập qua SSO không thành công. Vui lòng thử lại hoặc dùng mật khẩu nội bộ.');
+    }
+
+    let cancelled = false;
+    apiFetch<{
+      providers?: Array<{ id: string; name: string; loginUrl?: string }>;
+      ssoEnforced?: boolean;
+    }>('/api/auth/sso/providers')
+      .then((res) => {
+        if (cancelled) return;
+        const list = res?.providers ?? [];
+        setSsoProviders(list);
+        if (res?.ssoEnforced && list.length > 0 && params.get('local') !== '1' && !ssoError) {
+          const next = params.get('next');
+          const safeNext =
+            next && next.startsWith('/') && !next.startsWith('//') && !next.startsWith('/\\')
+              ? next
+              : '/';
+          const loginUrl = list[0].loginUrl || '/api/auth/sso/login';
+          window.location.assign(`${loginUrl}?next=${encodeURIComponent(safeNext)}`);
+        }
+      })
+      .catch(() => undefined);
+
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  function startSsoLogin(loginUrl = '/api/auth/sso/login') {
+    const next = new URLSearchParams(window.location.search).get('next');
+    const safeNext =
+      next && next.startsWith('/') && !next.startsWith('//') && !next.startsWith('/\\') ? next : '/';
+    window.location.assign(`${loginUrl}?next=${encodeURIComponent(safeNext)}`);
+  }
 
   function clearLoggedOutCookie() {
     const secureFlag =
@@ -228,10 +272,24 @@ export default function LoginPage() {
                 />
               </form>
 
-              {isSsoConfigured() ? (
-                <Text as="p" type="supporting" color="secondary" justify="center">
-                  Đăng nhập nhanh qua IdP doanh nghiệp đã được kích hoạt bởi quản trị viên.
-                </Text>
+              {ssoProviders.length > 0 || isSsoConfigured() ? (
+                <VStack gap={2} width="100%">
+                  {(ssoProviders.length > 0
+                    ? ssoProviders
+                    : [{ id: 'qsystem-sso', name: 'QSystem SSO', loginUrl: '/api/auth/sso/login' }]
+                  ).map((provider) => (
+                    <Button
+                      key={provider.id}
+                      type="button"
+                      variant="secondary"
+                      size="lg"
+                      width="100%"
+                      icon={<ShieldCheck size={18} strokeWidth={1.5} aria-hidden="true" />}
+                      label={`Đăng nhập bằng ${provider.name}`}
+                      onClick={() => startSsoLogin(provider.loginUrl || '/api/auth/sso/login')}
+                    />
+                  ))}
+                </VStack>
               ) : null}
 
               <Text as="p" type="supporting" color="secondary" justify="center">

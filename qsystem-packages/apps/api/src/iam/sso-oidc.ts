@@ -1,4 +1,5 @@
 import { createHash, randomBytes } from 'node:crypto';
+import { QSystemSsoClient } from '@qsystem/sso-client';
 
 export interface OidcProviderConfig {
   id: string;
@@ -52,13 +53,42 @@ export function buildOidcAuthorizationUrl(
   return url.toString();
 }
 
+export function isSsoEnforced(env: Record<string, string | undefined> = process.env): boolean {
+  return env.SSO_ENFORCED?.trim() === 'true';
+}
+
+export function createSsoClientFromEnv(
+  env: Record<string, string | undefined> = process.env,
+): QSystemSsoClient | null {
+  const issuer = env.OIDC_ISSUER?.trim();
+  const clientId = env.OIDC_CLIENT_ID?.trim();
+  if (!issuer || !clientId) {
+    return null;
+  }
+  const appOrigin = (env.APP_ORIGIN?.trim() || 'http://localhost:3000').replace(/\/+$/, '');
+  const redirectUri = env.OIDC_REDIRECT_URI?.trim() || `${appOrigin}/api/auth/sso/callback`;
+  const postLogoutRedirectUri = env.OIDC_POST_LOGOUT_REDIRECT_URI?.trim() || `${appOrigin}/login`;
+  const scopes = (env.OIDC_SCOPES?.trim() || 'openid profile email groups offline_access')
+    .split(/\s+/)
+    .filter(Boolean);
+
+  return new QSystemSsoClient({
+    issuer,
+    clientId,
+    clientSecret: env.OIDC_CLIENT_SECRET?.trim() || undefined,
+    redirectUri,
+    postLogoutRedirectUri,
+    scopes,
+  });
+}
+
 /**
  * Discover configured Enterprise OIDC SSO providers from runtime environment.
  * Returns only public discovery metadata (never exposes client secrets).
  */
 export function getConfiguredSsoProviders(
   env: Record<string, string | undefined> = process.env,
-): Array<{ id: string; name: string; protocol: 'OIDC'; issuer: string }> {
+): Array<{ id: string; name: string; protocol: 'OIDC'; issuer: string; loginUrl: string }> {
   const issuer = env.OIDC_ISSUER?.trim();
   const clientId = env.OIDC_CLIENT_ID?.trim();
   if (!issuer || !clientId) {
@@ -66,10 +96,11 @@ export function getConfiguredSsoProviders(
   }
   return [
     {
-      id: (env.OIDC_PROVIDER_ID?.trim() || 'enterprise-oidc').toLowerCase(),
-      name: env.OIDC_PROVIDER_NAME?.trim() || 'Enterprise SSO (OIDC)',
+      id: (env.OIDC_PROVIDER_ID?.trim() || 'qsystem-sso').toLowerCase(),
+      name: env.OIDC_PROVIDER_NAME?.trim() || 'QSystem SSO',
       protocol: 'OIDC',
       issuer,
+      loginUrl: '/api/auth/sso/login',
     },
   ];
 }

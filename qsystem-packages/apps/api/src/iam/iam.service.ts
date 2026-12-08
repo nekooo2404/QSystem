@@ -581,6 +581,86 @@ export class IamService {
     await this.sessions.revokeSession(sessionId);
   }
 
+  async completeSsoLogin(
+    profile: { email: string; name?: string; avatarUrl?: string | null },
+    res: { cookie: (name: string, val: string, opts: Record<string, unknown>) => void },
+    remember = true,
+    deviceInfo: string | null = null,
+  ): Promise<{ accessToken: string; userId: string; role: RequestViewer['role'] }> {
+    const email = profile.email.trim().toLowerCase();
+    if (!email) {
+      throw error('SSO_EMAIL_MISSING', 'SSO identity is missing email', HttpStatus.UNAUTHORIZED);
+    }
+
+    let identity = await this.lookupIdentity(email);
+    if (!identity) {
+      if (process.env.SSO_JIT_PROVISIONING === 'false') {
+        throw error(
+          'SSO_USER_NOT_PROVISIONED',
+          'Account does not exist in QSystem and JIT provisioning is disabled',
+          HttpStatus.FORBIDDEN,
+        );
+      }
+      const randomPasswordHash = await argon2.hash(crypto.randomBytes(32).toString('hex'), {
+        type: argon2.argon2id,
+      });
+      const createdUser = await this.prisma.user.create({
+        data: {
+          email,
+          name: profile.name?.trim() || email.split('@')[0] || 'Nhân viên mới',
+          avatarUrl: profile.avatarUrl ?? null,
+          passwordHash: randomPasswordHash,
+          role: 'EMPLOYEE',
+          status: 'ACTIVE',
+        },
+        select: { id: true, role: true, status: true, passwordHash: true, departmentId: true },
+      });
+      identity = {
+        id: createdUser.id,
+        role: createdUser.role as RequestViewer['role'],
+        status: createdUser.status,
+        password_hash: createdUser.passwordHash,
+        department_id: createdUser.departmentId,
+      };
+    }
+
+    const resolved = identity;
+    if (resolved.status !== 'ACTIVE') {
+      throw error('ACCOUNT_SUSPENDED', 'Account is suspended or inactive', HttpStatus.UNAUTHORIZED);
+    }
+
+    const created = await this.prisma.withIdentity(resolved.id, (tx) =>
+      this.createRefreshToken(tx, resolved.id, remember, deviceInfo),
+    );
+    const { token: accessToken, issuedAtMs } = this.signAccess(
+      { id: resolved.id, role: resolved.role },
+      created.id,
+    );
+    await this.sessions.registerSession({
+      sid: created.id,
+      userId: resolved.id,
+      role: resolved.role,
+      authenticatedAt: new Date(issuedAtMs).toISOString(),
+      expiresAt: new Date(issuedAtMs + ACCESS_TTL_MS).toISOString(),
+    });
+    this.setAuthCookies(res, accessToken, created.raw, remember);
+    return {
+      accessToken,
+      userId: resolved.id,
+      role: resolved.role,
+    };
+  }
+
+  async revokeSessionsByEmail(email: string): Promise<boolean> {
+    const normalized = email.trim().toLowerCase();
+    if (!normalized) return false;
+    const identity = await this.lookupIdentity(normalized);
+    if (!identity) return false;
+    await this.prisma.withIdentity(identity.id, (tx) => this.revokeChain(tx, identity.id));
+    await this.sessions.revokeUserSessionsBefore(identity.id, Date.now());
+    return true;
+  }
+
   private verifyAccessPayload(token: string): AccessTokenPayload {
     try {
       const payload = jwt.verify(token, this.jwtSecret, {
