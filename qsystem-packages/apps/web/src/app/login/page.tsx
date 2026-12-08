@@ -76,7 +76,7 @@ export default function LoginPage() {
           const safeNext =
             next && next.startsWith('/') && !next.startsWith('//') && !next.startsWith('/\\')
               ? next
-              : '/';
+              : '/?muc=tong-quan';
           const loginUrl = list[0].loginUrl || '/api/auth/sso/login';
           window.location.assign(
             `${loginUrl}?next=${encodeURIComponent(safeNext)}&origin=${encodeURIComponent(window.location.origin)}`,
@@ -93,7 +93,9 @@ export default function LoginPage() {
   function startSsoLogin(loginUrl = '/api/auth/sso/login') {
     const next = new URLSearchParams(window.location.search).get('next');
     const safeNext =
-      next && next.startsWith('/') && !next.startsWith('//') && !next.startsWith('/\\') ? next : '/';
+      next && next.startsWith('/') && !next.startsWith('//') && !next.startsWith('/\\')
+        ? next
+        : '/?muc=tong-quan';
     window.location.assign(
       `${loginUrl}?next=${encodeURIComponent(safeNext)}&origin=${encodeURIComponent(window.location.origin)}`,
     );

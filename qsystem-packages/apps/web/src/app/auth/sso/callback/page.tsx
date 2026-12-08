@@ -15,7 +15,9 @@ export default function SsoCallbackPage() {
     const params = new URLSearchParams(window.location.search);
     const next = params.get('next');
     const safeNext =
-      next && next.startsWith('/') && !next.startsWith('//') && !next.startsWith('/\\') ? next : '/';
+      next && next.startsWith('/') && !next.startsWith('//') && !next.startsWith('/\\')
+        ? next
+        : '/?muc=tong-quan';
 
     apiFetch<{ accessToken: string }>('/api/auth/refresh', { method: 'POST' })
       .then(({ accessToken }) => {

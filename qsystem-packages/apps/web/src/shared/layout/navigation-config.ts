@@ -219,8 +219,9 @@ export function normalizePathname(pathname: string): string {
 }
 
 export function matchesRoute(pathname: string, base: string): boolean {
-  if (base === '/') return pathname === '/';
-  return pathname === base || pathname.startsWith(`${base}/`);
+  const cleanBase = normalizePathname(base.split('?')[0] ?? '/');
+  if (cleanBase === '/') return pathname === '/';
+  return pathname === cleanBase || pathname.startsWith(`${cleanBase}/`);
 }
 
 export function activeModule(pathname: string): BusinessModuleDef | null {
