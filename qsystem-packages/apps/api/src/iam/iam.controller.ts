@@ -198,7 +198,10 @@ export class IamController {
   @Public()
   @Get(['api/v1/auth/sso/providers', 'auth/sso/providers'])
   listSsoProviders() {
-    const providers = getConfiguredSsoProviders();
+    const providers = getConfiguredSsoProviders().map((p) => ({
+      ...p,
+      loginUrl: '/api/auth/sso/login',
+    }));
     return {
       providers,
       ssoEnforced: providers.length > 0 && isSsoEnforced(),

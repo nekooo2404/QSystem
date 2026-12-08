@@ -3,3 +3,4 @@
 .next/
 dist/
 node_modules/
+*.tsbuildinfo

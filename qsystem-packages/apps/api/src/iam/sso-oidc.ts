@@ -88,7 +88,7 @@ export function createSsoClientFromEnv(
  */
 export function getConfiguredSsoProviders(
   env: Record<string, string | undefined> = process.env,
-): Array<{ id: string; name: string; protocol: 'OIDC'; issuer: string; loginUrl: string }> {
+): Array<{ id: string; name: string; protocol: 'OIDC'; issuer: string }> {
   const issuer = env.OIDC_ISSUER?.trim();
   const clientId = env.OIDC_CLIENT_ID?.trim();
   if (!issuer || !clientId) {
@@ -96,11 +96,10 @@ export function getConfiguredSsoProviders(
   }
   return [
     {
-      id: (env.OIDC_PROVIDER_ID?.trim() || 'qsystem-sso').toLowerCase(),
-      name: env.OIDC_PROVIDER_NAME?.trim() || 'QSystem SSO',
+      id: (env.OIDC_PROVIDER_ID?.trim() || 'enterprise-oidc').toLowerCase(),
+      name: env.OIDC_PROVIDER_NAME?.trim() || 'Enterprise SSO (OIDC)',
       protocol: 'OIDC',
       issuer,
-      loginUrl: '/api/auth/sso/login',
     },
   ];
 }
