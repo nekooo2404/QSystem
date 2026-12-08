@@ -26,21 +26,47 @@ async function main() {
   const qsystemSecret = process.env.SSO_SEED_QSYSTEM_CLIENT_SECRET ?? 'qsystem-dev-sso-secret';
   const qsystemSecretHash = await argon2.hash(qsystemSecret, { type: argon2.argon2id });
 
+  const extraRedirects = (process.env.SSO_SEED_REDIRECT_URIS ?? '')
+    .split(',')
+    .map((s) => s.trim())
+    .filter(Boolean);
+  const redirectUris = Array.from(
+    new Set([
+      'http://localhost:3000/api/auth/sso/callback',
+      'http://localhost:3000/auth/sso/callback',
+      'http://localhost:3001/auth/sso/callback',
+      'https://192.168.1.102/api/auth/sso/callback',
+      'https://103.75.185.136/api/auth/sso/callback',
+      'https://qsystem.is-local.org/api/auth/sso/callback',
+      ...extraRedirects,
+    ]),
+  );
+  const postLogoutRedirectUris = [
+    'http://localhost:3000/login',
+    'https://192.168.1.102/login',
+    'https://103.75.185.136/login',
+    'https://qsystem.is-local.org/login',
+  ];
+  const backchannelLogoutUri =
+    process.env.SSO_SEED_QSYSTEM_BACKCHANNEL_URI?.trim() ||
+    'http://api:3001/auth/sso/backchannel-logout';
+
   await prisma.ssoClient.upsert({
     where: { clientId: 'qsystem-web' },
-    update: { active: true },
+    update: {
+      active: true,
+      redirectUris,
+      postLogoutRedirectUris,
+      backchannelLogoutUri,
+    },
     create: {
       clientId: 'qsystem-web',
       clientSecretHash: qsystemSecretHash,
       name: 'QSystem Enterprise Platform',
       description: 'Hệ thống điều hành doanh nghiệp QSystem (QTask, QHRM, QCRM, QSocial)',
-      redirectUris: [
-        'http://localhost:3000/api/auth/sso/callback',
-        'http://localhost:3000/auth/sso/callback',
-        'http://localhost:4000/auth/sso/callback',
-      ],
-      postLogoutRedirectUris: ['http://localhost:3000/login'],
-      backchannelLogoutUri: 'http://localhost:3001/auth/sso/backchannel-logout',
+      redirectUris,
+      postLogoutRedirectUris,
+      backchannelLogoutUri,
       allowedScopes: ['openid', 'profile', 'email', 'groups', 'offline_access'],
       trusted: true,
       active: true,

@@ -209,11 +209,27 @@ export class IamController {
     };
   }
 
+  private resolvePublicAppOrigin(req: ExpressRequest): string {
+    const trustProxy = process.env.TRUST_PROXY?.trim() === 'true';
+    const forwardedHost = trustProxy
+      ? req.get('x-forwarded-host')?.split(',')[0]?.trim()
+      : undefined;
+    const forwardedProto = trustProxy
+      ? req.get('x-forwarded-proto')?.split(',')[0]?.trim()
+      : undefined;
+    if (forwardedHost) {
+      const proto = forwardedProto || req.protocol || 'https';
+      return `${proto}://${forwardedHost}`.replace(/\/+$/, '');
+    }
+    return (process.env.APP_ORIGIN?.trim() || 'http://localhost:3000').replace(/\/+$/, '');
+  }
+
   /** Initiate OIDC Authorization Code + PKCE S256 login against QSystem SSO. */
   @Public()
   @Get(['api/v1/auth/sso/login', 'auth/sso/login'])
   async startSsoLogin(
     @Query('next') nextPath: string | undefined,
+    @Req() req: ExpressRequest,
     @Res() res: ExpressResponse,
   ) {
     const client = createSsoClientFromEnv();
@@ -223,7 +239,9 @@ export class IamController {
         HttpStatus.SERVICE_UNAVAILABLE,
       );
     }
-    const authReq = await client.createAuthorizationRequest();
+    const appOrigin = this.resolvePublicAppOrigin(req);
+    const redirectUri = process.env.OIDC_REDIRECT_URI?.trim() || `${appOrigin}/api/auth/sso/callback`;
+    const authReq = await client.createAuthorizationRequest({ redirectUri });
     const safeNext =
       nextPath && nextPath.startsWith('/') && !nextPath.startsWith('//') && !nextPath.startsWith('/\\')
         ? nextPath
@@ -233,6 +251,8 @@ export class IamController {
         state: authReq.state,
         nonce: authReq.nonce,
         codeVerifier: authReq.codeVerifier,
+        redirectUri,
+        appOrigin,
         next: safeNext,
       }),
       'utf8',
@@ -245,7 +265,14 @@ export class IamController {
       path: '/',
       maxAge: 10 * 60 * 1000,
     });
-    return res.redirect(302, authReq.url);
+
+    let redirectUrl = authReq.url;
+    const publicSsoUrl = process.env.OIDC_PUBLIC_URL?.trim().replace(/\/+$/, '');
+    if (publicSsoUrl) {
+      const parsed = new URL(authReq.url);
+      redirectUrl = `${publicSsoUrl}${parsed.pathname}${parsed.search}`;
+    }
+    return res.redirect(302, redirectUrl);
   }
 
   /** OIDC Authorization Code callback — sets httpOnly refresh_token cookie and redirects to web callback. */
@@ -258,29 +285,37 @@ export class IamController {
     @Req() req: ExpressRequest,
     @Res() res: ExpressResponse,
   ) {
-    const appOrigin = (process.env.APP_ORIGIN?.trim() || 'http://localhost:3000').replace(/\/+$/, '');
+    const fallbackOrigin = this.resolvePublicAppOrigin(req);
     const clearTx = () => res.clearCookie('qsystem_sso_tx', { path: '/' });
 
     if (oidcError) {
       clearTx();
-      return res.redirect(302, `${appOrigin}/login?sso_error=${encodeURIComponent(oidcError)}`);
+      return res.redirect(302, `${fallbackOrigin}/login?sso_error=${encodeURIComponent(oidcError)}`);
     }
 
     const client = createSsoClientFromEnv();
     const rawTx = (req.cookies as Record<string, string | undefined> | undefined)?.qsystem_sso_tx;
     if (!client || !code || !state || !rawTx) {
       clearTx();
-      return res.redirect(302, `${appOrigin}/login?sso_error=invalid_sso_callback`);
+      return res.redirect(302, `${fallbackOrigin}/login?sso_error=invalid_sso_callback`);
     }
 
-    let tx: { state: string; nonce: string; codeVerifier: string; next?: string };
+    let tx: {
+      state: string;
+      nonce: string;
+      codeVerifier: string;
+      redirectUri?: string;
+      appOrigin?: string;
+      next?: string;
+    };
     try {
       tx = JSON.parse(Buffer.from(rawTx, 'base64url').toString('utf8'));
     } catch {
       clearTx();
-      return res.redirect(302, `${appOrigin}/login?sso_error=invalid_sso_state`);
+      return res.redirect(302, `${fallbackOrigin}/login?sso_error=invalid_sso_state`);
     }
 
+    const appOrigin = tx.appOrigin || fallbackOrigin;
     if (tx.state !== state) {
       clearTx();
       return res.redirect(302, `${appOrigin}/login?sso_error=state_mismatch`);
@@ -290,6 +325,7 @@ export class IamController {
       const { tokens, claims } = await client.exchangeCode({
         code,
         codeVerifier: tx.codeVerifier,
+        redirectUri: tx.redirectUri,
         expectedNonce: tx.nonce,
       });
       const userInfo = claims?.email ? claims : await client.fetchUserInfo(tokens.access_token);
@@ -306,6 +342,7 @@ export class IamController {
         },
         res,
         true,
+        extractDeviceInfo(req),
       );
       clearTx();
       const safeNext =
