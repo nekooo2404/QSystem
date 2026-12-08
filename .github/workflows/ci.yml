@@ -85,7 +85,7 @@ jobs:
         run: |
           curl -fsSL https://github.com/gitleaks/gitleaks/releases/download/v8.24.2/gitleaks_8.24.2_linux_x64.tar.gz -o /tmp/gitleaks.tar.gz
           tar -xzf /tmp/gitleaks.tar.gz -C /tmp gitleaks
-          /tmp/gitleaks dir . --no-banner --redact --exit-code 1
+          /tmp/gitleaks dir . --config .gitleaks.toml --no-banner --redact --exit-code 1
       - name: Verify least-privilege DB secrets & no default creds in docker-compose.prod.yml
         run: |
           node -e '
