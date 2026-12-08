@@ -32,6 +32,7 @@ import { isProductionLike } from '../config/env.config';
 import {
   createSsoClientFromEnv,
   getConfiguredSsoProviders,
+  isBreakGlassEmail,
   isSsoEnforced,
 } from './sso-oidc';
 
@@ -78,6 +79,34 @@ export class IamController {
     @Res({ passthrough: true }) res: ExpressResponse,
   ): Promise<{ accessToken: string } | { authenticated: true }> {
     const ip = this.rateLimitIp(req);
+    const email = (body?.email ?? '').trim().toLowerCase();
+    const ssoActiveAndEnforced = isSsoEnforced() && getConfiguredSsoProviders().length > 0;
+    const isBreakGlass = ssoActiveAndEnforced && isBreakGlassEmail(email);
+
+    if (ssoActiveAndEnforced && !isBreakGlass) {
+      throw new HttpException(
+        {
+          code: 'SSO_REQUIRED',
+          message:
+            'Hệ thống đang bắt buộc đăng nhập qua QSystem SSO. Chỉ tài khoản quản trị khẩn cấp (Break-Glass) mới được phép dùng mật khẩu trực tiếp.',
+        },
+        HttpStatus.FORBIDDEN,
+      );
+    }
+
+    if (isBreakGlass) {
+      console.warn(
+        JSON.stringify({
+          level: 'warn',
+          severity: 'CRITICAL',
+          event: 'BREAK_GLASS_LOGIN_ATTEMPT',
+          email,
+          ip,
+          timestamp: new Date().toISOString(),
+        }),
+      );
+    }
+
     const accountKey = loginLimitKey(ip, body?.email ?? '');
     // Strict per-IP bucket: every attempt consumes, so spraying guesses across
     // emails from one IP trips 5/min; the per-account bucket protects other

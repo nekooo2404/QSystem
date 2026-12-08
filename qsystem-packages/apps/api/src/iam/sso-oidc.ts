@@ -57,6 +57,24 @@ export function isSsoEnforced(env: Record<string, string | undefined> = process.
   return env.SSO_ENFORCED?.trim() === 'true';
 }
 
+/**
+ * Break-glass emergency account allowlist (Microsoft Entra Emergency Access pattern).
+ * Only accounts listed in BREAK_GLASS_EMAILS may bypass SSO_ENFORCED via POST /auth/login.
+ */
+export function isBreakGlassEmail(
+  email: string | undefined,
+  env: Record<string, string | undefined> = process.env,
+): boolean {
+  const normalized = email?.trim().toLowerCase();
+  if (!normalized) return false;
+  const raw = env.BREAK_GLASS_EMAILS ?? '';
+  const allowlist = raw
+    .split(',')
+    .map((s) => s.trim().toLowerCase())
+    .filter(Boolean);
+  return allowlist.includes(normalized);
+}
+
 export function createSsoClientFromEnv(
   env: Record<string, string | undefined> = process.env,
 ): QSystemSsoClient | null {

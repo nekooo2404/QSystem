@@ -43,6 +43,8 @@ export default function LoginPage() {
   const [ssoProviders, setSsoProviders] = React.useState<
     Array<{ id: string; name: string; loginUrl?: string }>
   >([]);
+  const [ssoEnforced, setSsoEnforced] = React.useState(false);
+  const [emergencyMode, setEmergencyMode] = React.useState(false);
 
   const emailInputRef = React.useRef<HTMLInputElement | null>(null);
   const passwordInputRef = React.useRef<HTMLInputElement | null>(null);
@@ -50,8 +52,12 @@ export default function LoginPage() {
   React.useEffect(() => {
     const params = new URLSearchParams(window.location.search);
     const ssoError = params.get('sso_error');
+    const isEmergency = params.get('emergency') === '1' || params.get('local') === '1';
+    setEmergencyMode(isEmergency);
     if (ssoError) {
-      setError('Đăng nhập qua SSO không thành công. Vui lòng thử lại hoặc dùng mật khẩu nội bộ.');
+      setError(
+        'Đăng nhập qua QSystem SSO tạm thời không thành công. Vui lòng thử lại hoặc dùng tài khoản khẩn cấp (nếu bạn là Quản trị viên).',
+      );
     }
 
     let cancelled = false;
@@ -62,8 +68,10 @@ export default function LoginPage() {
       .then((res) => {
         if (cancelled) return;
         const list = res?.providers ?? [];
+        const enforced = Boolean(res?.ssoEnforced && list.length > 0);
         setSsoProviders(list);
-        if (res?.ssoEnforced && list.length > 0 && params.get('local') !== '1' && !ssoError) {
+        setSsoEnforced(enforced);
+        if (enforced && !isEmergency && !ssoError) {
           const next = params.get('next');
           const safeNext =
             next && next.startsWith('/') && !next.startsWith('//') && !next.startsWith('/\\')
@@ -191,110 +199,139 @@ export default function LoginPage() {
                 </VStack>
               </VStack>
 
-              <form onSubmit={handleSubmit} noValidate aria-labelledby="login-title" {...stylex.props(loginStyles.form)}>
-                <TextInput
-                  ref={emailInputRef}
-                  id="email"
-                  htmlName="email"
-                  type="email"
-                  label="Email công việc"
-                  isRequired
-                  autoComplete="username"
-                  hasSpellCheck={false}
-                  hasAutoCorrect={false}
-                  autoCapitalize="none"
-                  enterKeyHint="next"
-                  placeholder="ten@congty.vn"
-                  width="100%"
-                  startIcon={<Mail size={18} strokeWidth={1.5} aria-hidden="true" />}
-                  value={email}
-                  onChange={(nextValue) => {
-                    setEmail(nextValue);
-                    if (fieldErrors.email && LoginSchema.shape.email.safeParse(nextValue).success) {
-                      setFieldErrors((prev) => ({ ...prev, email: undefined }));
-                    }
-                  }}
-                  status={
-                    fieldErrors.email ? { type: 'error', message: fieldErrors.email } : undefined
-                  }
-                />
-
-                <PasswordInput
-                  ref={passwordInputRef}
-                  id="password"
-                  htmlName="password"
-                  label="Mật khẩu"
-                  isRequired
-                  autoComplete="current-password"
-                  enterKeyHint="done"
-                  placeholder="Nhập mật khẩu"
-                  startIcon={<Lock size={18} strokeWidth={1.5} aria-hidden="true" />}
-                  iconSize={18}
-                  value={password}
-                  status={
-                    fieldErrors.password
-                      ? { type: 'error', message: fieldErrors.password }
-                      : undefined
-                  }
-                  onChange={(nextValue) => {
-                    setPassword(nextValue);
-                    if (fieldErrors.password && nextValue.trim().length > 0) {
-                      setFieldErrors((prev) => ({ ...prev, password: undefined }));
-                    }
-                  }}
-                />
-
-                <div {...stylex.props(loginStyles.optionsRow)}>
-                  <CheckboxInput
-                    label="Ghi nhớ đăng nhập"
-                    htmlName="remember"
-                    value={remember}
-                    onChange={(checked) => setRemember(checked)}
+              {ssoEnforced && !emergencyMode ? (
+                <VStack gap={4} width="100%">
+                  {error ? <Banner status="error" role="alert" title={error} /> : null}
+                  <Button
+                    type="button"
+                    variant="primary"
+                    size="lg"
+                    width="100%"
+                    icon={<ShieldCheck size={18} strokeWidth={1.5} aria-hidden="true" />}
+                    label={`Đăng nhập bằng ${ssoProviders[0]?.name ?? 'QSystem SSO'}`}
+                    onClick={() => startSsoLogin(ssoProviders[0]?.loginUrl || '/api/auth/sso/login')}
                   />
-                  <NextLink
-                    href={
-                      email.trim()
-                        ? `/forget-password?email=${encodeURIComponent(email.trim())}`
-                        : '/forget-password'
-                    }
-                    {...stylex.props(loginStyles.forgotButton)}
-                  >
-                    Quên mật khẩu?
-                  </NextLink>
-                </div>
+                  <Text as="p" type="supporting" color="secondary" justify="center">
+                    Hệ thống sử dụng xác thực tập trung SSO kèm phiên ứng dụng độc lập.{' '}
+                    <NextLink href="/login?emergency=1">Truy cập khẩn cấp (Quản trị viên)</NextLink>
+                  </Text>
+                </VStack>
+              ) : (
+                <>
+                  {ssoEnforced && emergencyMode ? (
+                    <Banner
+                      status="warning"
+                      role="status"
+                      title="Chế độ truy cập khẩn cấp (Break-Glass): chỉ tài khoản quản trị dự phòng được phép đăng nhập trực tiếp khi SSO gặp sự cố."
+                    />
+                  ) : null}
 
-                {error ? <Banner status="error" role="alert" title={error} /> : null}
+                  <form onSubmit={handleSubmit} noValidate aria-labelledby="login-title" {...stylex.props(loginStyles.form)}>
+                    <TextInput
+                      ref={emailInputRef}
+                      id="email"
+                      htmlName="email"
+                      type="email"
+                      label="Email công việc"
+                      isRequired
+                      autoComplete="username"
+                      hasSpellCheck={false}
+                      hasAutoCorrect={false}
+                      autoCapitalize="none"
+                      enterKeyHint="next"
+                      placeholder="ten@congty.vn"
+                      width="100%"
+                      startIcon={<Mail size={18} strokeWidth={1.5} aria-hidden="true" />}
+                      value={email}
+                      onChange={(nextValue) => {
+                        setEmail(nextValue);
+                        if (fieldErrors.email && LoginSchema.shape.email.safeParse(nextValue).success) {
+                          setFieldErrors((prev) => ({ ...prev, email: undefined }));
+                        }
+                      }}
+                      status={
+                        fieldErrors.email ? { type: 'error', message: fieldErrors.email } : undefined
+                      }
+                    />
 
-                <Button
-                  type="submit"
-                  variant="primary"
-                  size="lg"
-                  width="100%"
-                  isLoading={pending}
-                  icon={<LogIn size={18} strokeWidth={1.5} aria-hidden="true" />}
-                  label={pending ? 'Đang đăng nhập…' : 'Đăng nhập'}
-                />
-              </form>
+                    <PasswordInput
+                      ref={passwordInputRef}
+                      id="password"
+                      htmlName="password"
+                      label="Mật khẩu"
+                      isRequired
+                      autoComplete="current-password"
+                      enterKeyHint="done"
+                      placeholder="Nhập mật khẩu"
+                      startIcon={<Lock size={18} strokeWidth={1.5} aria-hidden="true" />}
+                      iconSize={18}
+                      value={password}
+                      status={
+                        fieldErrors.password
+                          ? { type: 'error', message: fieldErrors.password }
+                          : undefined
+                      }
+                      onChange={(nextValue) => {
+                        setPassword(nextValue);
+                        if (fieldErrors.password && nextValue.trim().length > 0) {
+                          setFieldErrors((prev) => ({ ...prev, password: undefined }));
+                        }
+                      }}
+                    />
 
-              {ssoProviders.length > 0 || isSsoConfigured() ? (
-                <VStack gap={2} width="100%">
-                  {(ssoProviders.length > 0
-                    ? ssoProviders
-                    : [{ id: 'qsystem-sso', name: 'QSystem SSO', loginUrl: '/api/auth/sso/login' }]
-                  ).map((provider) => (
+                    <div {...stylex.props(loginStyles.optionsRow)}>
+                      <CheckboxInput
+                        label="Ghi nhớ đăng nhập"
+                        htmlName="remember"
+                        value={remember}
+                        onChange={(checked) => setRemember(checked)}
+                      />
+                      <NextLink
+                        href={
+                          email.trim()
+                            ? `/forget-password?email=${encodeURIComponent(email.trim())}`
+                            : '/forget-password'
+                        }
+                        {...stylex.props(loginStyles.forgotButton)}
+                      >
+                        Quên mật khẩu?
+                      </NextLink>
+                    </div>
+
+                    {error ? <Banner status="error" role="alert" title={error} /> : null}
+
                     <Button
-                      key={provider.id}
-                      type="button"
-                      variant="secondary"
+                      type="submit"
+                      variant="primary"
                       size="lg"
                       width="100%"
-                      icon={<ShieldCheck size={18} strokeWidth={1.5} aria-hidden="true" />}
-                      label={`Đăng nhập bằng ${provider.name}`}
-                      onClick={() => startSsoLogin(provider.loginUrl || '/api/auth/sso/login')}
+                      isLoading={pending}
+                      icon={<LogIn size={18} strokeWidth={1.5} aria-hidden="true" />}
+                      label={pending ? 'Đang đăng nhập…' : 'Đăng nhập'}
                     />
-                  ))}
-                </VStack>
-              ) : null}
+                  </form>
+
+                  {ssoProviders.length > 0 || isSsoConfigured() ? (
+                    <VStack gap={2} width="100%">
+                      {(ssoProviders.length > 0
+                        ? ssoProviders
+                        : [{ id: 'qsystem-sso', name: 'QSystem SSO', loginUrl: '/api/auth/sso/login' }]
+                      ).map((provider) => (
+                        <Button
+                          key={provider.id}
+                          type="button"
+                          variant="secondary"
+                          size="lg"
+                          width="100%"
+                          icon={<ShieldCheck size={18} strokeWidth={1.5} aria-hidden="true" />}
+                          label={`Đăng nhập bằng ${provider.name}`}
+                          onClick={() => startSsoLogin(provider.loginUrl || '/api/auth/sso/login')}
+                        />
+                      ))}
+                    </VStack>
+                  ) : null}
+                </>
+              )}
 
               <Text as="p" type="supporting" color="secondary" justify="center">
                 Cần hỗ trợ đăng nhập? Liên hệ{' '}

@@ -4,6 +4,8 @@ const MESSAGES: Record<string, string> = {
   INVALID_CREDENTIALS: 'Email hoặc mật khẩu chưa đúng. Vui lòng kiểm tra lại.',
   UNAUTHORIZED: 'Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.',
   SESSION_REVOKED: 'Phiên đăng nhập đã bị thu hồi. Vui lòng đăng nhập lại.',
+  SSO_REQUIRED:
+    'Hệ thống bắt buộc đăng nhập qua QSystem SSO. Chỉ tài khoản quản trị khẩn cấp (Break-Glass) mới được phép dùng mật khẩu trực tiếp.',
   REFRESH_REUSED: 'Phiên đăng nhập không còn hợp lệ. Vui lòng đăng nhập lại.',
   FORBIDDEN: 'Tài khoản của bạn không có quyền thực hiện thao tác này.',
   NOT_FOUND: 'Không tìm thấy nội dung cần xem.',

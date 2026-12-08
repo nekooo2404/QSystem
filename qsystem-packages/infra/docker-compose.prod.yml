@@ -90,7 +90,8 @@ services:
       OIDC_CLIENT_SECRET: ${OIDC_CLIENT_SECRET:-qsystem-dev-sso-secret}
       OIDC_PROVIDER_NAME: ${OIDC_PROVIDER_NAME:-QSystem SSO}
       SSO_JIT_PROVISIONING: ${SSO_JIT_PROVISIONING:-true}
-      SSO_ENFORCED: ${SSO_ENFORCED:-false}
+      SSO_ENFORCED: ${SSO_ENFORCED:-true}
+      BREAK_GLASS_EMAILS: ${BREAK_GLASS_EMAILS:-admin@qsystem.vn,director@qsystem.vn}
       OTEL_SERVICE_NAME: qsystem-api
       OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT:-}
     secrets:
