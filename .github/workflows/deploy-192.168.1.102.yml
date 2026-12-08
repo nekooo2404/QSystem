@@ -1,7 +1,9 @@
 name: Deploy to 192.168.1.102
 
 on:
-  push:
+  workflow_run:
+    workflows: ["CI"]
+    types: [completed]
     branches:
       - main
   workflow_dispatch:
@@ -13,9 +15,12 @@ concurrency:
 jobs:
   deploy:
     runs-on: self-hosted
+    if: ${{ github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success' }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event_name == 'workflow_run' && github.event.workflow_run.head_sha || github.ref }}
 
       - name: Sync source to /home/dev/QSystem
         run: |
@@ -23,6 +28,55 @@ jobs:
             --exclude='.git' \
             --exclude='qsystem-packages/infra/deploy-192.168.1.102/' \
             "${{ github.workspace }}/" /home/dev/QSystem/
+
+      - name: Bootstrap missing SSO secrets idempotently (never printed)
+        working-directory: /home/dev/QSystem/qsystem-packages/infra/deploy-192.168.1.102
+        run: |
+          set -euo pipefail
+          SECRET_DIR_RAW="$(grep -E '^SECRET_DIR=' .env.192.168.1.102 | tail -n1 | cut -d= -f2- | tr -d '\r"' || true)"
+          if [ -z "$SECRET_DIR_RAW" ]; then
+            SEC_DIR="/home/dev/QSystem/qsystem-packages/infra/secrets"
+          elif [ "${SECRET_DIR_RAW#/}" != "$SECRET_DIR_RAW" ]; then
+            SEC_DIR="$SECRET_DIR_RAW"
+          else
+            SEC_DIR="/home/dev/QSystem/qsystem-packages/infra/${SECRET_DIR_RAW#./}"
+          fi
+          mkdir -p "$SEC_DIR"
+
+          apply_perms() {
+            if [ -f "$SEC_DIR/database_url" ]; then
+              chmod --reference="$SEC_DIR/database_url" "$1" 2>/dev/null || chmod 644 "$1"
+            else
+              chmod 600 "$1"
+            fi
+          }
+
+          if [ ! -s "$SEC_DIR/sso_master_key" ]; then
+            openssl rand -hex 32 > "$SEC_DIR/sso_master_key"
+            apply_perms "$SEC_DIR/sso_master_key"
+          fi
+          if [ ! -s "$SEC_DIR/sso_client_secret" ]; then
+            printf 'qsso_%s\n' "$(openssl rand -hex 24)" > "$SEC_DIR/sso_client_secret"
+            apply_perms "$SEC_DIR/sso_client_secret"
+          fi
+          if [ ! -s "$SEC_DIR/sso_admin_bootstrap_password" ]; then
+            printf 'QSys!%sA9#\n' "$(openssl rand -hex 12)" > "$SEC_DIR/sso_admin_bootstrap_password"
+            apply_perms "$SEC_DIR/sso_admin_bootstrap_password"
+          fi
+          if [ ! -s "$SEC_DIR/sso_database_url" ]; then
+            SSO_PW="$(openssl rand -hex 24)"
+            OWNER_URL="$(tr -d '\r\n' < "$SEC_DIR/rls_owner_url")"
+            SSO_URL="$(node -e '
+              const u = new URL(process.argv[1]);
+              u.username = "qsystem_sso_runtime";
+              u.password = process.argv[2];
+              u.searchParams.set("schema", "sso");
+              process.stdout.write(u.toString());
+            ' "$OWNER_URL" "$SSO_PW")"
+            printf '%s\n' "$SSO_URL" > "$SEC_DIR/sso_database_url"
+            apply_perms "$SEC_DIR/sso_database_url"
+          fi
+          echo "Verified SSO secret files in secret directory (values redacted)."
 
       - name: Rebuild, migrate, and restart web, api, worker, sso-api, sso-web
         working-directory: /home/dev/QSystem/qsystem-packages/infra/deploy-192.168.1.102

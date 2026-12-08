@@ -1,4 +1,5 @@
 import { createHash, randomBytes } from 'node:crypto';
+import { readFileSync } from 'node:fs';
 import { QSystemSsoClient } from '@qsystem/sso-client';
 
 export interface OidcProviderConfig {
@@ -90,10 +91,20 @@ export function createSsoClientFromEnv(
     .split(/\s+/)
     .filter(Boolean);
 
+  let clientSecret = env.OIDC_CLIENT_SECRET?.trim() || undefined;
+  const secretFile = env.OIDC_CLIENT_SECRET_FILE?.trim();
+  if (!clientSecret && secretFile) {
+    try {
+      clientSecret = readFileSync(secretFile, 'utf8').trim() || undefined;
+    } catch {
+      clientSecret = undefined;
+    }
+  }
+
   return new QSystemSsoClient({
     issuer,
     clientId,
-    clientSecret: env.OIDC_CLIENT_SECRET?.trim() || undefined,
+    clientSecret,
     redirectUri,
     postLogoutRedirectUri,
     scopes,

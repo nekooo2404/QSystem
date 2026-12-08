@@ -1,0 +1,10 @@
+# Default repository owners
+* @nekooo2404
+
+# Security-critical Identity, Infrastructure, and CI gates
+/qsystem-packages/apps/sso-api/ @nekooo2404
+/qsystem-packages/apps/sso-web/ @nekooo2404
+/qsystem-packages/packages/sso-client/ @nekooo2404
+/qsystem-packages/infra/ @nekooo2404
+/.github/workflows/ @nekooo2404
+/SECURITY.md @nekooo2404

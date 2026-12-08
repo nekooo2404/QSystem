@@ -1,10 +1,37 @@
 import 'dotenv/config';
+import { readFileSync } from 'node:fs';
 import argon2 from 'argon2';
 import { PrismaClient } from '../src/generated/prisma';
 
 const prisma = new PrismaClient();
 
+function readSecret(envKey: string, fileEnvKey: string): string | undefined {
+  const direct = process.env[envKey]?.trim();
+  if (direct) return direct;
+  const filePath = process.env[fileEnvKey]?.trim();
+  if (filePath) {
+    try {
+      return readFileSync(filePath, 'utf8').trim() || undefined;
+    } catch {
+      return undefined;
+    }
+  }
+  return undefined;
+}
+
 async function main() {
+  const isProd = process.env.NODE_ENV === 'production';
+
+  // P0.1: Zero hardcoded default credentials in production — fail-fast if missing!
+  const adminPassword = readSecret('SSO_SEED_ADMIN_PASSWORD', 'SSO_SEED_ADMIN_PASSWORD_FILE');
+  const qsystemSecret = readSecret('SSO_SEED_QSYSTEM_CLIENT_SECRET', 'SSO_SEED_QSYSTEM_CLIENT_SECRET_FILE');
+
+  if (isProd && !qsystemSecret) {
+    throw new Error(
+      'SECURITY ERROR (P0.1): SSO_SEED_QSYSTEM_CLIENT_SECRET(_FILE) is required in production. Refusing to seed with default secret.',
+    );
+  }
+
   const defaultTenant = await prisma.ssoTenant.upsert({
     where: { id: 'default' },
     update: { status: 'ACTIVE' },
@@ -17,31 +44,45 @@ async function main() {
       sessionIdleSeconds: 1800,
       sessionAbsoluteSeconds: 43200,
       adminIdleSeconds: 900,
+      requireMfaForAdmins: false,
     },
   });
 
   const adminEmail = (process.env.SSO_SEED_ADMIN_EMAIL ?? 'admin@qsystem.vn').trim().toLowerCase();
-  const adminPassword = process.env.SSO_SEED_ADMIN_PASSWORD ?? 'Admin@123456';
-  const adminHash = await argon2.hash(adminPassword, { type: argon2.argon2id });
+  const existingAdmin = await prisma.ssoUser.findUnique({ where: { email: adminEmail } });
 
-  const admin = await prisma.ssoUser.upsert({
-    where: { email: adminEmail },
-    update: { isAdmin: true, ssoRole: 'SSO_SUPER_ADMIN', status: 'ACTIVE', tenantId: defaultTenant.id },
-    create: {
-      tenantId: defaultTenant.id,
-      email: adminEmail,
-      emailVerified: true,
-      name: 'Quản trị viên SSO',
-      passwordHash: adminHash,
-      groups: ['sso-admins', 'qsystem-users'],
-      ssoRole: 'SSO_SUPER_ADMIN',
-      isAdmin: true,
-      status: 'ACTIVE',
-    },
-  });
+  if (!existingAdmin) {
+    if (isProd && !adminPassword) {
+      throw new Error(
+        'SECURITY ERROR (P0.1): SSO_SEED_ADMIN_PASSWORD(_FILE) is required for initial production admin bootstrap.',
+      );
+    }
+    const resolvedAdminPw = adminPassword ?? 'DevOnly#ChangeMe123';
+    const adminHash = await argon2.hash(resolvedAdminPw, { type: argon2.argon2id });
+    await prisma.ssoUser.create({
+      data: {
+        tenantId: defaultTenant.id,
+        email: adminEmail,
+        emailVerified: true,
+        name: 'Quản trị viên SSO',
+        passwordHash: adminHash,
+        groups: ['sso-admins', 'qsystem-users'],
+        ssoRole: 'SSO_SUPER_ADMIN',
+        isAdmin: true,
+        status: 'ACTIVE',
+        mustChangePassword: isProd,
+      },
+    });
+    console.log(`Bootstrapped initial SSO Super Admin (${adminEmail}).`);
+  } else {
+    await prisma.ssoUser.update({
+      where: { id: existingAdmin.id },
+      data: { isAdmin: true, ssoRole: 'SSO_SUPER_ADMIN', status: 'ACTIVE', tenantId: defaultTenant.id },
+    });
+  }
 
-  const qsystemSecret = process.env.SSO_SEED_QSYSTEM_CLIENT_SECRET ?? 'qsystem-dev-sso-secret';
-  const qsystemSecretHash = await argon2.hash(qsystemSecret, { type: argon2.argon2id });
+  const resolvedClientSecret = qsystemSecret ?? 'dev-only-local-client-secret';
+  const qsystemSecretHash = await argon2.hash(resolvedClientSecret, { type: argon2.argon2id });
 
   const extraRedirects = (process.env.SSO_SEED_REDIRECT_URIS ?? '')
     .split(',')
@@ -72,6 +113,7 @@ async function main() {
     where: { clientId: 'qsystem-web' },
     update: {
       active: true,
+      clientSecretHash: qsystemSecretHash,
       redirectUris,
       postLogoutRedirectUris,
       backchannelLogoutUri,
@@ -96,10 +138,9 @@ async function main() {
     },
   });
 
-  console.log(`Seeded tenant (${defaultTenant.slug}), SSO admin (${admin.email}), and client (qsystem-web).`);
+  console.log(`Seeded tenant (${defaultTenant.slug}) and client (qsystem-web).`);
 
   // Sync existing QSystem users (public.users) into sso.sso_users preserving Argon2 password_hash.
-  // Safe no-op if apps/sso-api runs on a separate DB without public.users.
   const tableCheck = await prisma.$queryRaw<Array<{ reg: string | null }>>`
     SELECT to_regclass('public.users')::text AS reg
   `;

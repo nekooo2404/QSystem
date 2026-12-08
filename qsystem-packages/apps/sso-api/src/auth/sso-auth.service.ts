@@ -11,6 +11,9 @@ import { getSsoConfig } from '../config/sso.config';
 import { SsoPrismaService } from '../prisma/sso-prisma.service';
 import { SsoAuditService } from '../audit/sso-audit.service';
 import { SsoMetricsService } from '../observability/sso-metrics.service';
+import { SsoKmsService } from '../crypto/kms.service';
+import { SsoRedisService } from '../infrastructure/sso-redis.service';
+import { validateActiveSession } from '../security/session-validator';
 import { generateOpaqueToken, hashSecret, sha256Hex, verifySecret } from '../crypto/hash';
 import {
   buildOtpAuthUri,
@@ -38,6 +41,7 @@ export interface AuthenticatedSsoSession {
     isAdmin: boolean;
     status: string;
     mfaEnabled: boolean;
+    mustChangePassword?: boolean;
     securityStamp: string;
   };
   amr: string[];
@@ -51,36 +55,34 @@ interface PendingMfaChallenge {
   attempts: number;
 }
 
-interface RateBucket {
-  count: number;
-  resetAt: number;
-}
-
 @Injectable()
 export class SsoAuthService {
-  private readonly pendingMfa = new Map<string, PendingMfaChallenge>();
-  private readonly loginBuckets = new Map<string, RateBucket>();
+  private readonly kms: SsoKmsService;
+  private readonly redis: SsoRedisService;
 
   constructor(
     @Inject(SsoPrismaService) private readonly prisma: SsoPrismaService,
     @Inject(SsoAuditService) private readonly audit: SsoAuditService,
     @Optional() @Inject(SsoMetricsService) private readonly metrics?: SsoMetricsService,
-  ) {}
+    @Optional() @Inject(SsoKmsService) kms?: SsoKmsService,
+    @Optional() @Inject(SsoRedisService) redis?: SsoRedisService,
+  ) {
+    this.kms = kms ?? new SsoKmsService();
+    this.redis = redis ?? new SsoRedisService();
+  }
 
-  private checkRateLimit(key: string, maxAttempts = 10, windowMs = 60_000): void {
-    const now = Date.now();
-    const bucket = this.loginBuckets.get(key);
-    if (!bucket || bucket.resetAt <= now) {
-      this.loginBuckets.set(key, { count: 1, resetAt: now + windowMs });
-      return;
-    }
-    bucket.count += 1;
-    if (bucket.count > maxAttempts) {
+  private async checkRateLimit(key: string, maxAttempts = 10, windowMs = 60_000): Promise<void> {
+    const count = await this.redis.incrementRateLimit(key, Math.ceil(windowMs / 1000));
+    if (count > maxAttempts) {
       throw new UnauthorizedException({
         code: 'RATE_LIMITED',
         message: 'Quá nhiều lần thử đăng nhập. Vui lòng thử lại sau ít phút.',
       });
     }
+  }
+
+  private async decryptMfaSecret(userId: string, storedSecret: string): Promise<string> {
+    return this.kms.decrypt(storedSecret, `mfa:${userId}`);
   }
 
   extractIp(req: ExpressRequest): string {
@@ -123,23 +125,16 @@ export class SsoAuthService {
       include: { user: true },
     });
     const now = new Date();
-    if (!session || session.revokedAt || session.expiresAt <= now) {
-      return null;
-    }
-    if (session.idleExpiresAt && session.idleExpiresAt <= now) {
-      await this.prisma.ssoSession.update({
-        where: { id: session.id },
-        data: { revokedAt: now },
-      });
-      return null;
-    }
-    if (session.user.status !== 'ACTIVE') {
-      return null;
-    }
-    if (session.user.expiresAt && session.user.expiresAt <= now) {
-      return null;
-    }
-    if (session.securityStamp && session.user.securityStamp && session.securityStamp !== session.user.securityStamp) {
+    const validity = validateActiveSession(session, session?.user, now);
+    if (!validity.valid || !session) {
+      if (session && validity.reason === 'session_idle_expired') {
+        await this.prisma.ssoSession
+          .update({
+            where: { id: session.id },
+            data: { revokedAt: now },
+          })
+          .catch(() => undefined);
+      }
       return null;
     }
 
@@ -173,6 +168,7 @@ export class SsoAuthService {
         isAdmin: isAdminUser,
         status: session.user.status,
         mfaEnabled: session.user.mfaEnabled,
+        mustChangePassword: Boolean((session.user as { mustChangePassword?: boolean }).mustChangePassword),
         securityStamp: session.user.securityStamp,
       },
     };
@@ -203,7 +199,8 @@ export class SsoAuthService {
     }
     let ok = false;
     if (user.mfaEnabled && user.mfaSecret && params.totpCode) {
-      ok = verifyTotpCode(user.mfaSecret, params.totpCode);
+      const secret = await this.decryptMfaSecret(user.id, user.mfaSecret);
+      ok = verifyTotpCode(secret, params.totpCode);
     } else if (user.passwordHash && params.password) {
       ok = await verifySecret(user.passwordHash, params.password);
     }
@@ -268,6 +265,8 @@ export class SsoAuthService {
     const idleTtl = isAdminUser ? cfg.adminIdleSeconds : cfg.sessionIdleSeconds;
     const idleExpiresAt = new Date(now + idleTtl * 1000);
 
+    // P0.5: Only set initial stepUpVerifiedAt when MFA or WebAuthn was completed (never password-only).
+    const strongAuth = amr.includes('mfa') || amr.includes('webauthn');
     const session = await this.prisma.ssoSession.create({
       data: {
         tokenHash,
@@ -277,7 +276,7 @@ export class SsoAuthService {
         ipAddress: this.extractIp(req),
         userAgent: req?.get?.('user-agent') ?? null,
         amr,
-        stepUpVerifiedAt: new Date(now),
+        stepUpVerifiedAt: strongAuth ? new Date(now) : null,
         expiresAt,
         idleExpiresAt,
       },
@@ -297,11 +296,11 @@ export class SsoAuthService {
     const cfg = getSsoConfig();
     const email = params.email?.trim().toLowerCase();
     const ip = this.extractIp(req);
-    this.checkRateLimit(`ip:${ip}`, 20, 60_000);
+    await this.checkRateLimit(`ip:${ip}`, 20, 60_000);
     if (!email || !params.password) {
       throw new BadRequestException({ code: 'INVALID_INPUT', message: 'Email và mật khẩu là bắt buộc.' });
     }
-    this.checkRateLimit(`acct:${email}`, 10, 60_000);
+    await this.checkRateLimit(`acct:${email}`, 10, 60_000);
 
     const user = await this.prisma.ssoUser.findUnique({ where: { email } });
     const now = new Date();
@@ -367,13 +366,17 @@ export class SsoAuthService {
 
     if (user.mfaEnabled && user.mfaSecret) {
       const mfaToken = generateOpaqueToken(24);
-      this.pendingMfa.set(mfaToken, {
-        userId: user.id,
-        tenantId: user.tenantId || 'default',
-        expiresAt: Date.now() + 5 * 60 * 1000,
-        amr: ['pwd'],
-        attempts: 0,
-      });
+      await this.redis.setJson(
+        `mfa:${mfaToken}`,
+        {
+          userId: user.id,
+          tenantId: user.tenantId || 'default',
+          expiresAt: Date.now() + 5 * 60 * 1000,
+          amr: ['pwd'],
+          attempts: 0,
+        } satisfies PendingMfaChallenge,
+        300,
+      );
       return { status: 'MFA_REQUIRED', mfaToken };
     }
 
@@ -417,9 +420,10 @@ export class SsoAuthService {
     res: ExpressResponse,
   ): Promise<{ status: 'AUTHENTICATED'; sessionId: string; user: AuthenticatedSsoSession['user'] }> {
     const cfg = getSsoConfig();
-    const challenge = this.pendingMfa.get(params.mfaToken);
+    const mfaKey = `mfa:${params.mfaToken}`;
+    const challenge = await this.redis.getJson<PendingMfaChallenge>(mfaKey);
     if (!challenge || challenge.expiresAt <= Date.now()) {
-      this.pendingMfa.delete(params.mfaToken);
+      await this.redis.del(mfaKey);
       throw new UnauthorizedException({
         code: 'MFA_CHALLENGE_EXPIRED',
         message: 'Phiên xác thực 2 bước đã hết hạn. Vui lòng đăng nhập lại.',
@@ -428,12 +432,13 @@ export class SsoAuthService {
 
     const user = await this.prisma.ssoUser.findUnique({ where: { id: challenge.userId } });
     if (!user || !user.mfaSecret || user.status !== 'ACTIVE') {
-      this.pendingMfa.delete(params.mfaToken);
+      await this.redis.del(mfaKey);
       throw new UnauthorizedException({ code: 'INVALID_MFA', message: 'Tài khoản không hợp lệ.' });
     }
 
     const normalizedCode = params.code.trim().toUpperCase();
-    let verified = verifyTotpCode(user.mfaSecret, normalizedCode);
+    const plainSecret = await this.decryptMfaSecret(user.id, user.mfaSecret);
+    let verified = verifyTotpCode(plainSecret, normalizedCode);
     let usedRecoveryIndex = -1;
 
     if (!verified && user.mfaRecoveryCodeHashes.length > 0) {
@@ -458,12 +463,14 @@ export class SsoAuthService {
       });
       // SSO-013: Invalidate challenge after max OTP attempts
       if (challenge.attempts >= cfg.maxOtpAttempts) {
-        this.pendingMfa.delete(params.mfaToken);
+        await this.redis.del(mfaKey);
         throw new UnauthorizedException({
           code: 'MFA_CHALLENGE_LOCKED',
           message: 'Nhập sai mã xác thực quá số lần cho phép. Vui lòng đăng nhập lại.',
         });
       }
+      const remainingSec = Math.max(1, Math.ceil((challenge.expiresAt - Date.now()) / 1000));
+      await this.redis.setJson(mfaKey, challenge, remainingSec);
       throw new UnauthorizedException({
         code: 'INVALID_MFA_CODE',
         message: 'Mã xác thực 2 bước không chính xác.',
@@ -478,7 +485,7 @@ export class SsoAuthService {
       });
     }
 
-    this.pendingMfa.delete(params.mfaToken);
+    await this.redis.del(mfaKey);
     const amr = [...challenge.amr, 'otp', 'mfa'];
     const { sessionId } = await this.createSessionForUser(user.id, req, res, amr);
     this.metrics?.inc('login_success');
@@ -517,9 +524,10 @@ export class SsoAuthService {
 
   async enrollMfa(userId: string, email: string): Promise<{ secret: string; otpauthUri: string }> {
     const secret = generateTotpSecret();
+    const encryptedSecret = await this.kms.encrypt(secret, `mfa:${userId}`);
     await this.prisma.ssoUser.update({
       where: { id: userId },
-      data: { mfaSecret: secret, mfaEnabled: false },
+      data: { mfaSecret: encryptedSecret, mfaEnabled: false },
     });
     return {
       secret,
@@ -540,14 +548,20 @@ export class SsoAuthService {
     if (!user?.mfaSecret) {
       throw new BadRequestException({ code: 'MFA_NOT_ENROLLED', message: 'Chưa khởi tạo MFA.' });
     }
-    if (!verifyTotpCode(user.mfaSecret, code)) {
+    const plainSecret = await this.decryptMfaSecret(user.id, user.mfaSecret);
+    if (!verifyTotpCode(plainSecret, code)) {
       throw new BadRequestException({ code: 'INVALID_MFA_CODE', message: 'Mã TOTP không đúng.' });
     }
     const recoveryCodes = generateRecoveryCodes(8);
+    // Re-encrypt legacy plaintext MFA secret if needed
+    const encryptedSecret = this.kms.isEncrypted(user.mfaSecret)
+      ? user.mfaSecret
+      : await this.kms.encrypt(plainSecret, `mfa:${user.id}`);
     await this.prisma.ssoUser.update({
       where: { id: userId },
       data: {
         mfaEnabled: true,
+        mfaSecret: encryptedSecret,
         mfaRecoveryCodeHashes: recoveryCodes.map((c) => sha256Hex(c)),
       },
     });
@@ -605,7 +619,7 @@ export class SsoAuthService {
     const nextHash = await hashSecret(newPassword);
     await this.prisma.ssoUser.update({
       where: { id: userId },
-      data: { passwordHash: nextHash, securityStamp: nextStamp },
+      data: { passwordHash: nextHash, securityStamp: nextStamp, mustChangePassword: false },
     });
 
     // Revoke all other sessions & refresh tokens on password change (Section 2.4)
@@ -649,13 +663,37 @@ export class SsoAuthService {
       return {};
     }
     const rawToken = generateOpaqueToken(32);
+    const expiresAt = new Date(Date.now() + cfg.passwordResetTtlSeconds * 1000);
     await this.prisma.ssoPasswordResetToken.create({
       data: {
         tokenHash: sha256Hex(rawToken),
         userId: user.id,
-        expiresAt: new Date(Date.now() + cfg.passwordResetTtlSeconds * 1000),
+        expiresAt,
       },
     });
+    // P1.11: Enqueue durable email outbox delivery record (never store raw token in logs)
+    const emailOutbox = (this.prisma as unknown as {
+      ssoEmailOutbox?: { create: (args: { data: Record<string, unknown> }) => Promise<unknown> };
+    }).ssoEmailOutbox;
+    if (typeof emailOutbox?.create === 'function') {
+      const resetUrl = `${cfg.ssoWebUrl}/reset-password?token=${encodeURIComponent(rawToken)}`;
+      await emailOutbox
+        .create({
+          data: {
+            tenantId: user.tenantId || 'default',
+            recipient: user.email,
+            template: 'password_reset',
+            subject: 'Đặt lại mật khẩu QSystem SSO',
+            payload: {
+              name: user.name,
+              resetUrl,
+              expiresAt: expiresAt.toISOString(),
+            },
+            status: 'PENDING',
+          },
+        })
+        .catch(() => undefined);
+    }
     await this.audit.record({
       actorUserId: user.id,
       targetUserId: user.id,
@@ -705,6 +743,7 @@ export class SsoAuthService {
       data: {
         passwordHash: await hashSecret(newPassword),
         securityStamp: nextStamp,
+        mustChangePassword: false,
         failedLoginCount: 0,
         lockedUntil: null,
       },

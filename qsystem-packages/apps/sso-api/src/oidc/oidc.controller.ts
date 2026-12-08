@@ -15,6 +15,7 @@ import {
 import type { Request as ExpressRequest, Response as ExpressResponse } from 'express';
 import { JwksService } from '../crypto/jwks.service';
 import { SsoAuthService } from '../auth/sso-auth.service';
+import { assertSsoCsrf } from '../security/http-hardening';
 import { OidcService } from './oidc.service';
 
 @Controller()
@@ -79,6 +80,7 @@ export class OidcController {
   @Post('oauth/interactions/:id/resume')
   @HttpCode(200)
   async resumeInteractionJson(@Param('id') id: string, @Req() req: ExpressRequest) {
+    assertSsoCsrf(req);
     const session = await this.auth.resolveSession(req);
     if (!session) {
       throw new UnauthorizedException({ code: 'UNAUTHENTICATED', message: 'Chưa đăng nhập SSO.' });
@@ -93,6 +95,7 @@ export class OidcController {
     @Body() body: { decision: 'approve' | 'deny' },
     @Req() req: ExpressRequest,
   ) {
+    assertSsoCsrf(req);
     const session = await this.auth.resolveSession(req);
     if (!session) {
       throw new UnauthorizedException({ code: 'UNAUTHENTICATED', message: 'Chưa đăng nhập SSO.' });
@@ -159,6 +162,7 @@ export class OidcController {
     @Req() req: ExpressRequest,
     @Res({ passthrough: true }) res: ExpressResponse,
   ) {
+    assertSsoCsrf(req);
     return this.oidc.logout(body ?? {}, req, res);
   }
 }

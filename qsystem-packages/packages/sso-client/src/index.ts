@@ -6,7 +6,13 @@ export {
   generatePkcePair,
   verifyPkceS256,
 } from './pkce';
-export { assertJwtClaims, decodeJwt, verifyRs256Signature, type DecodedJwt } from './jwt-verify';
+export {
+  assertJwtClaims,
+  decodeJwt,
+  verifyRs256JwtWithJose,
+  verifyRs256Signature,
+  type DecodedJwt,
+} from './jwt-verify';
 export {
   SsoClientError,
   type AuthorizationRequestResult,

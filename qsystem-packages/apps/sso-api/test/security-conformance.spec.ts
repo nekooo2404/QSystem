@@ -8,8 +8,9 @@ import { OidcService } from '../src/oidc/oidc.service';
 import { SsoAdminController } from '../src/admin/sso-admin.controller';
 import { generateTotpSecret } from '../src/crypto/totp';
 import { hashSecret, sha256Hex } from '../src/crypto/hash';
-import { assertTrustedExternalUrl, isValidRedirectUri } from '../src/security/url-guard';
+import { assertSafeOutboundUrl, assertTrustedExternalUrl, isValidRedirectUri } from '../src/security/url-guard';
 import { validatePasswordStrength } from '../src/security/password-policy';
+import { SsoKmsService } from '../src/crypto/kms.service';
 
 function createTestHarness() {
   process.env.SSO_SKIP_DB_CONNECT = 'true';
@@ -17,7 +18,9 @@ function createTestHarness() {
   process.env.SSO_WEB_URL = 'https://sso.qsystem.test/sso-portal';
 
   const users = new Map<string, Record<string, unknown>>();
+  const tenants = new Map<string, Record<string, unknown>>();
   const clients = new Map<string, Record<string, unknown>>();
+  const signingKeys = new Map<string, Record<string, unknown>>();
   const sessions = new Map<string, Record<string, unknown>>();
   const interactions = new Map<string, Record<string, unknown>>();
   const authCodes = new Map<string, Record<string, unknown>>();
@@ -27,6 +30,38 @@ function createTestHarness() {
   const auditLogs: Array<Record<string, unknown>> = [];
 
   const mockPrisma = {
+    ssoTenant: {
+      findUnique: vi.fn(async ({ where }: { where: { id?: string; slug?: string } }) => {
+        for (const t of tenants.values()) {
+          if ((where.id && t.id === where.id) || (where.slug && t.slug === where.slug)) return t;
+        }
+        return null;
+      }),
+    },
+    ssoSigningKey: {
+      findMany: vi.fn(async () => Array.from(signingKeys.values()).filter((k) => k.active !== false)),
+      create: vi.fn(async ({ data }: { data: Record<string, unknown> }) => {
+        const row = { id: `sk-${signingKeys.size + 1}`, active: true, ...data };
+        signingKeys.set(String(data.kid), row);
+        return row;
+      }),
+      update: vi.fn(async ({ where, data }: { where: { kid: string }; data: Record<string, unknown> }) => {
+        const cur = signingKeys.get(where.kid);
+        const next = { ...cur, ...data };
+        signingKeys.set(where.kid, next);
+        return next;
+      }),
+      updateMany: vi.fn(async ({ where, data }: { where: Record<string, unknown>; data: Record<string, unknown> }) => {
+        let count = 0;
+        for (const [k, v] of signingKeys.entries()) {
+          if (where.primary !== undefined && v.primary !== where.primary) continue;
+          if (where.active !== undefined && v.active !== where.active) continue;
+          signingKeys.set(k, { ...v, ...data });
+          count += 1;
+        }
+        return { count };
+      }),
+    },
     ssoUser: {
       findUnique: vi.fn(async ({ where }: { where: { id?: string; email?: string } }) => {
         for (const u of users.values()) {
@@ -45,6 +80,12 @@ function createTestHarness() {
     ssoClient: {
       findUnique: vi.fn(async ({ where }: { where: { clientId: string } }) => clients.get(where.clientId) ?? null),
       findMany: vi.fn(async () => Array.from(clients.values())),
+      update: vi.fn(async ({ where, data }: { where: { clientId: string }; data: Record<string, unknown> }) => {
+        const cur = clients.get(where.clientId);
+        const next = { ...cur, ...data };
+        clients.set(where.clientId, next);
+        return next;
+      }),
     },
     ssoSession: {
       create: vi.fn(async ({ data }: { data: Record<string, unknown> }) => {
@@ -93,8 +134,17 @@ function createTestHarness() {
         interactions.set(where.id, next);
         return next;
       }),
+      updateMany: vi.fn(async ({ where, data }: { where: { id: string; status?: string }; data: Record<string, unknown> }) => {
+        const cur = interactions.get(where.id);
+        if (!cur || (where.status && cur.status !== where.status)) return { count: 0 };
+        interactions.set(where.id, { ...cur, ...data });
+        return { count: 1 };
+      }),
     },
-    ssoConsent: { findUnique: vi.fn(async () => null) },
+    ssoConsent: {
+      findUnique: vi.fn(async () => null),
+      upsert: vi.fn(async ({ create }: { create: Record<string, unknown> }) => create),
+    },
     ssoAuthorizationCode: {
       create: vi.fn(async ({ data }: { data: Record<string, unknown> }) => {
         const id = `code-${authCodes.size + 1}`;
@@ -201,8 +251,11 @@ function createTestHarness() {
 
   return {
     users,
+    tenants,
     clients,
+    signingKeys,
     sessions,
+    interactions,
     refreshTokens,
     revokedTokens,
     auditLogs,
@@ -707,7 +760,7 @@ describe('Enterprise SSO Mandatory Security Test Suite (SSO-001 .. SSO-030)', ()
     expect(tamperedCheck.valid).toBe(false);
     expect(tamperedCheck.brokenAtId).toBe(h.auditLogs[0].id);
 
-    // Ensure computeAuditEntryHash is deterministic
+    // Ensure computeAuditEntryHash is deterministic across full canonical payload (P1.6)
     expect(
       computeAuditEntryHash(null, {
         action: 'A',
@@ -722,8 +775,175 @@ describe('Enterprise SSO Mandatory Security Test Suite (SSO-001 .. SSO-030)', ()
       }),
     ).toBe(
       sha256Hex(
-        'GENESIS|{"action":"A","severity":"INFO","actorUserId":null,"targetUserId":null,"tenantId":null,"clientId":null,"result":"SUCCESS","ipAddress":null,"createdAtIso":"2026-12-08T00:00:00.000Z"}',
+        'GENESIS|{"action":"A","severity":"INFO","actorUserId":null,"targetUserId":null,"tenantId":null,"clientId":null,"targetType":null,"targetId":null,"result":"SUCCESS","ipAddress":null,"userAgent":null,"correlationId":null,"metadata":null,"createdAtIso":"2026-12-08T00:00:00.000Z"}',
       ),
+    );
+  });
+
+  it('P0.2, P0.4, P0.5, P1.3, P1.4, P1.5: KMS encryption, idle timeout on refresh, Admin MFA & Step-Up, Consent binding, Client DTO hygiene, SSRF guard', async () => {
+    const h = createTestHarness();
+    const kms = new SsoKmsService();
+
+    // P0.2: KMS envelope encryption for private signing keys & MFA secrets
+    const cipher = await kms.encrypt('-----BEGIN PRIVATE KEY-----secret', 'signing-key:k1');
+    expect(cipher.startsWith('enc:v1:')).toBe(true);
+    expect(cipher).not.toContain('BEGIN PRIVATE KEY');
+    expect(await kms.decrypt(cipher, 'signing-key:k1')).toBe('-----BEGIN PRIVATE KEY-----secret');
+
+    const pwHash = await hashSecret('Enterprise#2026!');
+    h.tenants.set('tenant-strict', { id: 'tenant-strict', slug: 'strict', requireMfaForAdmins: true });
+    h.users.set('admin-strict', {
+      id: 'admin-strict',
+      tenantId: 'tenant-strict',
+      email: 'strict-admin@qsystem.vn',
+      emailVerified: true,
+      name: 'Strict Admin',
+      avatarUrl: null,
+      passwordHash: pwHash,
+      groups: ['admins'],
+      ssoRole: 'SSO_TENANT_ADMIN',
+      isAdmin: true,
+      status: 'ACTIVE',
+      mfaEnabled: false,
+      mfaSecret: null,
+      mfaRecoveryCodeHashes: [],
+      securityStamp: 'stamp-a',
+      failedLoginCount: 0,
+      lockedUntil: null,
+      expiresAt: null,
+    });
+    h.clients.set('strict-app', {
+      id: 'c-strict',
+      clientId: 'strict-app',
+      clientSecretHash: await hashSecret('top-secret-client-val'),
+      name: 'Strict App',
+      description: null,
+      ownerEmail: null,
+      tenantId: 'tenant-strict',
+      allowedTenants: ['tenant-strict'],
+      redirectUris: ['https://strict.qsystem.vn/cb'],
+      postLogoutRedirectUris: [],
+      backchannelLogoutUri: null,
+      allowedGrantTypes: ['authorization_code', 'refresh_token'],
+      allowedScopes: ['openid', 'profile', 'email', 'offline_access'],
+      allowedAudiences: [],
+      accessTokenTtlSeconds: null,
+      mfaPolicy: 'OPTIONAL',
+      trusted: false,
+      active: true,
+    });
+
+    // Verify enrollMfa stores KMS-encrypted secret in DB (never plaintext Base32)
+    const enrolled = await h.auth.enrollMfa('admin-strict', 'strict-admin@qsystem.vn');
+    const storedMfa = String(h.users.get('admin-strict')?.mfaSecret ?? '');
+    expect(storedMfa.startsWith('enc:v1:')).toBe(true);
+    expect(storedMfa).not.toBe(enrolled.secret);
+
+    // P0.5: Password-only session has stepUpVerifiedAt === null AND is blocked by requireMfaForAdmins
+    const pwdCookies: Record<string, string> = {};
+    const pwdRes = { cookie: (k: string, v: string) => { pwdCookies[k] = v; }, clearCookie: vi.fn() } as never;
+    const pwdReq = { cookies: pwdCookies, ip: '127.0.0.1', get: () => 'vitest' } as never;
+    const { sessionId: pwdSessionId } = await h.auth.createSessionForUser('admin-strict', pwdReq, pwdRes, ['pwd']);
+    expect(h.sessions.get(pwdSessionId)?.stepUpVerifiedAt).toBeNull();
+    await expect(h.admin.listClients(pwdReq)).rejects.toThrow(ForbiddenException);
+
+    // Elevate session to MFA but without fresh step-up -> read allowed, rotateClientSecret blocked
+    h.sessions.set(pwdSessionId, {
+      ...h.sessions.get(pwdSessionId),
+      amr: ['pwd', 'otp', 'mfa'],
+      stepUpVerifiedAt: new Date(Date.now() - 60 * 60 * 1000), // expired step-up
+    });
+    const listRes = await h.admin.listClients(pwdReq);
+    expect(listRes.items.length).toBe(1);
+    await expect(h.admin.rotateClientSecret('strict-app', pwdReq)).rejects.toThrow(ForbiddenException);
+
+    // P1.4: Tenant Admin cannot expand allowedTenants to another tenant, and updateClient NEVER returns clientSecretHash
+    await expect(
+      h.admin.updateClient('strict-app', { allowedTenants: ['tenant-strict', 'other-tenant'] }, pwdReq),
+    ).rejects.toThrow(ForbiddenException);
+    const updatedClient = await h.admin.updateClient('strict-app', { name: 'Strict App v2' }, pwdReq);
+    expect('clientSecretHash' in updatedClient.client).toBe(false);
+    expect(updatedClient.client.name).toBe('Strict App v2');
+
+    // P0.4: Idle-expired session MUST reject grant_type=refresh_token
+    const rawRt = 'idle-expired-refresh-token';
+    h.sessions.set('sess-idle', {
+      id: 'sess-idle',
+      userId: 'admin-strict',
+      tenantId: 'tenant-strict',
+      securityStamp: 'stamp-a',
+      amr: ['pwd', 'mfa'],
+      revokedAt: null,
+      expiresAt: new Date(Date.now() + 3600_000),
+      idleExpiresAt: new Date(Date.now() - 5000), // idle expired!
+    });
+    h.refreshTokens.set(sha256Hex(rawRt), {
+      id: 'rt-idle-1',
+      tokenHash: sha256Hex(rawRt),
+      familyId: 'fam-idle',
+      clientId: 'strict-app',
+      userId: 'admin-strict',
+      sessionId: 'sess-idle',
+      scope: 'openid offline_access',
+      revokedAt: null,
+      expiresAt: new Date(Date.now() + 86_400_000),
+    });
+    await expect(
+      h.oidc.exchangeToken({
+        grant_type: 'refresh_token',
+        refresh_token: rawRt,
+        client_id: 'strict-app',
+        client_secret: 'top-secret-client-val',
+      }),
+    ).rejects.toThrow();
+
+    // P1.3: Consent binding & atomic single-use
+    h.interactions.set('inter-pending', {
+      id: 'inter-pending',
+      clientId: 'strict-app',
+      userId: 'admin-strict',
+      redirectUri: 'https://strict.qsystem.vn/cb',
+      scope: 'openid profile',
+      state: 'st1',
+      nonce: null,
+      codeChallenge: 'chal',
+      codeChallengeMethod: 'S256',
+      status: 'PENDING', // NOT CONSENT_REQUIRED
+      expiresAt: new Date(Date.now() + 60_000),
+    });
+    const resolvedSession = await h.auth.resolveSession(pwdReq);
+    expect(resolvedSession).not.toBeNull();
+    await expect(h.oidc.decideConsent('inter-pending', 'approve', resolvedSession!)).rejects.toThrow(
+      ForbiddenException,
+    );
+
+    h.interactions.set('inter-consent', {
+      id: 'inter-consent',
+      clientId: 'strict-app',
+      userId: 'admin-strict',
+      redirectUri: 'https://strict.qsystem.vn/cb',
+      scope: 'openid profile',
+      state: 'st2',
+      nonce: null,
+      codeChallenge: 'chal',
+      codeChallengeMethod: 'S256',
+      status: 'CONSENT_REQUIRED',
+      expiresAt: new Date(Date.now() + 60_000),
+    });
+    const firstConsent = await h.oidc.decideConsent('inter-consent', 'approve', resolvedSession!);
+    expect(firstConsent.redirectTo).toContain('code=');
+    // Replay must fail because status moved atomically out of CONSENT_REQUIRED
+    await expect(h.oidc.decideConsent('inter-consent', 'approve', resolvedSession!)).rejects.toThrow(
+      ForbiddenException,
+    );
+
+    // P1.5: DNS/IP SSRF guard blocks metadata, loopback, private IPs, and non-HTTPS
+    await expect(assertSafeOutboundUrl('http://169.254.169.254/latest/meta-data/')).rejects.toThrow();
+    await expect(assertSafeOutboundUrl('https://127.0.0.1/hook')).rejects.toThrow();
+    await expect(assertSafeOutboundUrl('https://10.0.0.1/hook')).rejects.toThrow();
+    await expect(assertSafeOutboundUrl('https://localhost/hook')).rejects.toThrow();
+    await expect(assertSafeOutboundUrl('http://api:4000/auth/sso/backchannel-logout', true)).resolves.toBeInstanceOf(
+      URL,
     );
   });
 });

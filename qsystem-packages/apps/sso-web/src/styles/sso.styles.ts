@@ -32,6 +32,19 @@ export const ssoStyles = stylex.create({
     gap: '12px',
     flexWrap: 'wrap',
   },
+  tabRow: {
+    width: '100%',
+    display: 'flex',
+    alignItems: 'center',
+    gap: '8px',
+    flexWrap: 'wrap',
+  },
+  kpiGrid: {
+    width: '100%',
+    display: 'grid',
+    gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))',
+    gap: '12px',
+  },
   monoBox: {
     fontFamily: 'monospace',
     wordBreak: 'break-all',

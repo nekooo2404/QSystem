@@ -13,6 +13,7 @@ import {
   UnauthorizedException,
 } from '@nestjs/common';
 import type { Request as ExpressRequest, Response as ExpressResponse } from 'express';
+import { assertSsoCsrf } from '../security/http-hardening';
 import { SsoAuthService } from './sso-auth.service';
 
 @Controller('sso')
@@ -72,6 +73,7 @@ export class SsoAuthController {
 
   @Patch('account/profile')
   async updateProfile(@Body() body: Record<string, unknown>, @Req() req: ExpressRequest) {
+    assertSsoCsrf(req);
     const session = await this.auth.resolveSession(req);
     if (!session) throw new UnauthorizedException();
     return this.auth.updateOwnProfile(session, body);
@@ -83,6 +85,7 @@ export class SsoAuthController {
     @Body() body: { password?: string; totpCode?: string },
     @Req() req: ExpressRequest,
   ) {
+    assertSsoCsrf(req);
     const session = await this.auth.resolveSession(req);
     if (!session) throw new UnauthorizedException();
     return this.auth.verifyStepUp(session, body ?? {}, req);
@@ -93,6 +96,7 @@ export class SsoAuthController {
     @Body() body: { currentPassword: string; newPassword: string },
     @Req() req: ExpressRequest,
   ) {
+    assertSsoCsrf(req);
     const session = await this.auth.resolveSession(req);
     if (!session) throw new UnauthorizedException();
     await this.auth.changePassword(
@@ -107,6 +111,7 @@ export class SsoAuthController {
 
   @Post('account/mfa/enroll')
   async enrollMfa(@Req() req: ExpressRequest) {
+    assertSsoCsrf(req);
     const session = await this.auth.resolveSession(req);
     if (!session) throw new UnauthorizedException();
     return this.auth.enrollMfa(session.user.id, session.user.email);
@@ -114,6 +119,7 @@ export class SsoAuthController {
 
   @Post('account/mfa/confirm')
   async confirmMfa(@Body() body: { code: string }, @Req() req: ExpressRequest) {
+    assertSsoCsrf(req);
     const session = await this.auth.resolveSession(req);
     if (!session) throw new UnauthorizedException();
     return this.auth.confirmMfa(session.user.id, body.code, req);
@@ -121,6 +127,7 @@ export class SsoAuthController {
 
   @Delete('account/mfa')
   async disableMfa(@Req() req: ExpressRequest) {
+    assertSsoCsrf(req);
     const session = await this.auth.resolveSession(req);
     if (!session) throw new UnauthorizedException();
     this.auth.assertStepUpFresh(session);
@@ -139,6 +146,7 @@ export class SsoAuthController {
   @Delete('account/sessions/:id')
   @HttpCode(204)
   async revokeSession(@Param('id') id: string, @Req() req: ExpressRequest): Promise<void> {
+    assertSsoCsrf(req);
     const session = await this.auth.resolveSession(req);
     if (!session) throw new UnauthorizedException();
     await this.auth.revokeUserSession(session.user.id, id, req);

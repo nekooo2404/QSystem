@@ -17,6 +17,9 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run"
   },
+  "dependencies": {
+    "jose": "^5.9.6"
+  },
   "devDependencies": {
     "@types/node": "^22.7.4",
     "typescript": "^5.9.3",

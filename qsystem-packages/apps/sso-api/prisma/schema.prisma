@@ -80,11 +80,13 @@ model SsoUser {
   mfaEnabled            Boolean       @default(false) @map("mfa_enabled")
   mfaSecret             String?       @map("mfa_secret")
   mfaRecoveryCodeHashes String[]      @default([]) @map("mfa_recovery_code_hashes")
+  mustChangePassword    Boolean       @default(false) @map("must_change_password")
   createdAt             DateTime      @default(now()) @map("created_at")
   updatedAt             DateTime      @updatedAt @map("updated_at")
 
   sessions            SsoSession[]
   externalIdentities  SsoExternalIdentity[]
+  passkeys            SsoPasskeyCredential[]
   consents            SsoConsent[]
   authorizationCodes  SsoAuthorizationCode[]
   refreshTokens       SsoRefreshToken[]
@@ -327,3 +329,69 @@ model SsoAuditLog {
   @@index([severity])
   @@map("sso_audit_logs")
 }
+
+model SsoPasskeyCredential {
+  id           String    @id @default(cuid())
+  userId       String    @map("user_id")
+  credentialId String    @unique @map("credential_id")
+  publicKey    String    @map("public_key")
+  counter      Int       @default(0)
+  deviceName   String    @default("Passkey") @map("device_name")
+  transports   String[]  @default([])
+  lastUsedAt   DateTime? @map("last_used_at")
+  createdAt    DateTime  @default(now()) @map("created_at")
+
+  user SsoUser @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@map("sso_passkey_credentials")
+}
+
+model SsoScimToken {
+  id          String    @id @default(cuid())
+  tenantId    String    @default("default") @map("tenant_id")
+  name        String
+  tokenHash   String    @unique @map("token_hash")
+  prefix      String
+  active      Boolean   @default(true)
+  lastUsedAt  DateTime? @map("last_used_at")
+  expiresAt   DateTime? @map("expires_at")
+  createdAt   DateTime  @default(now()) @map("created_at")
+  revokedAt   DateTime? @map("revoked_at")
+
+  @@index([tenantId, active])
+  @@map("sso_scim_tokens")
+}
+
+model SsoEmailOutbox {
+  id          String    @id @default(cuid())
+  tenantId    String    @default("default") @map("tenant_id")
+  toEmail     String    @map("to_email")
+  template    String
+  subject     String
+  payload     Json
+  status      String    @default("PENDING")
+  attempts    Int       @default(0)
+  lastError   String?   @map("last_error")
+  sentAt      DateTime? @map("sent_at")
+  createdAt   DateTime  @default(now()) @map("created_at")
+
+  @@index([status, createdAt])
+  @@map("sso_email_outbox")
+}
+
+model SsoWebhookEndpoint {
+  id          String   @id @default(cuid())
+  tenantId    String   @default("default") @map("tenant_id")
+  name        String
+  url         String
+  events      String[] @default([])
+  secretEnc   String   @map("secret_enc")
+  active      Boolean  @default(true)
+  createdAt   DateTime @default(now()) @map("created_at")
+  updatedAt   DateTime @updatedAt @map("updated_at")
+
+  @@index([tenantId, active])
+  @@map("sso_webhook_endpoints")
+}
+

@@ -1,5 +1,5 @@
 import { generatePkcePair } from './pkce';
-import { assertJwtClaims, decodeJwt, verifyRs256Signature } from './jwt-verify';
+import { decodeJwt, verifyRs256JwtWithJose } from './jwt-verify';
 import {
   SsoClientError,
   type AuthorizationRequestResult,
@@ -264,16 +264,12 @@ export class QSystemSsoClient {
   ): Promise<OidcIdTokenClaims> {
     const decoded = decodeJwt<OidcIdTokenClaims>(idToken);
     const key = await this.findSigningKey(decoded.header.kid);
-    if (!verifyRs256Signature(decoded, key)) {
-      throw new SsoClientError('INVALID_SIGNATURE', 'ID token RS256 signature verification failed');
-    }
-    assertJwtClaims(decoded.payload, {
+    return verifyRs256JwtWithJose<OidcIdTokenClaims>(idToken, key, {
       expectedIssuer: this.issuer,
       expectedAudience: this.clientId,
       expectedNonce: options?.expectedNonce,
       clockToleranceSeconds: this.clockToleranceSeconds,
     });
-    return decoded.payload;
   }
 
   async verifyAccessToken(
@@ -285,15 +281,11 @@ export class QSystemSsoClient {
       throw new SsoClientError('TOKEN_SUBSTITUTION', 'ID token cannot be used as an API access token');
     }
     const key = await this.findSigningKey(decoded.header.kid);
-    if (!verifyRs256Signature(decoded, key)) {
-      throw new SsoClientError('INVALID_SIGNATURE', 'Access token RS256 signature verification failed');
-    }
-    assertJwtClaims(decoded.payload, {
+    return verifyRs256JwtWithJose<OidcIdTokenClaims>(accessToken, key, {
       expectedIssuer: this.issuer,
       expectedAudience: options?.expectedAudience,
       clockToleranceSeconds: this.clockToleranceSeconds,
     });
-    return decoded.payload;
   }
 
   async introspectToken(token: string): Promise<{ active: boolean; [key: string]: unknown }> {
@@ -318,24 +310,21 @@ export class QSystemSsoClient {
   async verifyBackchannelLogoutToken(logoutToken: string): Promise<BackchannelLogoutClaims> {
     const decoded = decodeJwt<BackchannelLogoutClaims>(logoutToken);
     const key = await this.findSigningKey(decoded.header.kid);
-    if (!verifyRs256Signature(decoded, key)) {
-      throw new SsoClientError('INVALID_SIGNATURE', 'Logout token RS256 signature verification failed');
-    }
-    assertJwtClaims(decoded.payload as unknown as Record<string, unknown>, {
+    const payload = await verifyRs256JwtWithJose<BackchannelLogoutClaims>(logoutToken, key, {
       expectedIssuer: this.issuer,
       expectedAudience: this.clientId,
       clockToleranceSeconds: this.clockToleranceSeconds,
     });
-    const events = decoded.payload.events;
+    const events = payload.events;
     if (!events || typeof events !== 'object' || !(BACKCHANNEL_LOGOUT_EVENT in events)) {
       throw new SsoClientError('INVALID_LOGOUT_TOKEN', 'Missing backchannel-logout event claim');
     }
-    if (!decoded.payload.sub && !decoded.payload.sid) {
+    if (!payload.sub && !payload.sid) {
       throw new SsoClientError('INVALID_LOGOUT_TOKEN', 'Logout token must contain sub or sid');
     }
-    if ('nonce' in (decoded.payload as unknown as Record<string, unknown>)) {
+    if ('nonce' in (payload as unknown as Record<string, unknown>)) {
       throw new SsoClientError('INVALID_LOGOUT_TOKEN', 'Logout token must not contain nonce');
     }
-    return decoded.payload;
+    return payload;
   }
 }

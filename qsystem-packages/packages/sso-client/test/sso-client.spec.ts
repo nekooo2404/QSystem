@@ -160,4 +160,39 @@ describe('@qsystem/sso-client', () => {
     );
     await expect(client.verifyBackchannelLogoutToken(badLogout)).rejects.toBeInstanceOf(SsoClientError);
   });
+
+  it('rejects alg=none, forbidden jku headers, and ID-as-access token substitution via jose', async () => {
+    const client = new QSystemSsoClient({
+      issuer,
+      clientId: 'qsystem-web',
+      redirectUri: 'https://qsystem.test/auth/sso/callback',
+      fetchImpl: createMockFetch(),
+    });
+    const now = Math.floor(Date.now() / 1000);
+
+    // 1. alg=none
+    const algNone = `${base64UrlEncode(JSON.stringify({ alg: 'none', typ: 'JWT', kid: 'key-1' }))}.${base64UrlEncode(
+      JSON.stringify({ iss: issuer, sub: 'u1', aud: 'qsystem-web', iat: now, exp: now + 300 }),
+    )}.`;
+    await expect(client.verifyIdToken(algNone)).rejects.toMatchObject({ code: 'INVALID_SIGNATURE' });
+
+    // 2. jku header injection
+    const jkuHeader = base64UrlEncode(
+      JSON.stringify({ alg: 'RS256', typ: 'JWT', kid: 'key-1', jku: 'https://evil.example/jwks.json' }),
+    );
+    const jkuBody = base64UrlEncode(
+      JSON.stringify({ iss: issuer, sub: 'u1', aud: 'qsystem-web', iat: now, exp: now + 300 }),
+    );
+    const jkuSig = base64UrlEncode(sign('RSA-SHA256', Buffer.from(`${jkuHeader}.${jkuBody}`), privatePem));
+    await expect(client.verifyIdToken(`${jkuHeader}.${jkuBody}.${jkuSig}`)).rejects.toMatchObject({
+      code: 'INVALID_SIGNATURE',
+    });
+
+    // 3. ID token passed to verifyAccessToken
+    const idToken = createSignedJwt(
+      { iss: issuer, sub: 'u1', aud: 'qsystem-web', token_use: 'id', iat: now, exp: now + 300 },
+      privatePem,
+    );
+    await expect(client.verifyAccessToken(idToken)).rejects.toMatchObject({ code: 'TOKEN_SUBSTITUTION' });
+  });
 });

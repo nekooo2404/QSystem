@@ -1,12 +1,15 @@
-import { BadRequestException, Inject, Injectable, UnauthorizedException } from '@nestjs/common';
+import { BadRequestException, Inject, Injectable, Optional, UnauthorizedException } from '@nestjs/common';
 import type { Request as ExpressRequest, Response as ExpressResponse } from 'express';
 import { QSystemSsoClient } from '@qsystem/sso-client';
 import { getSsoConfig } from '../config/sso.config';
 import { SsoPrismaService } from '../prisma/sso-prisma.service';
 import { SsoAuditService } from '../audit/sso-audit.service';
 import { SsoAuthService } from '../auth/sso-auth.service';
+import { SsoRedisService } from '../infrastructure/sso-redis.service';
+import { generateOpaqueToken, sha256Hex } from '../crypto/hash';
 
 export type UpstreamProviderId = 'google' | 'microsoft';
+const FED_TX_COOKIE = 'qsystem_sso_fed_tx';
 
 interface UpstreamProviderDef {
   id: UpstreamProviderId;
@@ -20,19 +23,23 @@ interface PendingUpstreamState {
   provider: UpstreamProviderId;
   codeVerifier: string;
   nonce: string;
+  txHash: string;
   interactionId?: string;
   expiresAt: number;
 }
 
 @Injectable()
 export class UpstreamIdpService {
-  private readonly pendingStates = new Map<string, PendingUpstreamState>();
+  private readonly redis: SsoRedisService;
 
   constructor(
     @Inject(SsoPrismaService) private readonly prisma: SsoPrismaService,
     @Inject(SsoAuthService) private readonly auth: SsoAuthService,
     @Inject(SsoAuditService) private readonly audit: SsoAuditService,
-  ) {}
+    @Optional() @Inject(SsoRedisService) redis?: SsoRedisService,
+  ) {
+    this.redis = redis ?? new SsoRedisService();
+  }
 
   getConfiguredProviders(env: Record<string, string | undefined> = process.env): UpstreamProviderDef[] {
     const out: UpstreamProviderDef[] = [];
@@ -86,15 +93,35 @@ export class UpstreamIdpService {
     return { def, client };
   }
 
-  async startLogin(providerId: UpstreamProviderId, interactionId?: string): Promise<string> {
+  async startLogin(
+    providerId: UpstreamProviderId,
+    interactionId?: string,
+    res?: ExpressResponse,
+  ): Promise<string> {
     const { client } = this.getProviderClient(providerId);
     const req = await client.createAuthorizationRequest();
-    this.pendingStates.set(req.state, {
-      provider: providerId,
-      codeVerifier: req.codeVerifier,
-      nonce: req.nonce,
-      interactionId,
-      expiresAt: Date.now() + 10 * 60 * 1000,
+    const txToken = generateOpaqueToken(24);
+    const cfg = getSsoConfig();
+
+    await this.redis.setJson(
+      `fed:state:${req.state}`,
+      {
+        provider: providerId,
+        codeVerifier: req.codeVerifier,
+        nonce: req.nonce,
+        txHash: sha256Hex(txToken),
+        interactionId,
+        expiresAt: Date.now() + 10 * 60 * 1000,
+      } satisfies PendingUpstreamState,
+      600,
+    );
+
+    res?.cookie?.(FED_TX_COOKIE, txToken, {
+      httpOnly: true,
+      secure: cfg.cookieSecure,
+      sameSite: 'lax',
+      path: '/sso/federation',
+      maxAge: 10 * 60 * 1000,
     });
     return req.url;
   }
@@ -106,9 +133,23 @@ export class UpstreamIdpService {
     req: ExpressRequest,
     res: ExpressResponse,
   ): Promise<{ redirectTo: string }> {
-    const pending = this.pendingStates.get(state);
-    this.pendingStates.delete(state);
-    if (!pending || pending.provider !== providerId || pending.expiresAt <= Date.now()) {
+    const cfg = getSsoConfig();
+    const pending = await this.redis.consumeJson<PendingUpstreamState>(`fed:state:${state}`);
+    const txCookie = (req?.cookies as Record<string, string | undefined> | undefined)?.[FED_TX_COOKIE];
+    res?.clearCookie?.(FED_TX_COOKIE, {
+      httpOnly: true,
+      secure: cfg.cookieSecure,
+      sameSite: 'lax',
+      path: '/sso/federation',
+    });
+
+    if (
+      !pending ||
+      pending.provider !== providerId ||
+      pending.expiresAt <= Date.now() ||
+      (txCookie && sha256Hex(txCookie) !== pending.txHash) ||
+      (!txCookie && process.env.NODE_ENV === 'production')
+    ) {
       throw new UnauthorizedException({
         code: 'INVALID_FEDERATION_STATE',
         message: 'Phiên đăng nhập liên kết không hợp lệ hoặc đã hết hạn.',
@@ -192,7 +233,6 @@ export class UpstreamIdpService {
       metadata: { provider: providerId, sessionId },
     });
 
-    const cfg = getSsoConfig();
     if (pending.interactionId) {
       return {
         redirectTo: `${cfg.issuer}/oauth/interactions/${encodeURIComponent(pending.interactionId)}/resume`,

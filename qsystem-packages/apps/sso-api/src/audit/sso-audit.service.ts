@@ -1,6 +1,7 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { SsoPrismaService } from '../prisma/sso-prisma.service';
 import { sha256Hex } from '../crypto/hash';
+import { assertSafeOutboundUrl } from '../security/url-guard';
 
 export type AuditSeverity = 'INFO' | 'WARNING' | 'HIGH' | 'CRITICAL';
 
@@ -58,18 +59,47 @@ export function computeAuditEntryHash(
     targetUserId: string | null;
     tenantId: string | null;
     clientId: string | null;
+    targetType?: string | null;
+    targetId?: string | null;
     result: string;
     ipAddress: string | null;
+    userAgent?: string | null;
+    correlationId?: string | null;
+    metadata?: Record<string, unknown> | null;
     createdAtIso: string;
   },
 ): string {
-  return sha256Hex(`${prevHash ?? 'GENESIS'}|${JSON.stringify(canonical)}`);
+  const normalized = {
+    action: canonical.action,
+    severity: canonical.severity,
+    actorUserId: canonical.actorUserId ?? null,
+    targetUserId: canonical.targetUserId ?? null,
+    tenantId: canonical.tenantId ?? null,
+    clientId: canonical.clientId ?? null,
+    targetType: canonical.targetType ?? null,
+    targetId: canonical.targetId ?? null,
+    result: canonical.result,
+    ipAddress: canonical.ipAddress ?? null,
+    userAgent: canonical.userAgent ?? null,
+    correlationId: canonical.correlationId ?? null,
+    metadata: canonical.metadata ?? null,
+    createdAtIso: canonical.createdAtIso,
+  };
+  return sha256Hex(`${prevHash ?? 'GENESIS'}|${JSON.stringify(normalized)}`);
 }
 
+const AUDIT_ADVISORY_LOCK_KEY = 98421077;
+
+/**
+ * Distributed Tamper-Evident Audit Log Service (P1.6):
+ * - Uses PostgreSQL transaction + pg_advisory_xact_lock when backed by real PG so multi-replica
+ *   writes serialize cleanly with zero forked hash chains.
+ * - Hashes FULL canonical payload (including targetType, targetId, userAgent, correlationId, metadata).
+ * - Cursor-based full-log verification (not capped at 500 rows).
+ * - Optional SIEM webhook forwarding (`SSO_SIEM_WEBHOOK_URL`) + loud stderr alert on write failure.
+ */
 @Injectable()
 export class SsoAuditService {
-  private lastHash: string | null = null;
-
   constructor(@Inject(SsoPrismaService) private readonly prisma: SsoPrismaService) {}
 
   async record(entry: {
@@ -86,23 +116,25 @@ export class SsoAuditService {
     userAgent?: string;
     correlationId?: string;
     metadata?: Record<string, unknown>;
+    failClosed?: boolean;
   }): Promise<void> {
-    try {
-      const severity: AuditSeverity =
-        entry.severity ?? AUDIT_EVENT_SEVERITY[entry.action] ?? 'INFO';
-      const result = entry.result ?? 'SUCCESS';
-      const now = new Date();
-      const sanitizedMetadata = redactAuditMetadata(entry.metadata);
+    const severity: AuditSeverity = entry.severity ?? AUDIT_EVENT_SEVERITY[entry.action] ?? 'INFO';
+    const result = entry.result ?? 'SUCCESS';
+    const now = new Date();
+    const sanitizedMetadata = redactAuditMetadata(entry.metadata) ?? null;
 
-      if (this.lastHash === null && typeof this.prisma.ssoAuditLog?.findFirst === 'function') {
-        const latest = await this.prisma.ssoAuditLog.findFirst({
-          orderBy: { createdAt: 'desc' },
-          select: { entryHash: true },
-        });
-        this.lastHash = latest?.entryHash ?? null;
+    const writeInside = async (tx: SsoPrismaService) => {
+      if (typeof tx.$executeRawUnsafe === 'function') {
+        await tx.$executeRawUnsafe(`SELECT pg_advisory_xact_lock(${AUDIT_ADVISORY_LOCK_KEY})`);
       }
-
-      const prevHash = this.lastHash;
+      const latest =
+        typeof tx.ssoAuditLog?.findFirst === 'function'
+          ? await tx.ssoAuditLog.findFirst({
+              orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+              select: { entryHash: true },
+            })
+          : null;
+      const prevHash = latest?.entryHash ?? null;
       const entryHash = computeAuditEntryHash(prevHash, {
         action: entry.action,
         severity,
@@ -110,12 +142,17 @@ export class SsoAuditService {
         targetUserId: entry.targetUserId ?? null,
         tenantId: entry.tenantId ?? null,
         clientId: entry.clientId ?? null,
+        targetType: entry.targetType ?? null,
+        targetId: entry.targetId ?? null,
         result,
         ipAddress: entry.ipAddress ?? null,
+        userAgent: entry.userAgent ?? null,
+        correlationId: entry.correlationId ?? null,
+        metadata: sanitizedMetadata,
         createdAtIso: now.toISOString(),
       });
 
-      await this.prisma.ssoAuditLog.create({
+      return tx.ssoAuditLog.create({
         data: {
           actorUserId: entry.actorUserId ?? null,
           targetUserId: entry.targetUserId ?? null,
@@ -131,46 +168,121 @@ export class SsoAuditService {
           correlationId: entry.correlationId ?? null,
           prevHash,
           entryHash,
-          metadata: sanitizedMetadata as object | undefined,
+          metadata: (sanitizedMetadata ?? undefined) as object | undefined,
           createdAt: now,
         },
       });
-      this.lastHash = entryHash;
-    } catch {
-      // Never fail primary auth flow on audit write error
+    };
+
+    try {
+      const created =
+        typeof this.prisma.$transaction === 'function'
+          ? await this.prisma.$transaction((tx) => writeInside(tx as unknown as SsoPrismaService))
+          : await writeInside(this.prisma);
+
+      void this.forwardToSiem({
+        eventType: entry.action,
+        severity,
+        timestamp: now.toISOString(),
+        actorId: entry.actorUserId ?? null,
+        targetUserId: entry.targetUserId ?? null,
+        tenantId: entry.tenantId ?? null,
+        clientId: entry.clientId ?? null,
+        sourceIp: entry.ipAddress ?? null,
+        result,
+        correlationId: entry.correlationId ?? null,
+        entryHash: (created as { entryHash?: string } | undefined)?.entryHash ?? null,
+      });
+    } catch (err) {
+      console.error(
+        JSON.stringify({
+          level: 'error',
+          severity: 'CRITICAL',
+          event: 'SSO_AUDIT_WRITE_FAILED',
+          action: entry.action,
+          message: err instanceof Error ? err.message : String(err),
+        }),
+      );
+      if (entry.failClosed) {
+        throw err;
+      }
     }
   }
 
-  /** Verify integrity of the audit hash chain to detect tampering. */
-  async verifyIntegrity(limit = 500): Promise<{ valid: boolean; checked: number; brokenAtId?: string }> {
-    const logs = await this.prisma.ssoAuditLog.findMany({
-      orderBy: { createdAt: 'asc' },
-      take: limit,
-    });
+  private async forwardToSiem(payload: Record<string, unknown>): Promise<void> {
+    const siemUrl = process.env.SSO_SIEM_WEBHOOK_URL?.trim();
+    if (!siemUrl) return;
+    try {
+      await assertSafeOutboundUrl(siemUrl, false);
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 3000);
+      try {
+        await fetch(siemUrl, {
+          method: 'POST',
+          redirect: 'error',
+          headers: {
+            'Content-Type': 'application/json',
+            ...(process.env.SSO_SIEM_BEARER_TOKEN
+              ? { Authorization: `Bearer ${process.env.SSO_SIEM_BEARER_TOKEN}` }
+              : {}),
+          },
+          body: JSON.stringify(payload),
+          signal: controller.signal,
+        });
+      } finally {
+        clearTimeout(timer);
+      }
+    } catch {
+      // SIEM forwarding is asynchronous best-effort; DB audit remains source of truth
+    }
+  }
+
+  /** Full-chain cursor verification across all audit entries (no 500-row cap). */
+  async verifyIntegrity(batchSize = 500): Promise<{ valid: boolean; checked: number; brokenAtId?: string }> {
     let expectedPrev: string | null = null;
     let checked = 0;
-    for (const row of logs) {
-      if (!row.entryHash) continue;
-      checked += 1;
-      if (checked > 1 && row.prevHash !== expectedPrev) {
-        return { valid: false, checked, brokenAtId: row.id };
-      }
-      const recomputed = computeAuditEntryHash(row.prevHash, {
-        action: row.action,
-        severity: row.severity,
-        actorUserId: row.actorUserId,
-        targetUserId: row.targetUserId,
-        tenantId: row.tenantId,
-        clientId: row.clientId,
-        result: row.result,
-        ipAddress: row.ipAddress,
-        createdAtIso: row.createdAt.toISOString(),
+    let cursorId: string | undefined;
+
+    while (true) {
+      const logs = await this.prisma.ssoAuditLog.findMany({
+        orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+        take: batchSize,
+        ...(cursorId ? { skip: 1, cursor: { id: cursorId } } : {}),
       });
-      if (recomputed !== row.entryHash) {
-        return { valid: false, checked, brokenAtId: row.id };
+      if (logs.length === 0) break;
+
+      for (const row of logs) {
+        if (!row.entryHash) continue;
+        checked += 1;
+        if (checked > 1 && row.prevHash !== expectedPrev) {
+          return { valid: false, checked, brokenAtId: row.id };
+        }
+        const recomputed = computeAuditEntryHash(row.prevHash, {
+          action: row.action,
+          severity: row.severity,
+          actorUserId: row.actorUserId,
+          targetUserId: row.targetUserId,
+          tenantId: row.tenantId,
+          clientId: row.clientId,
+          targetType: row.targetType ?? null,
+          targetId: row.targetId ?? null,
+          result: row.result,
+          ipAddress: row.ipAddress,
+          userAgent: row.userAgent ?? null,
+          correlationId: row.correlationId ?? null,
+          metadata: (row.metadata as Record<string, unknown> | null) ?? null,
+          createdAtIso: row.createdAt.toISOString(),
+        });
+        if (recomputed !== row.entryHash) {
+          return { valid: false, checked, brokenAtId: row.id };
+        }
+        expectedPrev = row.entryHash;
       }
-      expectedPrev = row.entryHash;
+
+      if (logs.length < batchSize) break;
+      cursorId = logs[logs.length - 1].id;
     }
+
     return { valid: true, checked };
   }
 }

@@ -7,34 +7,93 @@ import {
   Get,
   HttpCode,
   Inject,
+  Optional,
   Param,
   Patch,
   Post,
+  Query,
   Req,
+  Res,
   UnauthorizedException,
 } from '@nestjs/common';
-import type { Request as ExpressRequest } from 'express';
+import type { Request as ExpressRequest, Response as ExpressResponse } from 'express';
 import { SsoPrismaService } from '../prisma/sso-prisma.service';
 import { SsoAuthService, type AuthenticatedSsoSession, type SsoRoleValue } from '../auth/sso-auth.service';
 import { SsoAuditService } from '../audit/sso-audit.service';
 import { JwksService } from '../crypto/jwks.service';
-import { generateOpaqueToken, hashSecret } from '../crypto/hash';
+import { SsoKmsService } from '../crypto/kms.service';
+import { generateOpaqueToken, hashSecret, sha256Hex } from '../crypto/hash';
 import { validatePasswordStrength } from '../security/password-policy';
-import { isValidRedirectUri } from '../security/url-guard';
+import { assertTrustedExternalUrl, isValidRedirectUri } from '../security/url-guard';
+import { assertSsoCsrf } from '../security/http-hardening';
 
 @Controller('sso/admin')
 export class SsoAdminController {
+  private readonly kms: SsoKmsService;
+
   constructor(
     @Inject(SsoPrismaService) private readonly prisma: SsoPrismaService,
     @Inject(SsoAuthService) private readonly auth: SsoAuthService,
     @Inject(SsoAuditService) private readonly audit: SsoAuditService,
     @Inject(JwksService) private readonly jwks: JwksService,
-  ) {}
+    @Optional() @Inject(SsoKmsService) kms?: SsoKmsService,
+  ) {
+    this.kms = kms ?? new SsoKmsService();
+  }
+
+  /** Explicit safe client projection (P1.4: NEVER serialize clientSecretHash). */
+  private toClientDto(c: {
+    id: string;
+    clientId: string;
+    name: string;
+    description: string | null;
+    ownerEmail: string | null;
+    tenantId: string | null;
+    allowedTenants: string[];
+    redirectUris: string[];
+    postLogoutRedirectUris: string[];
+    backchannelLogoutUri: string | null;
+    allowedGrantTypes: string[];
+    allowedScopes: string[];
+    allowedAudiences: string[];
+    accessTokenTtlSeconds: number | null;
+    mfaPolicy: string;
+    trusted: boolean;
+    active: boolean;
+    clientSecretHash?: string | null;
+    createdAt?: Date;
+  }) {
+    return {
+      id: c.id,
+      clientId: c.clientId,
+      name: c.name,
+      description: c.description,
+      ownerEmail: c.ownerEmail,
+      tenantId: c.tenantId,
+      allowedTenants: c.allowedTenants,
+      redirectUris: c.redirectUris,
+      postLogoutRedirectUris: c.postLogoutRedirectUris,
+      backchannelLogoutUri: c.backchannelLogoutUri,
+      allowedGrantTypes: c.allowedGrantTypes,
+      allowedScopes: c.allowedScopes,
+      allowedAudiences: c.allowedAudiences,
+      accessTokenTtlSeconds: c.accessTokenTtlSeconds,
+      mfaPolicy: c.mfaPolicy,
+      trusted: c.trusted,
+      active: c.active,
+      isConfidential: Boolean(c.clientSecretHash),
+      createdAt: c.createdAt,
+    };
+  }
 
   private async requireRole(
     req: ExpressRequest,
     allowedRoles: SsoRoleValue[] = ['SSO_SUPER_ADMIN', 'SSO_TENANT_ADMIN'],
+    options?: { requireStepUp?: boolean; mutate?: boolean },
   ): Promise<AuthenticatedSsoSession> {
+    if (options?.mutate) {
+      assertSsoCsrf(req);
+    }
     const session = await this.auth.resolveSession(req);
     if (!session) {
       throw new UnauthorizedException({ code: 'UNAUTHENTICATED', message: 'Chưa đăng nhập SSO.' });
@@ -45,6 +104,31 @@ export class SsoAdminController {
         code: 'SSO_ADMIN_REQUIRED',
         message: 'Bạn không có quyền thực hiện thao tác quản trị này.',
       });
+    }
+
+    // P0.5: Enforce tenant requireMfaForAdmins policy for privileged admin sessions
+    if (
+      (role === 'SSO_SUPER_ADMIN' || role === 'SSO_TENANT_ADMIN') &&
+      typeof this.prisma.ssoTenant?.findUnique === 'function'
+    ) {
+      const tenant = await this.prisma.ssoTenant
+        .findUnique({ where: { id: session.tenantId } })
+        .catch(() => null);
+      if (
+        tenant?.requireMfaForAdmins &&
+        !session.amr.includes('mfa') &&
+        !session.amr.includes('webauthn')
+      ) {
+        throw new ForbiddenException({
+          code: 'ADMIN_MFA_REQUIRED',
+          message: 'Tổ chức yêu cầu quản trị viên phải xác thực MFA/Passkey để truy cập quản trị SSO.',
+        });
+      }
+    }
+
+    // P0.5: Sensitive admin mutations require fresh step-up verification
+    if (options?.requireStepUp) {
+      this.auth.assertStepUpFresh(session);
     }
     return session;
   }
@@ -80,7 +164,7 @@ export class SsoAdminController {
     },
     @Req() req: ExpressRequest,
   ) {
-    const admin = await this.requireRole(req, ['SSO_SUPER_ADMIN']);
+    const admin = await this.requireRole(req, ['SSO_SUPER_ADMIN'], { mutate: true });
     const slug = body.slug?.trim().toLowerCase().replace(/[^a-z0-9-_]/g, '-');
     if (!slug || !body.name?.trim()) {
       throw new BadRequestException({ code: 'INVALID_TENANT', message: 'Slug và tên tổ chức là bắt buộc.' });
@@ -113,27 +197,7 @@ export class SsoAdminController {
       orderBy: { createdAt: 'desc' },
     });
     return {
-      items: clients.map((c) => ({
-        id: c.id,
-        clientId: c.clientId,
-        name: c.name,
-        description: c.description,
-        ownerEmail: c.ownerEmail,
-        tenantId: c.tenantId,
-        allowedTenants: c.allowedTenants,
-        redirectUris: c.redirectUris,
-        postLogoutRedirectUris: c.postLogoutRedirectUris,
-        backchannelLogoutUri: c.backchannelLogoutUri,
-        allowedGrantTypes: c.allowedGrantTypes,
-        allowedScopes: c.allowedScopes,
-        allowedAudiences: c.allowedAudiences,
-        accessTokenTtlSeconds: c.accessTokenTtlSeconds,
-        mfaPolicy: c.mfaPolicy,
-        trusted: c.trusted,
-        active: c.active,
-        isConfidential: Boolean(c.clientSecretHash),
-        createdAt: c.createdAt,
-      })),
+      items: clients.map((c) => this.toClientDto(c)),
     };
   }
 
@@ -159,7 +223,7 @@ export class SsoAdminController {
     },
     @Req() req: ExpressRequest,
   ) {
-    const admin = await this.requireRole(req);
+    const admin = await this.requireRole(req, ['SSO_SUPER_ADMIN', 'SSO_TENANT_ADMIN'], { mutate: true });
     if (!body.name?.trim() || !Array.isArray(body.redirectUris) || body.redirectUris.length === 0) {
       throw new BadRequestException({
         code: 'INVALID_CLIENT',
@@ -172,6 +236,17 @@ export class SsoAdminController {
         code: 'INVALID_REDIRECT_URI',
         message: 'Redirect URI không hợp lệ (chỉ chấp nhận http/https, không chứa #fragment).',
       });
+    }
+    const backchannelUri = body.backchannelLogoutUri?.trim() || null;
+    if (backchannelUri) {
+      try {
+        assertTrustedExternalUrl(backchannelUri, true);
+      } catch (err) {
+        throw new BadRequestException({
+          code: 'INVALID_BACKCHANNEL_URI',
+          message: err instanceof Error ? err.message : 'Back-channel logout URI không hợp lệ.',
+        });
+      }
     }
 
     const clientId =
@@ -223,19 +298,7 @@ export class SsoAdminController {
     });
 
     return {
-      client: {
-        id: created.id,
-        clientId: created.clientId,
-        name: created.name,
-        description: created.description,
-        redirectUris: created.redirectUris,
-        postLogoutRedirectUris: created.postLogoutRedirectUris,
-        backchannelLogoutUri: created.backchannelLogoutUri,
-        allowedScopes: created.allowedScopes,
-        mfaPolicy: created.mfaPolicy,
-        trusted: created.trusted,
-        active: created.active,
-      },
+      client: this.toClientDto(created),
       clientSecret: plainSecret,
     };
   }
@@ -262,14 +325,35 @@ export class SsoAdminController {
     },
     @Req() req: ExpressRequest,
   ) {
-    const admin = await this.requireRole(req);
+    const admin = await this.requireRole(req, ['SSO_SUPER_ADMIN', 'SSO_TENANT_ADMIN'], { mutate: true });
     const existing = await this.prisma.ssoClient.findUnique({ where: { clientId } });
     if (!existing) throw new BadRequestException({ code: 'CLIENT_NOT_FOUND', message: 'Không tìm thấy client.' });
     this.assertTenantScope(admin, existing.tenantId);
 
+    // P1.4: Tenant Admin MUST NOT expand allowedTenants outside their own tenant
+    if (body.allowedTenants !== undefined && admin.user.ssoRole !== 'SSO_SUPER_ADMIN') {
+      const invalidTenant = body.allowedTenants.some((t) => t !== admin.tenantId);
+      if (invalidTenant || body.allowedTenants.length === 0) {
+        throw new ForbiddenException({
+          code: 'CROSS_TENANT_FORBIDDEN',
+          message: 'Quản trị viên tenant không được mở rộng phạm vi truy cập sang tenant khác.',
+        });
+      }
+    }
+
     if (body.redirectUris !== undefined) {
       if (body.redirectUris.some((u) => !isValidRedirectUri(u))) {
         throw new BadRequestException({ code: 'INVALID_REDIRECT_URI', message: 'Redirect URI không hợp lệ.' });
+      }
+    }
+    if (body.backchannelLogoutUri) {
+      try {
+        assertTrustedExternalUrl(body.backchannelLogoutUri.trim(), true);
+      } catch (err) {
+        throw new BadRequestException({
+          code: 'INVALID_BACKCHANNEL_URI',
+          message: err instanceof Error ? err.message : 'Back-channel logout URI không hợp lệ.',
+        });
       }
     }
 
@@ -285,7 +369,7 @@ export class SsoAdminController {
           ? { postLogoutRedirectUris: body.postLogoutRedirectUris }
           : {}),
         ...(body.backchannelLogoutUri !== undefined
-          ? { backchannelLogoutUri: body.backchannelLogoutUri }
+          ? { backchannelLogoutUri: body.backchannelLogoutUri?.trim() || null }
           : {}),
         ...(body.allowedGrantTypes !== undefined ? { allowedGrantTypes: body.allowedGrantTypes } : {}),
         ...(body.allowedScopes !== undefined ? { allowedScopes: body.allowedScopes } : {}),
@@ -309,12 +393,15 @@ export class SsoAdminController {
       ipAddress: this.auth.extractIp(req),
       userAgent: req.get('user-agent'),
     });
-    return { client: updated };
+    return { client: this.toClientDto(updated) };
   }
 
   @Post('clients/:clientId/rotate-secret')
   async rotateClientSecret(@Param('clientId') clientId: string, @Req() req: ExpressRequest) {
-    const admin = await this.requireRole(req);
+    const admin = await this.requireRole(req, ['SSO_SUPER_ADMIN', 'SSO_TENANT_ADMIN'], {
+      mutate: true,
+      requireStepUp: true,
+    });
     const existing = await this.prisma.ssoClient.findUnique({ where: { clientId } });
     if (!existing) throw new BadRequestException({ code: 'CLIENT_NOT_FOUND', message: 'Không tìm thấy client.' });
     this.assertTenantScope(admin, existing.tenantId);
@@ -341,7 +428,10 @@ export class SsoAdminController {
   @Delete('clients/:clientId')
   @HttpCode(204)
   async deleteClient(@Param('clientId') clientId: string, @Req() req: ExpressRequest): Promise<void> {
-    const admin = await this.requireRole(req);
+    const admin = await this.requireRole(req, ['SSO_SUPER_ADMIN', 'SSO_TENANT_ADMIN'], {
+      mutate: true,
+      requireStepUp: true,
+    });
     const existing = await this.prisma.ssoClient.findUnique({ where: { clientId } });
     if (!existing) return;
     this.assertTenantScope(admin, existing.tenantId);
@@ -404,7 +494,7 @@ export class SsoAdminController {
     },
     @Req() req: ExpressRequest,
   ) {
-    const admin = await this.requireRole(req);
+    const admin = await this.requireRole(req, ['SSO_SUPER_ADMIN', 'SSO_TENANT_ADMIN'], { mutate: true });
     const pwCheck = validatePasswordStrength(body.password ?? '');
     if (!body.email?.trim() || !body.name?.trim() || !pwCheck.valid) {
       throw new BadRequestException({
@@ -483,7 +573,12 @@ export class SsoAdminController {
     },
     @Req() req: ExpressRequest,
   ) {
-    const admin = await this.requireRole(req);
+    const grantingAdmin =
+      body.ssoRole === 'SSO_SUPER_ADMIN' || body.ssoRole === 'SSO_TENANT_ADMIN';
+    const admin = await this.requireRole(req, ['SSO_SUPER_ADMIN', 'SSO_TENANT_ADMIN'], {
+      mutate: true,
+      requireStepUp: grantingAdmin,
+    });
     const target = await this.prisma.ssoUser.findUnique({ where: { id } });
     if (!target) throw new BadRequestException({ code: 'USER_NOT_FOUND', message: 'Không tìm thấy user.' });
     this.assertTenantScope(admin, target.tenantId);
@@ -554,7 +649,7 @@ export class SsoAdminController {
   @Post('users/:id/disable')
   @HttpCode(200)
   async disableUser(@Param('id') id: string, @Req() req: ExpressRequest) {
-    const admin = await this.requireRole(req);
+    const admin = await this.requireRole(req, ['SSO_SUPER_ADMIN', 'SSO_TENANT_ADMIN'], { mutate: true });
     const target = await this.prisma.ssoUser.findUnique({ where: { id } });
     if (!target) throw new BadRequestException({ code: 'USER_NOT_FOUND', message: 'Không tìm thấy user.' });
     this.assertTenantScope(admin, target.tenantId);
@@ -563,11 +658,14 @@ export class SsoAdminController {
     return { ok: true, userId: id, status: 'DISABLED' };
   }
 
-  /** Admin MFA Reset (HIGH severity audit). */
+  /** Admin MFA Reset (HIGH severity audit + Step-up required). */
   @Post('users/:id/reset-mfa')
   @HttpCode(200)
   async resetUserMfa(@Param('id') id: string, @Req() req: ExpressRequest) {
-    const admin = await this.requireRole(req);
+    const admin = await this.requireRole(req, ['SSO_SUPER_ADMIN', 'SSO_TENANT_ADMIN'], {
+      mutate: true,
+      requireStepUp: true,
+    });
     const target = await this.prisma.ssoUser.findUnique({ where: { id } });
     if (!target) throw new BadRequestException({ code: 'USER_NOT_FOUND', message: 'Không tìm thấy user.' });
     this.assertTenantScope(admin, target.tenantId);
@@ -610,7 +708,10 @@ export class SsoAdminController {
   @Post('keys/rotate')
   @HttpCode(200)
   async rotateSigningKey(@Req() req: ExpressRequest) {
-    const admin = await this.requireRole(req, ['SSO_SUPER_ADMIN']);
+    const admin = await this.requireRole(req, ['SSO_SUPER_ADMIN'], {
+      mutate: true,
+      requireStepUp: true,
+    });
     const result = await this.jwks.rotateKey();
     await this.audit.record({
       actorUserId: admin.user.id,
@@ -621,6 +722,7 @@ export class SsoAdminController {
       ipAddress: this.auth.extractIp(req),
       userAgent: req.get('user-agent'),
       metadata: { mode: 'standard', activeKids: result.activeKids },
+      failClosed: true,
     });
     return result;
   }
@@ -628,7 +730,10 @@ export class SsoAdminController {
   @Post('keys/emergency-rotate')
   @HttpCode(200)
   async emergencyRotateSigningKey(@Req() req: ExpressRequest) {
-    const admin = await this.requireRole(req, ['SSO_SUPER_ADMIN']);
+    const admin = await this.requireRole(req, ['SSO_SUPER_ADMIN'], {
+      mutate: true,
+      requireStepUp: true,
+    });
     const result = await this.jwks.emergencyRotateKey();
     await this.audit.record({
       actorUserId: admin.user.id,
@@ -640,6 +745,7 @@ export class SsoAdminController {
       ipAddress: this.auth.extractIp(req),
       userAgent: req.get('user-agent'),
       metadata: { mode: 'emergency', retiredKids: result.retiredKids },
+      failClosed: true,
     });
     return result;
   }
@@ -647,7 +753,10 @@ export class SsoAdminController {
   @Post('keys/retire-old')
   @HttpCode(200)
   async retireOldKeys(@Req() req: ExpressRequest) {
-    const admin = await this.requireRole(req, ['SSO_SUPER_ADMIN']);
+    const admin = await this.requireRole(req, ['SSO_SUPER_ADMIN'], {
+      mutate: true,
+      requireStepUp: true,
+    });
     const result = await this.jwks.retireNonPrimaryKeys();
     await this.audit.record({
       actorUserId: admin.user.id,
@@ -679,7 +788,7 @@ export class SsoAdminController {
   @Delete('sessions/:id')
   @HttpCode(204)
   async revokeAnySession(@Param('id') id: string, @Req() req: ExpressRequest): Promise<void> {
-    const admin = await this.requireRole(req);
+    const admin = await this.requireRole(req, ['SSO_SUPER_ADMIN', 'SSO_TENANT_ADMIN'], { mutate: true });
     const target = await this.prisma.ssoSession.findUnique({ where: { id } });
     if (!target) return;
     this.assertTenantScope(admin, target.tenantId);
@@ -725,5 +834,337 @@ export class SsoAdminController {
       });
     }
     return result;
+  }
+
+  /** Security Dashboard KPIs (Day 61–90). */
+  @Get('dashboard')
+  async securityDashboard(@Req() req: ExpressRequest) {
+    const admin = await this.requireRole(req, ['SSO_SUPER_ADMIN', 'SSO_TENANT_ADMIN', 'SSO_AUDITOR']);
+    const tenantFilter = admin.user.ssoRole === 'SSO_SUPER_ADMIN' ? {} : { tenantId: admin.tenantId };
+    const since24h = new Date(Date.now() - 24 * 60 * 60 * 1000);
+    const now = new Date();
+
+    const [users, activeSessions, recentAudits, clients] = await Promise.all([
+      this.prisma.ssoUser.findMany({ where: tenantFilter }),
+      this.prisma.ssoSession.count({
+        where: { ...tenantFilter, revokedAt: null, expiresAt: { gt: now } },
+      }),
+      this.prisma.ssoAuditLog.findMany({
+        where: { ...tenantFilter, createdAt: { gte: since24h } },
+        orderBy: { createdAt: 'desc' },
+        take: 500,
+      }),
+      this.prisma.ssoClient.findMany({ where: tenantFilter }),
+    ]);
+
+    const activeUsers = users.filter((u) => u.status === 'ACTIVE');
+    const mfaEnabledUsers = activeUsers.filter((u) => u.mfaEnabled);
+    const adminUsers = activeUsers.filter(
+      (u) => u.isAdmin || u.ssoRole === 'SSO_SUPER_ADMIN' || u.ssoRole === 'SSO_TENANT_ADMIN',
+    );
+    const adminsWithoutMfa = adminUsers.filter((u) => !u.mfaEnabled);
+    const failedLogins24h = recentAudits.filter((a) => a.action === 'LOGIN_FAILED').length;
+    const lockedAccounts = users.filter((u) => u.lockedUntil && u.lockedUntil > now).length;
+    const highSeverityAlerts24h = recentAudits.filter(
+      (a) => a.severity === 'HIGH' || a.severity === 'CRITICAL',
+    ).length;
+
+    return {
+      summary: {
+        totalUsers: users.length,
+        activeUsers: activeUsers.length,
+        mfaAdoptionPercent:
+          activeUsers.length > 0 ? Math.round((mfaEnabledUsers.length / activeUsers.length) * 100) : 0,
+        adminsWithoutMfaCount: adminsWithoutMfa.length,
+        activeSessions,
+        totalClients: clients.length,
+        activeClients: clients.filter((c) => c.active).length,
+        failedLogins24h,
+        lockedAccounts,
+        highSeverityAlerts24h,
+      },
+      alerts: recentAudits
+        .filter((a) => a.severity === 'HIGH' || a.severity === 'CRITICAL')
+        .slice(0, 20)
+        .map((a) => ({
+          id: a.id,
+          action: a.action,
+          severity: a.severity,
+          result: a.result,
+          ipAddress: a.ipAddress,
+          createdAt: a.createdAt,
+        })),
+    };
+  }
+
+  /** Periodic Access Review export/view (Day 61–90). */
+  @Get('access-review')
+  async accessReview(@Req() req: ExpressRequest) {
+    const admin = await this.requireRole(req, ['SSO_SUPER_ADMIN', 'SSO_TENANT_ADMIN', 'SSO_AUDITOR']);
+    const tenantFilter = admin.user.ssoRole === 'SSO_SUPER_ADMIN' ? {} : { tenantId: admin.tenantId };
+    const users = await this.prisma.ssoUser.findMany({
+      where: tenantFilter,
+      include: {
+        consents: { select: { clientId: true, scopes: true, createdAt: true } },
+        sessions: {
+          where: { revokedAt: null, expiresAt: { gt: new Date() } },
+          select: { id: true, lastSeenAt: true },
+        },
+      },
+      orderBy: { createdAt: 'desc' },
+    });
+
+    return {
+      generatedAt: new Date().toISOString(),
+      items: users.map((u) => ({
+        id: u.id,
+        email: u.email,
+        name: u.name,
+        tenantId: u.tenantId,
+        ssoRole: u.ssoRole,
+        status: u.status,
+        mfaEnabled: u.mfaEnabled,
+        groups: u.groups,
+        activeSessionCount: u.sessions.length,
+        lastActiveAt: u.sessions[0]?.lastSeenAt ?? null,
+        grantedApps: u.consents.map((c) => ({
+          clientId: c.clientId,
+          scopes: c.scopes,
+          grantedAt: c.createdAt,
+        })),
+      })),
+    };
+  }
+
+  /** Audit Log Export in JSON or CSV (Day 61–90). */
+  @Get('audit-logs/export')
+  async exportAuditLogs(
+    @Query('format') format: string | undefined,
+    @Req() req: ExpressRequest,
+    @Res() res: ExpressResponse,
+  ) {
+    const admin = await this.requireRole(req, ['SSO_SUPER_ADMIN', 'SSO_TENANT_ADMIN', 'SSO_AUDITOR']);
+    const logs = await this.prisma.ssoAuditLog.findMany({
+      where: admin.user.ssoRole === 'SSO_SUPER_ADMIN' ? {} : { tenantId: admin.tenantId },
+      orderBy: { createdAt: 'desc' },
+      take: 2000,
+    });
+
+    if ((format ?? 'json').toLowerCase() === 'csv') {
+      const esc = (v: unknown) => `"${String(v ?? '').replace(/"/g, '""')}"`;
+      const header = 'id,createdAt,action,severity,result,tenantId,actorUserId,targetUserId,clientId,ipAddress,correlationId,entryHash';
+      const rows = logs.map((l) =>
+        [
+          l.id,
+          l.createdAt.toISOString(),
+          l.action,
+          l.severity,
+          l.result,
+          l.tenantId,
+          l.actorUserId,
+          l.targetUserId,
+          l.clientId,
+          l.ipAddress,
+          l.correlationId,
+          l.entryHash,
+        ]
+          .map(esc)
+          .join(','),
+      );
+      res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+      res.setHeader('Content-Disposition', 'attachment; filename="sso-audit-logs.csv"');
+      return res.send(`${header}\n${rows.join('\n')}\n`);
+    }
+
+    res.setHeader('Content-Type', 'application/json; charset=utf-8');
+    res.setHeader('Content-Disposition', 'attachment; filename="sso-audit-logs.json"');
+    return res.json({ exportedAt: new Date().toISOString(), count: logs.length, items: logs });
+  }
+
+  /** Multi-tenant SCIM Token management (P1.7). */
+  @Get('scim-tokens')
+  async listScimTokens(@Req() req: ExpressRequest) {
+    const admin = await this.requireRole(req, ['SSO_SUPER_ADMIN', 'SSO_TENANT_ADMIN', 'SSO_AUDITOR']);
+    const tokens = await this.prisma.ssoScimToken.findMany({
+      where: admin.user.ssoRole === 'SSO_SUPER_ADMIN' ? {} : { tenantId: admin.tenantId },
+      orderBy: { createdAt: 'desc' },
+    });
+    return {
+      items: tokens.map((t) => ({
+        id: t.id,
+        tenantId: t.tenantId,
+        name: t.name,
+        prefix: t.prefix,
+        active: t.active,
+        lastUsedAt: t.lastUsedAt,
+        expiresAt: t.expiresAt,
+        createdAt: t.createdAt,
+      })),
+    };
+  }
+
+  @Post('scim-tokens')
+  async createScimToken(
+    @Body() body: { name: string; tenantId?: string; expiresInDays?: number },
+    @Req() req: ExpressRequest,
+  ) {
+    const admin = await this.requireRole(req, ['SSO_SUPER_ADMIN', 'SSO_TENANT_ADMIN'], {
+      mutate: true,
+      requireStepUp: true,
+    });
+    const name = body?.name?.trim();
+    if (!name) {
+      throw new BadRequestException({ code: 'INVALID_SCIM_TOKEN', message: 'Tên SCIM token là bắt buộc.' });
+    }
+    const tenantId =
+      admin.user.ssoRole === 'SSO_SUPER_ADMIN' ? (body.tenantId?.trim() || admin.tenantId) : admin.tenantId;
+    const rawToken = `qscim_${generateOpaqueToken(32)}`;
+    const prefix = rawToken.slice(0, 12);
+    const expiresAt = body.expiresInDays
+      ? new Date(Date.now() + Math.max(1, body.expiresInDays) * 86_400_000)
+      : null;
+
+    const created = await this.prisma.ssoScimToken.create({
+      data: {
+        tenantId,
+        name,
+        tokenHash: sha256Hex(rawToken),
+        prefix,
+        active: true,
+        expiresAt,
+      },
+    });
+    await this.audit.record({
+      actorUserId: admin.user.id,
+      tenantId,
+      action: 'SCIM_TOKEN_CREATED',
+      severity: 'HIGH',
+      targetType: 'SsoScimToken',
+      targetId: created.id,
+      ipAddress: this.auth.extractIp(req),
+      userAgent: req.get('user-agent'),
+    });
+    return {
+      token: rawToken,
+      item: {
+        id: created.id,
+        tenantId: created.tenantId,
+        name: created.name,
+        prefix: created.prefix,
+        active: created.active,
+        expiresAt: created.expiresAt,
+        createdAt: created.createdAt,
+      },
+    };
+  }
+
+  @Delete('scim-tokens/:id')
+  @HttpCode(204)
+  async revokeScimToken(@Param('id') id: string, @Req() req: ExpressRequest): Promise<void> {
+    const admin = await this.requireRole(req, ['SSO_SUPER_ADMIN', 'SSO_TENANT_ADMIN'], {
+      mutate: true,
+      requireStepUp: true,
+    });
+    const target = await this.prisma.ssoScimToken.findUnique({ where: { id } });
+    if (!target) return;
+    this.assertTenantScope(admin, target.tenantId);
+
+    await this.prisma.ssoScimToken.update({ where: { id }, data: { active: false } });
+    await this.audit.record({
+      actorUserId: admin.user.id,
+      tenantId: target.tenantId,
+      action: 'SCIM_TOKEN_REVOKED',
+      severity: 'HIGH',
+      targetType: 'SsoScimToken',
+      targetId: id,
+      ipAddress: this.auth.extractIp(req),
+      userAgent: req.get('user-agent'),
+    });
+  }
+
+  /** Outbound Webhook management (Day 61–90, SSRF-protected + KMS-encrypted signing secret). */
+  @Get('webhooks')
+  async listWebhooks(@Req() req: ExpressRequest) {
+    const admin = await this.requireRole(req, ['SSO_SUPER_ADMIN', 'SSO_TENANT_ADMIN', 'SSO_AUDITOR']);
+    const hooks = await this.prisma.ssoWebhookEndpoint.findMany({
+      where: admin.user.ssoRole === 'SSO_SUPER_ADMIN' ? {} : { tenantId: admin.tenantId },
+      orderBy: { createdAt: 'desc' },
+    });
+    return {
+      items: hooks.map((h) => ({
+        id: h.id,
+        tenantId: h.tenantId,
+        name: h.name,
+        url: h.url,
+        events: h.events,
+        active: h.active,
+        createdAt: h.createdAt,
+      })),
+    };
+  }
+
+  @Post('webhooks')
+  async createWebhook(
+    @Body() body: { name: string; url: string; events?: string[]; tenantId?: string },
+    @Req() req: ExpressRequest,
+  ) {
+    const admin = await this.requireRole(req, ['SSO_SUPER_ADMIN', 'SSO_TENANT_ADMIN'], { mutate: true });
+    if (!body?.name?.trim() || !body?.url?.trim()) {
+      throw new BadRequestException({ code: 'INVALID_WEBHOOK', message: 'Tên và URL webhook là bắt buộc.' });
+    }
+    try {
+      assertTrustedExternalUrl(body.url.trim(), false);
+    } catch (err) {
+      throw new BadRequestException({
+        code: 'INVALID_WEBHOOK_URL',
+        message: err instanceof Error ? err.message : 'Webhook URL không hợp lệ.',
+      });
+    }
+    const tenantId =
+      admin.user.ssoRole === 'SSO_SUPER_ADMIN' ? (body.tenantId?.trim() || admin.tenantId) : admin.tenantId;
+    const signingSecret = `whsec_${generateOpaqueToken(24)}`;
+    const encryptedSecret = await this.kms.encrypt(signingSecret, `webhook:${tenantId}`);
+    const created = await this.prisma.ssoWebhookEndpoint.create({
+      data: {
+        tenantId,
+        name: body.name.trim(),
+        url: body.url.trim(),
+        secretEnc: encryptedSecret,
+        events: body.events?.length ? body.events : ['*'],
+        active: true,
+      },
+    });
+    await this.audit.record({
+      actorUserId: admin.user.id,
+      tenantId,
+      action: 'WEBHOOK_CREATED',
+      targetType: 'SsoWebhookEndpoint',
+      targetId: created.id,
+      ipAddress: this.auth.extractIp(req),
+      userAgent: req.get('user-agent'),
+    });
+    return {
+      signingSecret,
+      item: {
+        id: created.id,
+        tenantId: created.tenantId,
+        name: created.name,
+        url: created.url,
+        events: created.events,
+        active: created.active,
+        createdAt: created.createdAt,
+      },
+    };
+  }
+
+  @Delete('webhooks/:id')
+  @HttpCode(204)
+  async deleteWebhook(@Param('id') id: string, @Req() req: ExpressRequest): Promise<void> {
+    const admin = await this.requireRole(req, ['SSO_SUPER_ADMIN', 'SSO_TENANT_ADMIN'], { mutate: true });
+    const target = await this.prisma.ssoWebhookEndpoint.findUnique({ where: { id } });
+    if (!target) return;
+    this.assertTenantScope(admin, target.tenantId);
+
+    await this.prisma.ssoWebhookEndpoint.delete({ where: { id } });
   }
 }

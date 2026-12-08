@@ -25,7 +25,7 @@ export class UpstreamIdpController {
     if (provider !== 'google' && provider !== 'microsoft') {
       throw new BadRequestException({ code: 'UNKNOWN_PROVIDER', message: 'Nhà cung cấp không hỗ trợ.' });
     }
-    const url = await this.federation.startLogin(provider as UpstreamProviderId, interactionId);
+    const url = await this.federation.startLogin(provider as UpstreamProviderId, interactionId, res);
     return res.redirect(302, url);
   }
 

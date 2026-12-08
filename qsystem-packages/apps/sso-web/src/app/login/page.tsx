@@ -1,7 +1,13 @@
 'use client';
 
 import * as React from 'react';
-import { ShieldCheck, LogIn, KeyRound, Globe } from 'lucide-react';
+import { ShieldCheck, LogIn, KeyRound, Globe, Fingerprint } from 'lucide-react';
+import {
+  browserSupportsWebAuthn,
+  startAuthentication,
+} from '@simplewebauthn/browser';
+
+type AuthOptionsJSON = Parameters<typeof startAuthentication>[0];
 import { Banner } from '@astryxdesign/core/Banner';
 import { Button } from '@astryxdesign/core/Button';
 import { Card } from '@astryxdesign/core/Card';
@@ -18,10 +24,26 @@ interface FederationProvider {
   name: string;
 }
 
+interface PasskeyOptionsResponse {
+  challengeId: string;
+  options: AuthOptionsJSON;
+}
+
+async function signalUnknownPasskey(rpId: string | undefined, credentialId: string): Promise<void> {
+  if (!rpId || typeof PublicKeyCredential === 'undefined') return;
+  const pkc = PublicKeyCredential as unknown as {
+    signalUnknownCredential?: (opts: { rpId: string; credentialId: string }) => Promise<void>;
+  };
+  if (typeof pkc.signalUnknownCredential === 'function') {
+    await pkc.signalUnknownCredential({ rpId, credentialId }).catch(() => undefined);
+  }
+}
+
 export default function SsoLoginPage() {
   const [interactionId, setInteractionId] = React.useState<string | null>(null);
   const [clientName, setClientName] = React.useState<string | null>(null);
   const [providers, setProviders] = React.useState<FederationProvider[]>([]);
+  const [passkeySupported, setPasskeySupported] = React.useState(false);
 
   const [email, setEmail] = React.useState('');
   const [password, setPassword] = React.useState('');
@@ -30,10 +52,13 @@ export default function SsoLoginPage() {
   const [error, setError] = React.useState<string | null>(null);
   const [pending, setPending] = React.useState(false);
 
+  const conditionalAbortRef = React.useRef<AbortController | null>(null);
+
   React.useEffect(() => {
     const params = new URLSearchParams(window.location.search);
     const inter = params.get('interaction');
     setInteractionId(inter);
+    setPasskeySupported(browserSupportsWebAuthn());
 
     if (inter) {
       ssoFetch<{ client: { name: string } }>(`/oauth/interactions/${encodeURIComponent(inter)}`)
@@ -44,6 +69,10 @@ export default function SsoLoginPage() {
     ssoFetch<{ providers: FederationProvider[] }>('/sso/federation/providers')
       .then((res) => setProviders(res.providers ?? []))
       .catch(() => undefined);
+
+    return () => {
+      conditionalAbortRef.current?.abort();
+    };
   }, []);
 
   async function finishAfterAuth() {
@@ -56,6 +85,47 @@ export default function SsoLoginPage() {
       return;
     }
     window.location.assign(ssoPath('/account'));
+  }
+
+  async function handlePasskeyLogin() {
+    setError(null);
+    setPending(true);
+    // Abort any pending conditional mediation request before explicit click
+    conditionalAbortRef.current?.abort();
+    conditionalAbortRef.current = null;
+
+    let challengeId = '';
+    let rpId: string | undefined;
+    let credentialId = '';
+    try {
+      const init = await ssoFetch<PasskeyOptionsResponse>('/sso/auth/passkey/options', {
+        method: 'POST',
+        body: '{}',
+      });
+      challengeId = init.challengeId;
+      rpId = init.options.rpId;
+
+      const assertion = await startAuthentication(init.options);
+      credentialId = assertion.id;
+
+      await ssoFetch('/sso/auth/passkey/verify', {
+        method: 'POST',
+        body: JSON.stringify({ challengeId, response: assertion }),
+      });
+      await finishAfterAuth();
+    } catch (err) {
+      // User dismissed or cancelled browser prompt — swallow silently
+      if (err instanceof Error && (err.name === 'NotAllowedError' || err.name === 'AbortError')) {
+        setPending(false);
+        return;
+      }
+      // Server returned 404 (credential deleted/revoked) -> notify authenticator via Signal API
+      if (err instanceof SsoApiError && err.status === 404 && credentialId) {
+        await signalUnknownPasskey(rpId, credentialId);
+      }
+      setError(err instanceof SsoApiError ? err.message : 'Đăng nhập bằng Passkey thất bại.');
+      setPending(false);
+    }
   }
 
   async function handleLogin(e: React.FormEvent) {
@@ -120,6 +190,7 @@ export default function SsoLoginPage() {
                 type="email"
                 label="Email công việc"
                 placeholder="ten@congty.vn"
+                autoComplete="username webauthn"
                 isRequired
                 width="100%"
                 value={email}
@@ -130,6 +201,7 @@ export default function SsoLoginPage() {
                 type="password"
                 label="Mật khẩu"
                 placeholder="Nhập mật khẩu"
+                autoComplete="current-password"
                 isRequired
                 width="100%"
                 value={password}
@@ -145,6 +217,18 @@ export default function SsoLoginPage() {
                 icon={<LogIn size={18} aria-hidden="true" />}
                 label={pending ? 'Đang đăng nhập…' : 'Đăng nhập'}
               />
+              {passkeySupported ? (
+                <Button
+                  type="button"
+                  variant="secondary"
+                  size="lg"
+                  width="100%"
+                  isDisabled={pending}
+                  icon={<Fingerprint size={18} aria-hidden="true" />}
+                  label="Đăng nhập bằng Passkey (FIDO2)"
+                  onClick={handlePasskeyLogin}
+                />
+              ) : null}
             </form>
           ) : (
             <form onSubmit={handleMfaSubmit} {...stylex.props(ssoStyles.form)}>
@@ -155,6 +239,7 @@ export default function SsoLoginPage() {
                 id="sso-mfa"
                 label="Mã xác thực 2 bước (TOTP)"
                 placeholder="123456"
+                autoComplete="one-time-code"
                 isRequired
                 width="100%"
                 value={mfaCode}

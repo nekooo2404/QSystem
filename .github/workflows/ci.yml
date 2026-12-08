@@ -80,11 +80,22 @@ jobs:
         run: node scripts/architecture/check-architecture.mjs
       - name: Dependency vulnerability audit (high/critical)
         run: corepack pnpm audit --audit-level=high --prod
-      - name: Verify least-privilege DB secrets in docker-compose.prod.yml
+      - name: Secret scan (Gitleaks working tree)
+        working-directory: .
+        run: |
+          curl -fsSL https://github.com/gitleaks/gitleaks/releases/download/v8.24.2/gitleaks_8.24.2_linux_x64.tar.gz -o /tmp/gitleaks.tar.gz
+          tar -xzf /tmp/gitleaks.tar.gz -C /tmp gitleaks
+          /tmp/gitleaks dir . --no-banner --redact --exit-code 1
+      - name: Verify least-privilege DB secrets & no default creds in docker-compose.prod.yml
         run: |
           node -e '
             const fs = require("node:fs");
-            const lines = fs.readFileSync("infra/docker-compose.prod.yml", "utf8").split(/\r?\n/);
+            const raw = fs.readFileSync("infra/docker-compose.prod.yml", "utf8");
+            if (/Admin@123456|qsystem-dev-sso-secret/.test(raw)) {
+              console.error("SECURITY VIOLATION: hardcoded fallback credential found in docker-compose.prod.yml!");
+              process.exit(1);
+            }
+            const lines = raw.split(/\r?\n/);
             const services = {};
             let inServices = false;
             let current = null;
@@ -96,7 +107,7 @@ jobs:
               if (m) { current = m[1]; services[current] = []; continue; }
               if (current) services[current].push(line);
             }
-            for (const svc of ["api", "worker", "web"]) {
+            for (const svc of ["api", "worker", "web", "sso-api", "sso-web"]) {
               const block = (services[svc] || []).join("\n");
               if (!block) { console.error(`Missing service "${svc}"`); process.exit(1); }
               if (/rls_owner_url|RLS_OWNER_URL/i.test(block)) {
@@ -112,7 +123,11 @@ jobs:
               console.error("SECURITY VIOLATION: api must mount metrics_auth_token secret!");
               process.exit(1);
             }
-            console.log("Least-privilege DB secret policy verified.");
+            if (!/sso_database_url/i.test(services["sso-api"].join("\n")) || !/sso_master_key/i.test(services["sso-api"].join("\n"))) {
+              console.error("SECURITY VIOLATION: sso-api must mount least-privilege sso_database_url and sso_master_key secrets!");
+              process.exit(1);
+            }
+            console.log("Least-privilege DB secret & zero-default-credential policy verified.");
           '
       - name: Validate backup, restore drill & migration test shell scripts
         run: |
@@ -197,6 +212,7 @@ jobs:
         run: corepack pnpm --filter api db:generate
       - name: Build & Typecheck API
         run: |
+          corepack pnpm --filter @qsystem/sso-client build
           corepack pnpm --filter api build
           corepack pnpm --filter api typecheck
       - name: API suite (sequential)
@@ -310,6 +326,7 @@ jobs:
           DATABASE_URL="$RLS_OWNER_URL" corepack pnpm --filter api db:migrate:deploy
           psql "${RLS_OWNER_URL%%\?*}" -c "ALTER ROLE qsystem_app WITH LOGIN PASSWORD 'ci-app-password'"
           corepack pnpm --filter @qsystem/contracts build
+          corepack pnpm --filter @qsystem/sso-client build
           corepack pnpm --filter api db:generate
           corepack pnpm --filter api build
           corepack pnpm --filter web build
@@ -477,10 +494,83 @@ jobs:
           curl -sf http://127.0.0.1:3101/health/live | grep -q '"ok":true'
           curl -sf http://127.0.0.1:3100/login >/dev/null
 
+  sso:
+    name: SSO (sso-client + sso-api + PG/Redis integration + sso-web)
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: qsystem
+          POSTGRES_PASSWORD: ${{ secrets.CI_POSTGRES_PASSWORD || 'ci-postgres-password' }}
+          POSTGRES_DB: qsystem
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U qsystem -d qsystem"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+      redis:
+        image: redis:7-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      SSO_OWNER_URL: postgresql://qsystem:${{ secrets.CI_POSTGRES_PASSWORD || 'ci-postgres-password' }}@localhost:5432/qsystem?schema=sso
+      SSO_RUNTIME_DATABASE_URL: postgresql://qsystem_sso_runtime:ci-sso-runtime-pass-2026@localhost:5432/qsystem?schema=sso
+      REDIS_URL: redis://localhost:6379
+      SSO_MASTER_KEY: ci-sso-master-key-32-bytes-minimum-do-not-reuse-prod
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+          cache-dependency-path: qsystem-packages/pnpm-lock.yaml
+      - run: corepack pnpm install --frozen-lockfile
+      - name: Build, typecheck & test @qsystem/sso-client
+        run: |
+          corepack pnpm --filter @qsystem/sso-client build
+          corepack pnpm --filter @qsystem/sso-client typecheck
+          corepack pnpm --filter @qsystem/sso-client test
+      - name: Deploy versioned SSO Prisma migration & provision least-privilege DB role
+        run: |
+          corepack pnpm --filter @qsystem/sso-api db:generate
+          SSO_DATABASE_URL="$SSO_OWNER_URL" corepack pnpm --filter @qsystem/sso-api exec prisma migrate deploy
+          SSO_DATABASE_URL="$SSO_OWNER_URL" corepack pnpm --filter @qsystem/sso-api exec tsx scripts/provision-sso-role.mjs
+          # Verify least-privilege role cannot run DDL or access public schema
+          if psql "postgresql://qsystem_sso_runtime:ci-sso-runtime-pass-2026@localhost:5432/qsystem" -c "CREATE TABLE sso.forbidden_ddl(id int);" 2>/dev/null; then
+            echo "SECURITY VIOLATION: qsystem_sso_runtime must NOT have DDL privileges!"
+            exit 1
+          fi
+      - name: Build, typecheck & run unit + real PG/Redis integration tests (@qsystem/sso-api)
+        env:
+          SSO_DATABASE_URL: postgresql://qsystem_sso_runtime:ci-sso-runtime-pass-2026@localhost:5432/qsystem?schema=sso
+          SSO_INTEGRATION_TEST: 'true'
+        run: |
+          corepack pnpm --filter @qsystem/sso-api build
+          corepack pnpm --filter @qsystem/sso-api typecheck
+          corepack pnpm --filter @qsystem/sso-api test
+      - name: Typecheck & build @qsystem/sso-web
+        env:
+          SSO_API_URL: http://127.0.0.1:4100
+          NEXT_PUBLIC_SSO_BASE_PATH: /sso-portal
+        run: |
+          corepack pnpm --filter @qsystem/sso-web typecheck
+          corepack pnpm --filter @qsystem/sso-web build
+
   release-gate:
     name: Release gate
     runs-on: ubuntu-latest
-    needs: [contracts, api, worker, web, playwright, security, containers]
+    needs: [contracts, api, worker, web, sso, playwright, security, containers]
     if: always()
     steps:
       - name: Require every quality gate
@@ -490,6 +580,7 @@ jobs:
           test "${{ needs.api.result }}" = success
           test "${{ needs.worker.result }}" = success
           test "${{ needs.web.result }}" = success
+          test "${{ needs.sso.result }}" = success
           test "${{ needs.playwright.result }}" = success
           test "${{ needs.security.result }}" = success
           test "${{ needs.containers.result }}" = success

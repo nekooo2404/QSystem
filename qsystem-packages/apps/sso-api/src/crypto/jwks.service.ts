@@ -1,13 +1,9 @@
-import { createPublicKey, generateKeyPairSync, sign } from 'node:crypto';
+import { createPublicKey, generateKeyPairSync } from 'node:crypto';
 import { Inject, Injectable, Optional } from '@nestjs/common';
-import {
-  base64UrlEncode,
-  decodeJwt,
-  verifyRs256Signature,
-  type JwksDocument,
-  type RsaJwk,
-} from '@qsystem/sso-client';
+import { SignJWT, decodeProtectedHeader, importJWK, importPKCS8, jwtVerify, type KeyLike } from 'jose';
+import type { JwksDocument, RsaJwk } from '@qsystem/sso-client';
 import { SsoPrismaService } from '../prisma/sso-prisma.service';
+import { SsoKmsService } from './kms.service';
 import { generateOpaqueToken } from './hash';
 
 export interface ActiveSigningKey {
@@ -17,13 +13,25 @@ export interface ActiveSigningKey {
   primary: boolean;
 }
 
+/**
+ * Enterprise RS256 JWKS Service powered by `panva/jose` (P1.12) and `SsoKmsService` (P0.2):
+ * - Private signing keys are ALWAYS encrypted via KMS/AES-256-GCM before persisting to PostgreSQL.
+ * - All JWT signing & verification delegates strictly to `jose` (RS256 allowlist, anti-key-injection).
+ */
 @Injectable()
 export class JwksService {
   private cachedKeys: ActiveSigningKey[] = [];
+  private readonly signingKeyCache = new Map<string, KeyLike>();
+  private readonly verifyKeyCache = new Map<string, KeyLike>();
 
   constructor(
     @Optional() @Inject(SsoPrismaService) private readonly prisma?: SsoPrismaService,
+    @Optional() @Inject(SsoKmsService) private readonly kms?: SsoKmsService,
   ) {}
+
+  private getKms(): SsoKmsService {
+    return this.kms ?? new SsoKmsService();
+  }
 
   private buildKeyFromPem(privateKeyPem: string, kid: string, primary = true): ActiveSigningKey {
     const publicKey = createPublicKey(privateKeyPem);
@@ -50,6 +58,20 @@ export class JwksService {
     return this.buildKeyFromPem(privateKeyPem, kid, primary);
   }
 
+  private async persistEncryptedKey(key: ActiveSigningKey): Promise<void> {
+    if (!this.prisma || process.env.SSO_SKIP_DB_CONNECT === 'true') return;
+    const encryptedPem = await this.getKms().encrypt(key.privateKeyPem, `signing-key:${key.kid}`);
+    await this.prisma.ssoSigningKey.create({
+      data: {
+        kid: key.kid,
+        publicJwk: key.publicJwk as unknown as object,
+        privateKeyPem: encryptedPem,
+        primary: key.primary,
+        active: true,
+      },
+    });
+  }
+
   async ensureKeysLoaded(forceReload = false): Promise<ActiveSigningKey[]> {
     if (!forceReload && this.cachedKeys.length > 0) return this.cachedKeys;
 
@@ -66,25 +88,30 @@ export class JwksService {
         orderBy: [{ primary: 'desc' }, { createdAt: 'desc' }],
       });
       if (dbKeys.length > 0) {
-        this.cachedKeys = dbKeys.map((k) => ({
-          kid: k.kid,
-          privateKeyPem: k.privateKeyPem,
-          publicJwk: k.publicJwk as unknown as RsaJwk,
-          primary: k.primary,
-        }));
+        const kms = this.getKms();
+        const loaded: ActiveSigningKey[] = [];
+        for (const row of dbKeys) {
+          const decryptedPem = await kms.decrypt(row.privateKeyPem, `signing-key:${row.kid}`);
+          // Transparently upgrade legacy plaintext DB keys to encrypted at rest
+          if (!kms.isEncrypted(row.privateKeyPem)) {
+            const reEncrypted = await kms.encrypt(decryptedPem, `signing-key:${row.kid}`);
+            await this.prisma.ssoSigningKey
+              .update({ where: { id: row.id }, data: { privateKeyPem: reEncrypted } })
+              .catch(() => undefined);
+          }
+          loaded.push({
+            kid: row.kid,
+            privateKeyPem: decryptedPem,
+            publicJwk: row.publicJwk as unknown as RsaJwk,
+            primary: row.primary,
+          });
+        }
+        this.cachedKeys = loaded;
         return this.cachedKeys;
       }
 
       const fresh = this.generateFreshKey(true);
-      await this.prisma.ssoSigningKey.create({
-        data: {
-          kid: fresh.kid,
-          publicJwk: fresh.publicJwk as unknown as object,
-          privateKeyPem: fresh.privateKeyPem,
-          primary: true,
-          active: true,
-        },
-      });
+      await this.persistEncryptedKey(fresh);
       this.cachedKeys = [fresh];
       return this.cachedKeys;
     }
@@ -95,10 +122,6 @@ export class JwksService {
     return this.cachedKeys;
   }
 
-  /**
-   * Standard zero-downtime key rotation (K1 -> K2):
-   * Creates K2 as primary signing key while keeping K1 published in JWKS so in-flight tokens stay valid.
-   */
   async rotateKey(): Promise<{ newKid: string; activeKids: string[] }> {
     const existing = await this.ensureKeysLoaded();
     const fresh = this.generateFreshKey(true);
@@ -108,31 +131,18 @@ export class JwksService {
         where: { active: true, primary: true },
         data: { primary: false },
       });
-      await this.prisma.ssoSigningKey.create({
-        data: {
-          kid: fresh.kid,
-          publicJwk: fresh.publicJwk as unknown as object,
-          privateKeyPem: fresh.privateKeyPem,
-          primary: true,
-          active: true,
-        },
-      });
+      await this.persistEncryptedKey(fresh);
     }
 
-    this.cachedKeys = [
-      fresh,
-      ...existing.map((k) => ({ ...k, primary: false })),
-    ];
+    this.signingKeyCache.clear();
+    this.verifyKeyCache.clear();
+    this.cachedKeys = [fresh, ...existing.map((k) => ({ ...k, primary: false }))];
     return {
       newKid: fresh.kid,
       activeKids: this.cachedKeys.map((k) => k.kid),
     };
   }
 
-  /**
-   * Emergency key rotation (compromised key):
-   * Creates K2 as sole active key and IMMEDIATELY retires all previous keys.
-   */
   async emergencyRotateKey(): Promise<{ newKid: string; retiredKids: string[] }> {
     const existing = await this.ensureKeysLoaded();
     const retiredKids = existing.map((k) => k.kid);
@@ -143,17 +153,11 @@ export class JwksService {
         where: { active: true },
         data: { active: false, primary: false, retiredAt: new Date() },
       });
-      await this.prisma.ssoSigningKey.create({
-        data: {
-          kid: fresh.kid,
-          publicJwk: fresh.publicJwk as unknown as object,
-          privateKeyPem: fresh.privateKeyPem,
-          primary: true,
-          active: true,
-        },
-      });
+      await this.persistEncryptedKey(fresh);
     }
 
+    this.signingKeyCache.clear();
+    this.verifyKeyCache.clear();
     this.cachedKeys = [fresh];
     return { newKid: fresh.kid, retiredKids };
   }
@@ -167,6 +171,8 @@ export class JwksService {
         data: { active: false, retiredAt: new Date() },
       });
     }
+    this.signingKeyCache.clear();
+    this.verifyKeyCache.clear();
     this.cachedKeys = existing.filter((k) => k.primary);
     return { retiredKids: retired };
   }
@@ -181,20 +187,16 @@ export class JwksService {
   async signJwt(payload: Record<string, unknown>, typ = 'JWT'): Promise<string> {
     const keys = await this.ensureKeysLoaded();
     const active = keys.find((k) => k.primary) ?? keys[0];
-    const header = base64UrlEncode(JSON.stringify({ alg: 'RS256', typ, kid: active.kid }));
-    const body = base64UrlEncode(JSON.stringify(payload));
-    const signingInput = `${header}.${body}`;
-    const signature = sign('RSA-SHA256', Buffer.from(signingInput, 'utf8'), active.privateKeyPem);
-    return `${signingInput}.${base64UrlEncode(signature)}`;
+    let privKey = this.signingKeyCache.get(active.kid);
+    if (!privKey) {
+      privKey = await importPKCS8(active.privateKeyPem, 'RS256');
+      this.signingKeyCache.set(active.kid, privKey);
+    }
+    return new SignJWT(payload)
+      .setProtectedHeader({ alg: 'RS256', typ, kid: active.kid })
+      .sign(privKey);
   }
 
-  /**
-   * Strict RFC 8725 / RFC 9068 token verification:
-   * - Rejects non-RS256 (including alg=none, HS256 algorithm confusion)
-   * - Rejects embedded jwk / jku / x5u header key-injection attacks
-   * - Enforces expected `typ` (e.g. 'at+jwt' for API access tokens so ID tokens are rejected)
-   * - Enforces iss, aud, exp, nbf
-   */
   async verifyToken<TPayload = Record<string, unknown>>(
     token: string,
     options?: {
@@ -205,47 +207,36 @@ export class JwksService {
     },
   ): Promise<TPayload | null> {
     try {
-      const decoded = decodeJwt<
-        TPayload & { exp?: number; nbf?: number; iss?: string; aud?: string | string[] }
-      >(token);
-      const rawHeader = decoded.header as Record<string, unknown>;
-
-      // Reject alg confusion & header key-injection
-      if (decoded.header.alg !== 'RS256') return null;
-      if ('jku' in rawHeader || 'x5u' in rawHeader || 'jwk' in rawHeader || 'x5c' in rawHeader) {
+      const header = decodeProtectedHeader(token) as Record<string, unknown>;
+      if (header.alg !== 'RS256') return null;
+      if ('jku' in header || 'x5u' in header || 'jwk' in header || 'x5c' in header) {
         return null;
       }
-      if (options?.expectedTyp && decoded.header.typ !== options.expectedTyp) {
+      if (options?.expectedTyp && header.typ !== options.expectedTyp) {
         return null;
       }
+      const kid = typeof header.kid === 'string' ? header.kid : undefined;
+      if (!kid) return null;
 
       const keys = await this.ensureKeysLoaded();
-      const key = decoded.header.kid
-        ? keys.find((k) => k.kid === decoded.header.kid)
-        : undefined;
-      if (!key) return null;
-      if (!verifyRs256Signature(decoded, key.publicJwk)) return null;
+      const match = keys.find((k) => k.kid === kid);
+      if (!match) return null;
 
-      const now = Math.floor(Date.now() / 1000);
-      const skew = options?.clockToleranceSeconds ?? 30;
-      if (typeof decoded.payload.exp !== 'number' || decoded.payload.exp + skew < now) {
-        return null;
-      }
-      if (typeof decoded.payload.nbf === 'number' && decoded.payload.nbf - skew > now) {
-        return null;
-      }
-      if (options?.expectedIssuer && decoded.payload.iss !== options.expectedIssuer) {
-        return null;
-      }
-      if (options?.expectedAudience) {
-        const aud = decoded.payload.aud;
-        const ok = Array.isArray(aud)
-          ? aud.includes(options.expectedAudience)
-          : aud === options.expectedAudience;
-        if (!ok) return null;
+      let pubKey = this.verifyKeyCache.get(kid);
+      if (!pubKey) {
+        const imported = await importJWK(match.publicJwk, 'RS256');
+        pubKey = imported as KeyLike;
+        this.verifyKeyCache.set(kid, pubKey);
       }
 
-      return decoded.payload;
+      const { payload } = await jwtVerify(token, pubKey, {
+        algorithms: ['RS256'],
+        issuer: options?.expectedIssuer,
+        audience: options?.expectedAudience,
+        clockTolerance: options?.clockToleranceSeconds ?? 30,
+      });
+
+      return payload as unknown as TPayload;
     } catch {
       return null;
     }

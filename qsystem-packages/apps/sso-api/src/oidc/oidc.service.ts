@@ -15,7 +15,8 @@ import { SsoAuthService, type AuthenticatedSsoSession } from '../auth/sso-auth.s
 import { SsoAuditService } from '../audit/sso-audit.service';
 import { SsoMetricsService } from '../observability/sso-metrics.service';
 import { generateOpaqueToken, sha256Hex, verifySecret } from '../crypto/hash';
-import { isValidRedirectUri } from '../security/url-guard';
+import { assertSafeOutboundUrl, isValidRedirectUri } from '../security/url-guard';
+import { validateActiveSession } from '../security/session-validator';
 
 const BACKCHANNEL_LOGOUT_EVENT = 'http://schemas.openid.net/event/backchannel-logout';
 
@@ -179,7 +180,7 @@ export class OidcService {
     }
 
     // Client-level MFA enforcement (SSO-014, SSO-030: strictly server-side session.amr)
-    if (client.mfaPolicy === 'REQUIRED' && !session.amr.includes('mfa')) {
+    if (client.mfaPolicy === 'REQUIRED' && !session.amr.includes('mfa') && !session.amr.includes('webauthn')) {
       throw new ForbiddenException({
         error: 'mfa_required',
         error_description: 'This application requires multi-factor authentication (MFA).',
@@ -242,11 +243,62 @@ export class OidcService {
     if (!interaction || interaction.expiresAt <= new Date()) {
       throw new BadRequestException({ code: 'INTERACTION_EXPIRED', message: 'Phiên cấp quyền đã hết hạn.' });
     }
-    if (decision === 'deny') {
+    // P1.3: Strict consent invariants — must be in CONSENT_REQUIRED and bound to the same authenticated user
+    if (interaction.status !== 'CONSENT_REQUIRED') {
+      throw new ForbiddenException({
+        code: 'INVALID_INTERACTION_STATE',
+        message: 'Phiên cấp quyền không ở trạng thái chờ xác nhận hoặc đã được xử lý.',
+      });
+    }
+    if (interaction.userId && interaction.userId !== session.user.id) {
+      throw new ForbiddenException({
+        code: 'INTERACTION_USER_MISMATCH',
+        message: 'Phiên cấp quyền không thuộc về tài khoản đang đăng nhập.',
+      });
+    }
+
+    const client = await this.prisma.ssoClient.findUnique({ where: { clientId: interaction.clientId } });
+    if (!client || !client.active) {
+      throw new ForbiddenException({
+        code: 'UNAUTHORIZED_CLIENT',
+        message: 'Ứng dụng không tồn tại hoặc đã bị vô hiệu hóa.',
+      });
+    }
+    const allowedTenants = client.allowedTenants ?? [];
+    if (allowedTenants.length > 0 && !allowedTenants.includes(session.tenantId)) {
+      throw new ForbiddenException({
+        code: 'ACCESS_DENIED',
+        message: 'Tổ chức của bạn không được phép truy cập ứng dụng này.',
+      });
+    }
+    if (client.mfaPolicy === 'REQUIRED' && !session.amr.includes('mfa') && !session.amr.includes('webauthn')) {
+      throw new ForbiddenException({
+        code: 'MFA_REQUIRED',
+        message: 'Ứng dụng này yêu cầu xác thực đa yếu tố (MFA).',
+      });
+    }
+
+    // Atomic single-use transition out of CONSENT_REQUIRED (prevents replay / race)
+    const nextStatus = decision === 'approve' ? 'APPROVED' : 'DENIED';
+    if (typeof this.prisma.ssoInteraction.updateMany === 'function') {
+      const claimed = await this.prisma.ssoInteraction.updateMany({
+        where: { id: interaction.id, status: 'CONSENT_REQUIRED' },
+        data: { status: nextStatus, userId: session.user.id },
+      });
+      if (claimed.count === 0) {
+        throw new ForbiddenException({
+          code: 'INTERACTION_ALREADY_PROCESSED',
+          message: 'Phiên cấp quyền đã được xử lý trước đó.',
+        });
+      }
+    } else {
       await this.prisma.ssoInteraction.update({
         where: { id: interaction.id },
-        data: { status: 'DENIED', userId: session.user.id },
+        data: { status: nextStatus, userId: session.user.id },
       });
+    }
+
+    if (decision === 'deny') {
       return {
         redirectTo: this.buildErrorRedirect(interaction.redirectUri, 'access_denied', interaction.state),
       };
@@ -417,7 +469,9 @@ export class OidcService {
       });
     }
 
-    if (record.user.status !== 'ACTIVE' || record.session.revokedAt) {
+    // P0.4: Authoritative session + user validation (revoked, absolute/idle timeout, user status, stamp)
+    const sessionCheck = validateActiveSession(record.session, record.user, now);
+    if (!sessionCheck.valid) {
       throw new BadRequestException({
         error: 'invalid_grant',
         error_description: 'User or session is no longer active',
@@ -543,19 +597,17 @@ export class OidcService {
       });
     }
 
-    // SSO-017 & SSO-018: Disabled user, expired user, logged-out session, or changed securityStamp
-    const stampMismatch = Boolean(
-      existing.session.securityStamp &&
-        existing.user.securityStamp &&
-        existing.session.securityStamp !== existing.user.securityStamp,
-    );
-    if (
-      existing.expiresAt <= now ||
-      existing.session.revokedAt ||
-      existing.user.status !== 'ACTIVE' ||
-      (existing.user.expiresAt && existing.user.expiresAt <= now) ||
-      stampMismatch
-    ) {
+    // P0.4 + SSO-017 & SSO-018: Refresh token CANNOT outlive session absolute/idle timeout or disabled user
+    const sessionCheck = validateActiveSession(existing.session, existing.user, now);
+    if (existing.expiresAt <= now || !sessionCheck.valid) {
+      if (sessionCheck.reason === 'session_idle_expired') {
+        await this.prisma.ssoSession
+          .update({
+            where: { id: existing.sessionId },
+            data: { revokedAt: now },
+          })
+          .catch(() => undefined);
+      }
       throw new BadRequestException({
         error: 'invalid_grant',
         error_description: 'Refresh token, user, or SSO session is no longer valid',
@@ -628,7 +680,7 @@ export class OidcService {
     const idTtl = params.client.idTokenTtlSeconds ?? cfg.idTokenTtlSeconds;
     const refreshTtl = params.client.refreshTokenTtlSeconds ?? cfg.refreshTokenTtlSeconds;
     const tenantId = params.user.tenantId || 'default';
-    const acr = params.amr.includes('mfa') ? 'urn:qsystem:aal2' : 'urn:qsystem:aal1';
+    const acr = params.amr.includes('mfa') || params.amr.includes('webauthn') ? 'urn:qsystem:aal2' : 'urn:qsystem:aal1';
 
     const audiences = Array.from(
       new Set([
@@ -755,11 +807,19 @@ export class OidcService {
     }
 
     const user = await this.prisma.ssoUser.findUnique({ where: { id: claims.sub } });
-    if (!user || user.status !== 'ACTIVE' || (user.expiresAt && user.expiresAt <= new Date())) {
+    const now = new Date();
+    if (!user || user.status !== 'ACTIVE' || (user.expiresAt && user.expiresAt <= now)) {
       throw new UnauthorizedException({ error: 'invalid_token', error_description: 'User inactive' });
     }
     if (claims.sstamp && user.securityStamp && claims.sstamp !== user.securityStamp) {
       throw new UnauthorizedException({ error: 'invalid_token', error_description: 'Token invalidated by security event' });
+    }
+    // P0.4: Ensure underlying SSO session is still active (absolute & idle timeout)
+    if (claims.sid && typeof this.prisma.ssoSession?.findUnique === 'function') {
+      const session = await this.prisma.ssoSession.findUnique({ where: { id: claims.sid } });
+      if (session && !validateActiveSession(session, user, now).valid) {
+        throw new UnauthorizedException({ error: 'invalid_token', error_description: 'Session expired or revoked' });
+      }
     }
 
     const scopes = (claims.scope ?? 'openid profile email').split(/\s+/);
@@ -824,7 +884,7 @@ export class OidcService {
     }
     if (claims.sid) {
       const session = await this.prisma.ssoSession.findUnique({ where: { id: claims.sid } });
-      if (!session || session.revokedAt || session.expiresAt <= new Date()) {
+      if (!validateActiveSession(session, user, new Date()).valid) {
         return { active: false };
       }
     }
@@ -959,6 +1019,8 @@ export class OidcService {
     await Promise.all(
       targets.map(async (target) => {
         try {
+          // P1.5: DNS-resolving SSRF guard + disallow redirects
+          await assertSafeOutboundUrl(target.uri, true);
           const logoutToken = await this.jwks.signJwt(
             {
               iss: cfg.issuer,
@@ -983,6 +1045,7 @@ export class OidcService {
               method: 'POST',
               headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
               body,
+              redirect: 'error',
               signal: controller.signal,
             });
             if (resp.ok) delivered += 1;
@@ -990,7 +1053,7 @@ export class OidcService {
             clearTimeout(timer);
           }
         } catch {
-          // Best-effort delivery; do not block user logout if a downstream RP is unreachable
+          // Best-effort delivery; blocked SSRF targets or unreachable RPs never stall user logout
         }
       }),
     );

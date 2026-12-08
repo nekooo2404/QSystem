@@ -17,7 +17,7 @@ COPY packages/domain-events ./packages/domain-events
 COPY packages/sso-client ./packages/sso-client
 COPY apps/api ./apps/api
 
-RUN pnpm --filter api db:generate && pnpm --filter api build
+RUN pnpm --filter @qsystem/sso-client build && pnpm --filter api db:generate && pnpm --filter api build
 
 FROM node:22-alpine AS runner
 WORKDIR /app

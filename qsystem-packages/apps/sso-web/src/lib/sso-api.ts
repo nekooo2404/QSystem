@@ -24,6 +24,7 @@ export async function ssoFetch<T>(path: string, init?: RequestInit): Promise<T> 
     ...init,
     headers: {
       Accept: 'application/json',
+      'X-Requested-With': 'XMLHttpRequest',
       ...(init?.body ? { 'Content-Type': 'application/json' } : {}),
       ...init?.headers,
     },
@@ -54,4 +55,5 @@ export interface SsoUserProfile {
   isAdmin: boolean;
   status: string;
   mfaEnabled: boolean;
+  mustChangePassword?: boolean;
 }

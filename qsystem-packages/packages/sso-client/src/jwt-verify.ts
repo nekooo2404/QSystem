@@ -1,4 +1,5 @@
 import { createPublicKey, verify } from 'node:crypto';
+import { decodeProtectedHeader, importJWK, jwtVerify, type JWK } from 'jose';
 import { base64UrlDecode } from './pkce';
 import { SsoClientError, type RsaJwk } from './types';
 
@@ -9,13 +10,15 @@ export interface DecodedJwt<TPayload = Record<string, unknown>> {
   signature: Buffer;
 }
 
+const FORBIDDEN_HEADER_KEYS = ['jku', 'x5u', 'jwk', 'x5c'] as const;
+
 export function decodeJwt<TPayload = Record<string, unknown>>(token: string): DecodedJwt<TPayload> {
   const parts = token.split('.');
   if (parts.length !== 3) {
     throw new SsoClientError('INVALID_TOKEN', 'Malformed JWT: expected 3 segments');
   }
   try {
-    const header = JSON.parse(base64UrlDecode(parts[0]).toString('utf8')) as {
+    const header = decodeProtectedHeader(token) as {
       alg?: string;
       kid?: string;
       typ?: string;
@@ -41,7 +44,7 @@ export function verifyRs256Signature<TPayload = Record<string, unknown>>(
     return false;
   }
   const rawHeader = decoded.header as Record<string, unknown>;
-  if ('jku' in rawHeader || 'x5u' in rawHeader || 'jwk' in rawHeader || 'x5c' in rawHeader) {
+  if (FORBIDDEN_HEADER_KEYS.some((k) => k in rawHeader)) {
     return false;
   }
   const publicKey = createPublicKey({
@@ -58,6 +61,69 @@ export function verifyRs256Signature<TPayload = Record<string, unknown>>(
     publicKey,
     decoded.signature,
   );
+}
+
+/**
+ * Standard RS256 JWT verification powered by panva/jose (P1.12).
+ * Rejects alg confusion (non-RS256) and header injection (jku/x5u/jwk/x5c).
+ */
+export async function verifyRs256JwtWithJose<TPayload = Record<string, unknown>>(
+  token: string,
+  jwk: RsaJwk,
+  options: {
+    expectedIssuer: string;
+    expectedAudience?: string;
+    expectedNonce?: string;
+    clockToleranceSeconds?: number;
+  },
+): Promise<TPayload> {
+  let header: Record<string, unknown>;
+  try {
+    header = decodeProtectedHeader(token) as Record<string, unknown>;
+  } catch {
+    throw new SsoClientError('INVALID_TOKEN', 'Malformed JWT header');
+  }
+
+  if (header.alg !== 'RS256') {
+    throw new SsoClientError('INVALID_SIGNATURE', `Unsupported JWT alg: ${String(header.alg)}`);
+  }
+  if (FORBIDDEN_HEADER_KEYS.some((k) => k in header)) {
+    throw new SsoClientError('INVALID_SIGNATURE', 'Forbidden JWT header parameter (jku/x5u/jwk/x5c)');
+  }
+
+  const keyLike = await importJWK(
+    { kty: 'RSA', n: jwk.n, e: jwk.e, alg: 'RS256', use: 'sig', kid: jwk.kid } as JWK,
+    'RS256',
+  );
+
+  let payload: Record<string, unknown>;
+  try {
+    const verified = await jwtVerify(token, keyLike, {
+      algorithms: ['RS256'],
+      issuer: options.expectedIssuer,
+      audience: options.expectedAudience,
+      clockTolerance: options.clockToleranceSeconds ?? 60,
+    });
+    payload = verified.payload as Record<string, unknown>;
+  } catch (err) {
+    const code = (err as { code?: string })?.code ?? '';
+    if (code === 'ERR_JWT_EXPIRED') {
+      throw new SsoClientError('TOKEN_EXPIRED', 'Token has expired');
+    }
+    if (code === 'ERR_JWT_CLAIM_VALIDATION_FAILED') {
+      const claim = (err as { claim?: string })?.claim;
+      if (claim === 'iss') throw new SsoClientError('INVALID_ISSUER', 'Unexpected token issuer');
+      if (claim === 'aud') throw new SsoClientError('INVALID_AUDIENCE', 'Token audience does not match');
+      if (claim === 'nbf') throw new SsoClientError('TOKEN_NOT_YET_VALID', 'Token is not valid yet');
+    }
+    throw new SsoClientError('INVALID_SIGNATURE', 'JWT RS256 verification failed');
+  }
+
+  if (options.expectedNonce && payload.nonce !== options.expectedNonce) {
+    throw new SsoClientError('INVALID_NONCE', 'ID token nonce mismatch');
+  }
+
+  return payload as TPayload;
 }
 
 export function assertJwtClaims(

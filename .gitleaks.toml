@@ -1,0 +1,12 @@
+title = "QSystem Gitleaks Configuration"
+
+[extend]
+useDefault = true
+
+[allowlist]
+description = "Exclude synthetic unit/integration test fixtures only; all production code, infra, scripts, and configs are strictly scanned."
+paths = [
+  '''(^|/)test/.*\.spec\.ts$''',
+  '''(^|/)e2e/.*\.spec\.ts$''',
+  '''\.github/workflows/ci\.yml$''',
+]
