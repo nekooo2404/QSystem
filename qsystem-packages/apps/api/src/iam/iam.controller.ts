@@ -212,7 +212,31 @@ export class IamController {
     };
   }
 
-  private resolvePublicAppOrigin(req: ExpressRequest): string {
+  private resolvePublicAppOrigin(req: ExpressRequest, requestedOrigin?: string): string {
+    const allowedOrigins = new Set<string>([
+      'https://qsystem.is-local.org',
+      'https://192.168.1.102',
+      'https://103.75.185.136',
+      'http://localhost:3000',
+    ]);
+    for (const raw of [process.env.APP_ORIGIN ?? '', process.env.CORS_ORIGINS ?? '']) {
+      for (const entry of raw.split(',')) {
+        const cleaned = entry.trim().replace(/\/+$/, '');
+        if (cleaned) allowedOrigins.add(cleaned);
+      }
+    }
+
+    if (requestedOrigin?.trim()) {
+      try {
+        const parsedOrigin = new URL(requestedOrigin.trim()).origin.replace(/\/+$/, '');
+        if (allowedOrigins.has(parsedOrigin)) {
+          return parsedOrigin;
+        }
+      } catch {
+        // ignore invalid origin
+      }
+    }
+
     const trustProxy = process.env.TRUST_PROXY?.trim() === 'true';
     const forwardedHost = trustProxy
       ? req.get('x-forwarded-host')?.split(',')[0]?.trim()
@@ -245,6 +269,7 @@ export class IamController {
   @Get(['api/v1/auth/sso/login', 'auth/sso/login'])
   async startSsoLogin(
     @Query('next') nextPath: string | undefined,
+    @Query('origin') clientOrigin: string | undefined,
     @Req() req: ExpressRequest,
     @Res() res: ExpressResponse,
   ) {
@@ -255,7 +280,7 @@ export class IamController {
         HttpStatus.SERVICE_UNAVAILABLE,
       );
     }
-    const appOrigin = this.resolvePublicAppOrigin(req);
+    const appOrigin = this.resolvePublicAppOrigin(req, clientOrigin);
     const redirectUri = process.env.OIDC_REDIRECT_URI?.trim() || `${appOrigin}/api/auth/sso/callback`;
     const authReq = await client.createAuthorizationRequest({ redirectUri });
     const safeNext =

@@ -70,7 +70,9 @@ export default function LoginPage() {
               ? next
               : '/';
           const loginUrl = list[0].loginUrl || '/api/auth/sso/login';
-          window.location.assign(`${loginUrl}?next=${encodeURIComponent(safeNext)}`);
+          window.location.assign(
+            `${loginUrl}?next=${encodeURIComponent(safeNext)}&origin=${encodeURIComponent(window.location.origin)}`,
+          );
         }
       })
       .catch(() => undefined);
@@ -84,7 +86,9 @@ export default function LoginPage() {
     const next = new URLSearchParams(window.location.search).get('next');
     const safeNext =
       next && next.startsWith('/') && !next.startsWith('//') && !next.startsWith('/\\') ? next : '/';
-    window.location.assign(`${loginUrl}?next=${encodeURIComponent(safeNext)}`);
+    window.location.assign(
+      `${loginUrl}?next=${encodeURIComponent(safeNext)}&origin=${encodeURIComponent(window.location.origin)}`,
+    );
   }
 
   function clearLoggedOutCookie() {
