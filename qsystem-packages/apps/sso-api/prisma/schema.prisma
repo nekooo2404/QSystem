@@ -72,7 +72,7 @@ model SsoUser {
   ssoRole               SsoRoleType   @default(SSO_USER) @map("sso_role")
   isAdmin               Boolean       @default(false) @map("is_admin")
   status                SsoUserStatus @default(ACTIVE)
-  securityStamp         String        @default(cuid()) @map("security_stamp")
+  securityStamp         String        @default("") @map("security_stamp")
   failedLoginCount      Int           @default(0) @map("failed_login_count")
   lockedUntil           DateTime?     @map("locked_until")
   expiresAt             DateTime?     @map("expires_at")
