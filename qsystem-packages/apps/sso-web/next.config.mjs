@@ -1,7 +1,10 @@
 import stylexPlugin from '@stylexswc/nextjs-plugin';
 
+const basePath = (process.env.NEXT_PUBLIC_SSO_BASE_PATH ?? '').trim().replace(/\/+$/, '');
+
 /** @type {import('next').NextConfig} */
 const nextConfig = {
+  ...(basePath ? { basePath } : {}),
   poweredByHeader: false,
   reactStrictMode: true,
   experimental: {

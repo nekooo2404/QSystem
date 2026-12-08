@@ -267,7 +267,8 @@ export class IamController {
     });
 
     let redirectUrl = authReq.url;
-    const publicSsoUrl = process.env.OIDC_PUBLIC_URL?.trim().replace(/\/+$/, '');
+    const publicSsoRaw = process.env.OIDC_PUBLIC_URL?.trim().replace(/\/+$/, '');
+    const publicSsoUrl = publicSsoRaw === 'same-origin' ? appOrigin : publicSsoRaw;
     if (publicSsoUrl) {
       const parsed = new URL(authReq.url);
       redirectUrl = `${publicSsoUrl}${parsed.pathname}${parsed.search}`;

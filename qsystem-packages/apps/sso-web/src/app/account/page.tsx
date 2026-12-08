@@ -11,7 +11,7 @@ import { Text } from '@astryxdesign/core/Text';
 import { TextInput } from '@astryxdesign/core/TextInput';
 import { VStack } from '@astryxdesign/core/VStack';
 import * as stylex from '@stylexjs/stylex';
-import { SsoApiError, ssoFetch, type SsoUserProfile } from '../../lib/sso-api';
+import { SsoApiError, ssoFetch, ssoPath, type SsoUserProfile } from '../../lib/sso-api';
 import { ssoStyles } from '../../styles/sso.styles';
 
 interface SessionRow {
@@ -44,7 +44,7 @@ export default function AccountPage() {
       const sess = await ssoFetch<{ items: SessionRow[] }>('/sso/account/sessions');
       setSessions(sess.items);
     } catch {
-      window.location.replace('/login');
+      window.location.replace(ssoPath('/login'));
     }
   }, []);
 
@@ -121,7 +121,7 @@ export default function AccountPage() {
 
   async function handleSingleLogout() {
     const res = await ssoFetch<{ redirectTo: string }>('/oauth/logout', { method: 'POST', body: '{}' });
-    window.location.assign(res.redirectTo || '/logout');
+    window.location.assign(res.redirectTo || ssoPath('/logout'));
   }
 
   if (!user) {
@@ -148,7 +148,7 @@ export default function AccountPage() {
                 variant="secondary"
                 icon={<Settings size={16} aria-hidden="true" />}
                 label="Cổng quản trị SSO"
-                onClick={() => window.location.assign('/admin')}
+                onClick={() => window.location.assign(ssoPath('/admin'))}
               />
             ) : null}
             <Button

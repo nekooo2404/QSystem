@@ -12,7 +12,7 @@ import { Text } from '@astryxdesign/core/Text';
 import { TextInput } from '@astryxdesign/core/TextInput';
 import { VStack } from '@astryxdesign/core/VStack';
 import * as stylex from '@stylexjs/stylex';
-import { SsoApiError, ssoFetch } from '../../lib/sso-api';
+import { SsoApiError, ssoFetch, ssoPath } from '../../lib/sso-api';
 import { ssoStyles } from '../../styles/sso.styles';
 
 type AdminTab = 'clients' | 'users' | 'sessions' | 'audit';
@@ -95,7 +95,7 @@ export default function AdminPortalPage() {
       setAuditLogs(a.items);
     } catch (err) {
       if (err instanceof SsoApiError && (err.status === 401 || err.status === 403)) {
-        window.location.replace('/login');
+        window.location.replace(ssoPath('/login'));
         return;
       }
       setNotice({ type: 'error', message: 'Không thể tải dữ liệu quản trị SSO.' });
@@ -215,7 +215,7 @@ export default function AdminPortalPage() {
             variant="secondary"
             icon={<ArrowLeft size={16} aria-hidden="true" />}
             label="Về tài khoản của tôi"
-            onClick={() => window.location.assign('/account')}
+            onClick={() => window.location.assign(ssoPath('/account'))}
           />
         </section>
 

@@ -85,7 +85,7 @@ services:
       API_EMBEDDED_WORKERS: 'false'
       ENABLED_MODULES: ${ENABLED_MODULES:-qtask,qhrm,qcrm,qsocial,files,notifications}
       OIDC_ISSUER: ${OIDC_ISSUER:-http://sso-api:4100}
-      OIDC_PUBLIC_URL: ${OIDC_PUBLIC_URL:-http://192.168.1.102:3100}
+      OIDC_PUBLIC_URL: ${OIDC_PUBLIC_URL:-same-origin}
       OIDC_CLIENT_ID: ${OIDC_CLIENT_ID:-qsystem-web}
       OIDC_CLIENT_SECRET: ${OIDC_CLIENT_SECRET:-qsystem-dev-sso-secret}
       OIDC_PROVIDER_NAME: ${OIDC_PROVIDER_NAME:-QSystem SSO}
@@ -156,6 +156,8 @@ services:
       dockerfile: apps/web/Dockerfile
       args:
         QSYSTEM_API_URL: http://api:3001
+        QSYSTEM_SSO_API_URL: http://sso-api:4100
+        QSYSTEM_SSO_WEB_URL: http://sso-web:3100
     restart: unless-stopped
     depends_on:
       api:
@@ -165,6 +167,8 @@ services:
       PORT: 3000
       HOSTNAME: 0.0.0.0
       QSYSTEM_API_URL: http://api:3001
+      QSYSTEM_SSO_API_URL: http://sso-api:4100
+      QSYSTEM_SSO_WEB_URL: http://sso-web:3100
     ports:
       - '127.0.0.1:3000:3000'
     healthcheck:
@@ -214,9 +218,9 @@ services:
       DATABASE_URL_FILE: /run/secrets/rls_owner_url
       SSO_DB_SCHEMA: ${SSO_DB_SCHEMA:-sso}
       SSO_ISSUER: ${SSO_ISSUER:-http://sso-api:4100}
-      SSO_WEB_URL: ${SSO_WEB_URL:-http://192.168.1.102:3100}
-      SSO_CORS_ORIGINS: ${SSO_CORS_ORIGINS:-http://192.168.1.102:3100,https://192.168.1.102,https://qsystem.is-local.org}
-      SSO_COOKIE_SECURE: ${SSO_COOKIE_SECURE:-false}
+      SSO_WEB_URL: ${SSO_WEB_URL:-/sso-portal}
+      SSO_CORS_ORIGINS: ${SSO_CORS_ORIGINS:-https://qsystem.is-local.org,https://192.168.1.102,https://103.75.185.136,http://192.168.1.102:3100}
+      SSO_COOKIE_SECURE: ${SSO_COOKIE_SECURE:-true}
     secrets:
       - rls_owner_url
     ports:
@@ -235,6 +239,7 @@ services:
       dockerfile: apps/sso-web/Dockerfile
       args:
         SSO_API_URL: http://sso-api:4100
+        NEXT_PUBLIC_SSO_BASE_PATH: /sso-portal
     restart: unless-stopped
     depends_on:
       sso-api:
@@ -244,6 +249,7 @@ services:
       PORT: 3100
       HOSTNAME: 0.0.0.0
       SSO_API_URL: http://sso-api:4100
+      NEXT_PUBLIC_SSO_BASE_PATH: /sso-portal
     ports:
       - '3100:3100'
     healthcheck:

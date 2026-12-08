@@ -1,3 +1,12 @@
+export const SSO_BASE_PATH = (process.env.NEXT_PUBLIC_SSO_BASE_PATH ?? '')
+  .trim()
+  .replace(/\/+$/, '');
+
+export function ssoPath(path: string): string {
+  const normalized = path.startsWith('/') ? path : `/${path}`;
+  return `${SSO_BASE_PATH}${normalized}`;
+}
+
 export class SsoApiError extends Error {
   readonly status: number;
   readonly code: string;

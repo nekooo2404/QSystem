@@ -12,7 +12,9 @@ RUN pnpm install --frozen-lockfile --filter @qsystem/sso-web...
 COPY apps/sso-web ./apps/sso-web
 
 ARG SSO_API_URL=http://sso-api:4100
+ARG NEXT_PUBLIC_SSO_BASE_PATH=
 ENV SSO_API_URL=${SSO_API_URL}
+ENV NEXT_PUBLIC_SSO_BASE_PATH=${NEXT_PUBLIC_SSO_BASE_PATH}
 
 RUN pnpm --filter @qsystem/sso-web build
 
@@ -36,6 +38,6 @@ USER node
 EXPOSE 3100
 
 HEALTHCHECK --interval=15s --timeout=5s --start-period=20s --retries=3 \
-  CMD node -e "fetch('http://127.0.0.1:3100/login').then(r=>process.exit(r.status<500?0:1)).catch(()=>process.exit(1))"
+  CMD node -e "fetch('http://127.0.0.1:3100' + (process.env.NEXT_PUBLIC_SSO_BASE_PATH || '') + '/login').then(r=>process.exit(r.status<500?0:1)).catch(()=>process.exit(1))"
 
 CMD ["node_modules/.bin/next", "start", "--port", "3100"]

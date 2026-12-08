@@ -40,12 +40,29 @@ const nextConfig = {
   // `/api/:path*` -> `${api}/:path*` fallback so v1 routes never lose their `/api` prefix.
   async rewrites() {
     const api = process.env.QSYSTEM_API_URL?.trim().replace(/\/+$/, '');
-    return api
-      ? [
-          { source: '/api/v1/:path*', destination: `${api}/api/v1/:path*` },
-          { source: '/api/:path*', destination: `${api}/:path*` },
-        ]
-      : [];
+    const ssoApi = process.env.QSYSTEM_SSO_API_URL?.trim().replace(/\/+$/, '');
+    const ssoWeb = process.env.QSYSTEM_SSO_WEB_URL?.trim().replace(/\/+$/, '');
+    const rules = [];
+    if (ssoApi) {
+      rules.push(
+        { source: '/oauth/:path*', destination: `${ssoApi}/oauth/:path*` },
+        { source: '/sso/:path*', destination: `${ssoApi}/sso/:path*` },
+        { source: '/.well-known/:path*', destination: `${ssoApi}/.well-known/:path*` },
+      );
+    }
+    if (ssoWeb) {
+      rules.push(
+        { source: '/sso-portal', destination: `${ssoWeb}/sso-portal` },
+        { source: '/sso-portal/:path*', destination: `${ssoWeb}/sso-portal/:path*` },
+      );
+    }
+    if (api) {
+      rules.push(
+        { source: '/api/v1/:path*', destination: `${api}/api/v1/:path*` },
+        { source: '/api/:path*', destination: `${api}/:path*` },
+      );
+    }
+    return rules;
   },
 };
 

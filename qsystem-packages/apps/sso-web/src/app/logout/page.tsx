@@ -8,6 +8,7 @@ import { Heading } from '@astryxdesign/core/Heading';
 import { Text } from '@astryxdesign/core/Text';
 import { VStack } from '@astryxdesign/core/VStack';
 import * as stylex from '@stylexjs/stylex';
+import { ssoPath } from '../../lib/sso-api';
 import { ssoStyles } from '../../styles/sso.styles';
 
 export default function LogoutPage() {
@@ -24,7 +25,7 @@ export default function LogoutPage() {
             variant="primary"
             width="100%"
             label="Đăng nhập lại"
-            onClick={() => window.location.assign('/login')}
+            onClick={() => window.location.assign(ssoPath('/login'))}
           />
         </VStack>
       </Card>

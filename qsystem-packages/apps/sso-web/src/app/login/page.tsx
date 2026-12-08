@@ -10,7 +10,7 @@ import { Text } from '@astryxdesign/core/Text';
 import { TextInput } from '@astryxdesign/core/TextInput';
 import { VStack } from '@astryxdesign/core/VStack';
 import * as stylex from '@stylexjs/stylex';
-import { SsoApiError, ssoFetch } from '../../lib/sso-api';
+import { SsoApiError, ssoFetch, ssoPath } from '../../lib/sso-api';
 import { ssoStyles } from '../../styles/sso.styles';
 
 interface FederationProvider {
@@ -55,7 +55,7 @@ export default function SsoLoginPage() {
       window.location.assign(redirectTo);
       return;
     }
-    window.location.assign('/account');
+    window.location.assign(ssoPath('/account'));
   }
 
   async function handleLogin(e: React.FormEvent) {
