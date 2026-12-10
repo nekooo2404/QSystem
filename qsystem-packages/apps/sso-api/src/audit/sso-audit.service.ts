@@ -120,8 +120,8 @@ export class SsoAuditService {
   }): Promise<void> {
     const severity: AuditSeverity = entry.severity ?? AUDIT_EVENT_SEVERITY[entry.action] ?? 'INFO';
     const result = entry.result ?? 'SUCCESS';
-    const now = new Date();
     const sanitizedMetadata = redactAuditMetadata(entry.metadata) ?? null;
+    let recordedAt = new Date();
 
     const writeInside = async (tx: SsoPrismaService) => {
       if (typeof tx.$executeRawUnsafe === 'function') {
@@ -131,10 +131,17 @@ export class SsoAuditService {
         typeof tx.ssoAuditLog?.findFirst === 'function'
           ? await tx.ssoAuditLog.findFirst({
               orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
-              select: { entryHash: true },
+              select: { entryHash: true, createdAt: true },
             })
           : null;
       const prevHash = latest?.entryHash ?? null;
+      // Guarantee strictly monotonic createdAt under pg_advisory_xact_lock so concurrent
+      // same-millisecond writes always preserve deterministic hash-chain ordering.
+      const minNextMs =
+        latest?.createdAt instanceof Date ? latest.createdAt.getTime() + 1 : Date.now();
+      const now = new Date(Math.max(Date.now(), minNextMs));
+      recordedAt = now;
+
       const entryHash = computeAuditEntryHash(prevHash, {
         action: entry.action,
         severity,
@@ -183,7 +190,7 @@ export class SsoAuditService {
       void this.forwardToSiem({
         eventType: entry.action,
         severity,
-        timestamp: now.toISOString(),
+        timestamp: recordedAt.toISOString(),
         actorId: entry.actorUserId ?? null,
         targetUserId: entry.targetUserId ?? null,
         tenantId: entry.tenantId ?? null,
