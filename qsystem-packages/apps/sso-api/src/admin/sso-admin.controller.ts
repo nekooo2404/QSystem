@@ -25,7 +25,7 @@ import { SsoKmsService } from '../crypto/kms.service';
 import { generateOpaqueToken, hashSecret, sha256Hex } from '../crypto/hash';
 import { validatePasswordStrength } from '../security/password-policy';
 import { assertTrustedExternalUrl, isValidRedirectUri } from '../security/url-guard';
-import { assertSsoCsrf } from '../security/http-hardening';
+import { assertSsoCsrf, invalidateDynamicClientOriginsCache } from '../security/http-hardening';
 
 @Controller('sso/admin')
 export class SsoAdminController {
@@ -297,6 +297,7 @@ export class SsoAdminController {
       metadata: { op: 'created' },
     });
 
+    invalidateDynamicClientOriginsCache();
     return {
       client: this.toClientDto(created),
       clientSecret: plainSecret,
@@ -393,6 +394,7 @@ export class SsoAdminController {
       ipAddress: this.auth.extractIp(req),
       userAgent: req.get('user-agent'),
     });
+    invalidateDynamicClientOriginsCache();
     return { client: this.toClientDto(updated) };
   }
 
@@ -437,6 +439,7 @@ export class SsoAdminController {
     this.assertTenantScope(admin, existing.tenantId);
 
     await this.prisma.ssoClient.delete({ where: { clientId } });
+    invalidateDynamicClientOriginsCache();
     await this.audit.record({
       actorUserId: admin.user.id,
       tenantId: admin.tenantId,

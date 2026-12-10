@@ -175,7 +175,7 @@ export default function SsoLoginPage() {
         <VStack gap={5} width="100%">
           <VStack gap={2}>
             <ShieldCheck size={28} strokeWidth={1.7} aria-hidden="true" />
-            <Heading level={1}>QSystem SSO</Heading>
+            <Heading level={1}>Đăng nhập SSO</Heading>
             <Text color="secondary" type="supporting">
               {clientName
                 ? `Đăng nhập để tiếp tục vào ${clientName}`

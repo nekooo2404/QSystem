@@ -16,6 +16,11 @@ import {
   ClipboardCheck,
   Webhook,
   Download,
+  Copy,
+  Check,
+  Code2,
+  Pencil,
+  Power,
 } from 'lucide-react';
 import { Banner } from '@astryxdesign/core/Banner';
 import { Button } from '@astryxdesign/core/Button';
@@ -27,10 +32,28 @@ import { Text } from '@astryxdesign/core/Text';
 import { TextInput } from '@astryxdesign/core/TextInput';
 import { VStack } from '@astryxdesign/core/VStack';
 import * as stylex from '@stylexjs/stylex';
+import { SsoModalDialog } from '../../components/SsoModalDialog';
+import {
+  buildIntegrationEnvSnippet,
+  resolvePublicIssuer,
+  type OidcDiscoveryMeta,
+} from '../../lib/oidc-integration';
 import { SsoApiError, ssoFetch, ssoPath } from '../../lib/sso-api';
 import { ssoStyles } from '../../styles/sso.styles';
 
 type AdminTab = 'overview' | 'clients' | 'users' | 'keys' | 'sessions' | 'review' | 'integrations' | 'audit';
+
+const ALL_SCOPES = ['openid', 'profile', 'email', 'groups', 'offline_access'] as const;
+const VALID_TABS: readonly AdminTab[] = [
+  'overview',
+  'clients',
+  'users',
+  'keys',
+  'sessions',
+  'review',
+  'integrations',
+  'audit',
+];
 
 interface DashboardData {
   summary: {
@@ -66,10 +89,13 @@ interface ClientItem {
   clientId: string;
   name: string;
   description: string | null;
+  ownerEmail?: string | null;
   redirectUris: string[];
   postLogoutRedirectUris: string[];
   backchannelLogoutUri: string | null;
   allowedScopes: string[];
+  mfaPolicy?: 'NONE' | 'OPTIONAL' | 'REQUIRED';
+  isConfidential?: boolean;
   trusted: boolean;
   active: boolean;
 }
@@ -137,8 +163,54 @@ interface WebhookItem {
   createdAt: string;
 }
 
+interface ClientFormState {
+  mode: 'create' | 'edit';
+  clientId: string;
+  name: string;
+  description: string;
+  confidential: boolean;
+  redirectUris: string;
+  postLogoutUris: string;
+  backchannelUri: string;
+  allowedScopes: string[];
+  mfaPolicy: 'NONE' | 'OPTIONAL' | 'REQUIRED';
+  trusted: boolean;
+  active: boolean;
+}
+
+const EMPTY_CLIENT_FORM: ClientFormState = {
+  mode: 'create',
+  clientId: '',
+  name: '',
+  description: '',
+  confidential: true,
+  redirectUris: '',
+  postLogoutUris: '',
+  backchannelUri: '',
+  allowedScopes: ['openid', 'profile', 'email', 'groups', 'offline_access'],
+  mfaPolicy: 'OPTIONAL',
+  trusted: false,
+  active: true,
+};
+
+interface ConfirmState {
+  title: string;
+  description: string;
+  confirmLabel: string;
+  onConfirm: () => Promise<void>;
+}
+
+function splitUris(raw: string): string[] {
+  return raw
+    .split(/[\n,]/)
+    .map((s) => s.trim())
+    .filter(Boolean);
+}
+
 export default function AdminPortalPage() {
   const [tab, setTab] = React.useState<AdminTab>('overview');
+  const [loading, setLoading] = React.useState(true);
+  const [discovery, setDiscovery] = React.useState<OidcDiscoveryMeta | null>(null);
   const [dashboard, setDashboard] = React.useState<DashboardData | null>(null);
   const [clients, setClients] = React.useState<ClientItem[]>([]);
   const [users, setUsers] = React.useState<UserItem[]>([]);
@@ -151,14 +223,19 @@ export default function AdminPortalPage() {
 
   const [notice, setNotice] = React.useState<{ type: 'success' | 'error'; message: string } | null>(null);
   const [revealedSecret, setRevealedSecret] = React.useState<{ label: string; secret: string } | null>(null);
+  const [copiedKey, setCopiedKey] = React.useState<string | null>(null);
 
-  // New Client form
-  const [clientName, setClientName] = React.useState('');
-  const [clientIdInput, setClientIdInput] = React.useState('');
-  const [redirectUris, setRedirectUris] = React.useState('');
-  const [postLogoutUris, setPostLogoutUris] = React.useState('');
-  const [backchannelUri, setBackchannelUri] = React.useState('');
-  const [trustedClient, setTrustedClient] = React.useState(false);
+  // Filters
+  const [clientQuery, setClientQuery] = React.useState('');
+  const [userQuery, setUserQuery] = React.useState('');
+
+  // Dialog states
+  const [clientModalOpen, setClientModalOpen] = React.useState(false);
+  const [clientForm, setClientForm] = React.useState<ClientFormState>(EMPTY_CLIENT_FORM);
+  const [clientSaving, setClientSaving] = React.useState(false);
+  const [integrationClient, setIntegrationClient] = React.useState<ClientItem | null>(null);
+  const [userModalOpen, setUserModalOpen] = React.useState(false);
+  const [confirmState, setConfirmState] = React.useState<ConfirmState | null>(null);
 
   // New User form
   const [newUserEmail, setNewUserEmail] = React.useState('');
@@ -171,9 +248,41 @@ export default function AdminPortalPage() {
   const [webhookName, setWebhookName] = React.useState('');
   const [webhookUrl, setWebhookUrl] = React.useState('');
 
+  const tabButtonRefs = React.useRef<Record<string, HTMLButtonElement | null>>({});
+
+  // Sync initial tab from URL query (?tab=...)
+  React.useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const qTab = params.get('tab') as AdminTab | null;
+    if (qTab && VALID_TABS.includes(qTab)) {
+      setTab(qTab);
+    }
+  }, []);
+
+  function selectTab(next: AdminTab) {
+    setTab(next);
+    const url = new URL(window.location.href);
+    url.searchParams.set('tab', next);
+    window.history.replaceState(null, '', url.toString());
+    tabButtonRefs.current[next]?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  }
+
+  async function copyText(key: string, value: string) {
+    try {
+      await navigator.clipboard.writeText(value);
+      setCopiedKey(key);
+      window.setTimeout(() => setCopiedKey((prev) => (prev === key ? null : prev)), 2000);
+    } catch {
+      setNotice({ type: 'error', message: 'Trình duyệt không cho phép sao chép tự động.' });
+    }
+  }
+
   const loadAll = React.useCallback(async () => {
     try {
-      const [d, c, u, k, s, a, rev, scim, wh] = await Promise.all([
+      const [disc, d, c, u, k, s, a, rev, scim, wh] = await Promise.all([
+        fetch('/.well-known/openid-configuration')
+          .then((r) => (r.ok ? (r.json() as Promise<OidcDiscoveryMeta>) : null))
+          .catch(() => null),
         ssoFetch<DashboardData>('/sso/admin/dashboard').catch(() => null),
         ssoFetch<{ items: ClientItem[] }>('/sso/admin/clients'),
         ssoFetch<{ items: UserItem[] }>('/sso/admin/users'),
@@ -184,6 +293,7 @@ export default function AdminPortalPage() {
         ssoFetch<{ items: ScimTokenItem[] }>('/sso/admin/scim-tokens').catch(() => ({ items: [] })),
         ssoFetch<{ items: WebhookItem[] }>('/sso/admin/webhooks').catch(() => ({ items: [] })),
       ]);
+      setDiscovery(disc);
       setDashboard(d);
       setClients(c.items);
       setUsers(u.items);
@@ -203,6 +313,8 @@ export default function AdminPortalPage() {
         return;
       }
       setNotice({ type: 'error', message: 'Không thể tải dữ liệu quản trị SSO.' });
+    } finally {
+      setLoading(false);
     }
   }, []);
 
@@ -210,44 +322,107 @@ export default function AdminPortalPage() {
     void loadAll();
   }, [loadAll]);
 
-  async function handleCreateClient(e: React.FormEvent) {
+  function openCreateClientModal() {
+    setClientForm(EMPTY_CLIENT_FORM);
+    setClientModalOpen(true);
+  }
+
+  function openEditClientModal(c: ClientItem) {
+    setClientForm({
+      mode: 'edit',
+      clientId: c.clientId,
+      name: c.name,
+      description: c.description ?? '',
+      confidential: c.isConfidential !== false,
+      redirectUris: c.redirectUris.join('\n'),
+      postLogoutUris: c.postLogoutRedirectUris.join('\n'),
+      backchannelUri: c.backchannelLogoutUri ?? '',
+      allowedScopes: c.allowedScopes.length ? c.allowedScopes : ['openid', 'profile', 'email'],
+      mfaPolicy: c.mfaPolicy ?? 'OPTIONAL',
+      trusted: c.trusted,
+      active: c.active,
+    });
+    setClientModalOpen(true);
+  }
+
+  async function handleSaveClient(e: React.FormEvent) {
     e.preventDefault();
     setNotice(null);
     setRevealedSecret(null);
+    setClientSaving(true);
     try {
-      const res = await ssoFetch<{ client: ClientItem; clientSecret: string | null }>(
-        '/sso/admin/clients',
-        {
-          method: 'POST',
-          body: JSON.stringify({
-            clientId: clientIdInput.trim() || undefined,
-            name: clientName,
-            redirectUris: redirectUris
-              .split(/[\n,]/)
-              .map((s) => s.trim())
-              .filter(Boolean),
-            postLogoutRedirectUris: postLogoutUris
-              .split(/[\n,]/)
-              .map((s) => s.trim())
-              .filter(Boolean),
-            backchannelLogoutUri: backchannelUri.trim() || null,
-            trusted: trustedClient,
-          }),
-        },
-      );
-      if (res.clientSecret) {
-        setRevealedSecret({ label: `Client Secret của ${res.client.clientId}`, secret: res.clientSecret });
+      const redirects = splitUris(clientForm.redirectUris);
+      const postLogouts = splitUris(clientForm.postLogoutUris);
+      const scopes = Array.from(new Set(['openid', ...clientForm.allowedScopes]));
+
+      if (clientForm.mode === 'create') {
+        const res = await ssoFetch<{ client: ClientItem; clientSecret: string | null }>(
+          '/sso/admin/clients',
+          {
+            method: 'POST',
+            body: JSON.stringify({
+              clientId: clientForm.clientId.trim() || undefined,
+              name: clientForm.name.trim(),
+              description: clientForm.description.trim() || undefined,
+              confidential: clientForm.confidential,
+              redirectUris: redirects,
+              postLogoutRedirectUris: postLogouts,
+              backchannelLogoutUri: clientForm.backchannelUri.trim() || null,
+              allowedScopes: scopes,
+              mfaPolicy: clientForm.mfaPolicy,
+              trusted: clientForm.trusted,
+            }),
+          },
+        );
+        if (res.clientSecret) {
+          setRevealedSecret({ label: `Client Secret của ${res.client.clientId}`, secret: res.clientSecret });
+        }
+        setNotice({ type: 'success', message: `Đã đăng ký ứng dụng "${res.client.name}" (${res.client.clientId}).` });
+        setClientModalOpen(false);
+        setIntegrationClient(res.client);
+      } else {
+        await ssoFetch<{ client: ClientItem }>(
+          `/sso/admin/clients/${encodeURIComponent(clientForm.clientId)}`,
+          {
+            method: 'PATCH',
+            body: JSON.stringify({
+              name: clientForm.name.trim(),
+              description: clientForm.description.trim() || null,
+              redirectUris: redirects,
+              postLogoutRedirectUris: postLogouts,
+              backchannelLogoutUri: clientForm.backchannelUri.trim() || null,
+              allowedScopes: scopes,
+              mfaPolicy: clientForm.mfaPolicy,
+              trusted: clientForm.trusted,
+              active: clientForm.active,
+            }),
+          },
+        );
+        setNotice({ type: 'success', message: `Đã cập nhật cấu hình ứng dụng "${clientForm.clientId}".` });
+        setClientModalOpen(false);
       }
-      setClientName('');
-      setClientIdInput('');
-      setRedirectUris('');
-      setPostLogoutUris('');
-      setBackchannelUri('');
-      setTrustedClient(false);
-      setNotice({ type: 'success', message: `Đã tạo OAuth Client "${res.client.clientId}".` });
       await loadAll();
     } catch (err) {
-      setNotice({ type: 'error', message: err instanceof SsoApiError ? err.message : 'Tạo ứng dụng thất bại.' });
+      setNotice({ type: 'error', message: err instanceof SsoApiError ? err.message : 'Lưu ứng dụng thất bại.' });
+    } finally {
+      setClientSaving(false);
+    }
+  }
+
+  async function handleToggleClientActive(c: ClientItem) {
+    setNotice(null);
+    try {
+      await ssoFetch(`/sso/admin/clients/${encodeURIComponent(c.clientId)}`, {
+        method: 'PATCH',
+        body: JSON.stringify({ active: !c.active }),
+      });
+      setNotice({
+        type: 'success',
+        message: !c.active ? `Đã kích hoạt ứng dụng ${c.clientId}.` : `Đã tạm ngưng ứng dụng ${c.clientId}.`,
+      });
+      await loadAll();
+    } catch (err) {
+      setNotice({ type: 'error', message: err instanceof SsoApiError ? err.message : 'Cập nhật trạng thái thất bại.' });
     }
   }
 
@@ -293,6 +468,7 @@ export default function AdminPortalPage() {
       setNewUserName('');
       setNewUserPassword('');
       setNewUserAdmin(false);
+      setUserModalOpen(false);
       setNotice({ type: 'success', message: 'Đã tạo tài khoản SSO mới.' });
       await loadAll();
     } catch (err) {
@@ -401,75 +577,137 @@ export default function AdminPortalPage() {
     await loadAll();
   }
 
+  const publicIssuer = resolvePublicIssuer(discovery);
+  const discoveryUrl = publicIssuer ? `${publicIssuer}/.well-known/openid-configuration` : '/.well-known/openid-configuration';
+  const jwksUrl = publicIssuer ? `${publicIssuer}/.well-known/jwks.json` : '/.well-known/jwks.json';
+
+  const filteredClients = React.useMemo(() => {
+    const q = clientQuery.trim().toLowerCase();
+    if (!q) return clients;
+    return clients.filter(
+      (c) =>
+        c.name.toLowerCase().includes(q) ||
+        c.clientId.toLowerCase().includes(q) ||
+        (c.description ?? '').toLowerCase().includes(q),
+    );
+  }, [clients, clientQuery]);
+
+  const filteredUsers = React.useMemo(() => {
+    const q = userQuery.trim().toLowerCase();
+    if (!q) return users;
+    return users.filter(
+      (u) => u.name.toLowerCase().includes(q) || u.email.toLowerCase().includes(q),
+    );
+  }, [users, userQuery]);
+
+  const tabItems: Array<{ id: AdminTab; label: string; count?: number; icon: React.ReactNode }> = [
+    { id: 'overview', label: 'Tổng quan', icon: <BarChart3 size={15} aria-hidden="true" /> },
+    { id: 'clients', label: 'Ứng dụng', count: clients.length, icon: <AppWindow size={15} aria-hidden="true" /> },
+    { id: 'users', label: 'Tài khoản', count: users.length, icon: <Users size={15} aria-hidden="true" /> },
+    { id: 'keys', label: 'Khóa ký', count: keys.length, icon: <KeyRound size={15} aria-hidden="true" /> },
+    { id: 'sessions', label: 'Phiên', count: sessions.length, icon: <ShieldCheck size={15} aria-hidden="true" /> },
+    { id: 'review', label: 'Rà soát quyền', icon: <ClipboardCheck size={15} aria-hidden="true" /> },
+    { id: 'integrations', label: 'SCIM & Webhooks', icon: <Webhook size={15} aria-hidden="true" /> },
+    { id: 'audit', label: 'Nhật ký bảo mật', icon: <Activity size={15} aria-hidden="true" /> },
+  ];
+
+  function handleTabKeyDown(e: React.KeyboardEvent<HTMLDivElement>) {
+    const idx = tabItems.findIndex((t) => t.id === tab);
+    if (idx < 0) return;
+    let nextIdx = -1;
+    if (e.key === 'ArrowRight') nextIdx = (idx + 1) % tabItems.length;
+    else if (e.key === 'ArrowLeft') nextIdx = (idx - 1 + tabItems.length) % tabItems.length;
+    else if (e.key === 'Home') nextIdx = 0;
+    else if (e.key === 'End') nextIdx = tabItems.length - 1;
+    if (nextIdx >= 0) {
+      e.preventDefault();
+      const target = tabItems[nextIdx].id;
+      selectTab(target);
+      tabButtonRefs.current[target]?.focus();
+    }
+  }
+
   return (
     <main {...stylex.props(ssoStyles.shellContainer)}>
       <VStack gap={5} width="100%">
-        <section {...stylex.props(ssoStyles.rowBetween)}>
-          <VStack gap={1}>
-            <Heading level={1}>Cổng quản trị QSystem SSO</Heading>
-            <Text color="secondary">
-              OIDC Discovery: <code>/.well-known/openid-configuration</code> · JWKS:{' '}
-              <code>/.well-known/jwks.json</code>
-            </Text>
+        <header {...stylex.props(ssoStyles.headerBar)}>
+          <VStack gap={2}>
+            <Heading level={1}>Cổng quản trị SSO</Heading>
+            <div {...stylex.props(ssoStyles.endpointStrip)}>
+              <span>OIDC Discovery:</span>
+              <span {...stylex.props(ssoStyles.endpointChip)}>
+                <code>/.well-known/openid-configuration</code>
+                <button
+                  type="button"
+                  aria-label="Sao chép đường dẫn OIDC Discovery"
+                  onClick={() => void copyText('disc', discoveryUrl)}
+                  style={{ border: 0, background: 'transparent', cursor: 'pointer', padding: 2, display: 'inline-flex', color: 'inherit' }}
+                >
+                  {copiedKey === 'disc' ? <Check size={13} aria-hidden="true" /> : <Copy size={13} aria-hidden="true" />}
+                </button>
+              </span>
+              <span>JWKS:</span>
+              <span {...stylex.props(ssoStyles.endpointChip)}>
+                <code>/.well-known/jwks.json</code>
+                <button
+                  type="button"
+                  aria-label="Sao chép đường dẫn JWKS"
+                  onClick={() => void copyText('jwks', jwksUrl)}
+                  style={{ border: 0, background: 'transparent', cursor: 'pointer', padding: 2, display: 'inline-flex', color: 'inherit' }}
+                >
+                  {copiedKey === 'jwks' ? <Check size={13} aria-hidden="true" /> : <Copy size={13} aria-hidden="true" />}
+                </button>
+              </span>
+            </div>
           </VStack>
-          <Button
-            variant="secondary"
-            icon={<ArrowLeft size={16} aria-hidden="true" />}
-            label="Về tài khoản của tôi"
-            onClick={() => window.location.assign(ssoPath('/account'))}
-          />
-        </section>
+          <HStack gap={2}>
+            <Button
+              variant="primary"
+              icon={<Plus size={15} aria-hidden="true" />}
+              label="Đăng ký ứng dụng"
+              onClick={() => {
+                selectTab('clients');
+                openCreateClientModal();
+              }}
+            />
+            <Button
+              variant="secondary"
+              icon={<ArrowLeft size={15} aria-hidden="true" />}
+              label="Tài khoản của tôi"
+              onClick={() => window.location.assign(ssoPath('/account'))}
+            />
+          </HStack>
+        </header>
 
-        <nav aria-label="Điều hướng quản trị SSO" {...stylex.props(ssoStyles.tabRow)}>
-          <Button
-            variant={tab === 'overview' ? 'primary' : 'secondary'}
-            icon={<BarChart3 size={16} aria-hidden="true" />}
-            label="Tổng quan bảo mật"
-            onClick={() => setTab('overview')}
-          />
-          <Button
-            variant={tab === 'clients' ? 'primary' : 'secondary'}
-            icon={<AppWindow size={16} aria-hidden="true" />}
-            label={`Ứng dụng (${clients.length})`}
-            onClick={() => setTab('clients')}
-          />
-          <Button
-            variant={tab === 'users' ? 'primary' : 'secondary'}
-            icon={<Users size={16} aria-hidden="true" />}
-            label={`Tài khoản (${users.length})`}
-            onClick={() => setTab('users')}
-          />
-          <Button
-            variant={tab === 'keys' ? 'primary' : 'secondary'}
-            icon={<KeyRound size={16} aria-hidden="true" />}
-            label={`Khóa ký (${keys.length})`}
-            onClick={() => setTab('keys')}
-          />
-          <Button
-            variant={tab === 'sessions' ? 'primary' : 'secondary'}
-            icon={<ShieldCheck size={16} aria-hidden="true" />}
-            label={`Phiên (${sessions.length})`}
-            onClick={() => setTab('sessions')}
-          />
-          <Button
-            variant={tab === 'review' ? 'primary' : 'secondary'}
-            icon={<ClipboardCheck size={16} aria-hidden="true" />}
-            label="Rà soát quyền"
-            onClick={() => setTab('review')}
-          />
-          <Button
-            variant={tab === 'integrations' ? 'primary' : 'secondary'}
-            icon={<Webhook size={16} aria-hidden="true" />}
-            label="SCIM & Webhooks"
-            onClick={() => setTab('integrations')}
-          />
-          <Button
-            variant={tab === 'audit' ? 'primary' : 'secondary'}
-            icon={<Activity size={16} aria-hidden="true" />}
-            label="Nhật ký bảo mật"
-            onClick={() => setTab('audit')}
-          />
-        </nav>
+        <div
+          role="tablist"
+          aria-label="Điều hướng quản trị SSO"
+          className="sso-tablist"
+          onKeyDown={handleTabKeyDown}
+        >
+          {tabItems.map((item) => {
+            const selected = tab === item.id;
+            return (
+              <button
+                key={item.id}
+                ref={(el) => {
+                  tabButtonRefs.current[item.id] = el;
+                }}
+                id={`sso-tab-${item.id}`}
+                type="button"
+                role="tab"
+                aria-selected={selected}
+                tabIndex={selected ? 0 : -1}
+                className="sso-tab"
+                onClick={() => selectTab(item.id)}
+              >
+                {item.icon}
+                <span>{item.label}</span>
+                {item.count !== undefined ? <span className="sso-tab-count">{item.count}</span> : null}
+              </button>
+            );
+          })}
+        </div>
 
         {notice ? (
           <Banner
@@ -481,587 +719,706 @@ export default function AdminPortalPage() {
 
         {revealedSecret ? (
           <Card padding={4} elevation="low">
-            <VStack gap={2}>
-              <Text weight="semibold">
-                {revealedSecret.label} (chỉ hiển thị 1 lần — hãy lưu lại ngay):
-              </Text>
+            <VStack gap={3} width="100%">
+              <div {...stylex.props(ssoStyles.rowBetween)}>
+                <Text weight="semibold">
+                  {revealedSecret.label} (chỉ hiển thị 1 lần — hãy lưu lại ngay)
+                </Text>
+                <HStack gap={2}>
+                  <Button
+                    size="sm"
+                    variant="secondary"
+                    icon={copiedKey === 'secret' ? <Check size={14} aria-hidden="true" /> : <Copy size={14} aria-hidden="true" />}
+                    label={copiedKey === 'secret' ? 'Đã sao chép' : 'Sao chép'}
+                    onClick={() => void copyText('secret', revealedSecret.secret)}
+                  />
+                  <Button
+                    size="sm"
+                    variant="secondary"
+                    label="Đã lưu, ẩn đi"
+                    onClick={() => setRevealedSecret(null)}
+                  />
+                </HStack>
+              </div>
               <pre {...stylex.props(ssoStyles.monoBox)}>{revealedSecret.secret}</pre>
             </VStack>
           </Card>
         ) : null}
 
-        {tab === 'overview' && dashboard ? (
-          <VStack gap={5} width="100%">
-            <section {...stylex.props(ssoStyles.kpiGrid)}>
-              <Card padding={4} elevation="low">
-                <VStack gap={1}>
-                  <Text type="supporting" color="secondary">Tài khoản hoạt động</Text>
-                  <Heading level={2}>{dashboard.summary.activeUsers} / {dashboard.summary.totalUsers}</Heading>
-                </VStack>
-              </Card>
-              <Card padding={4} elevation="low">
-                <VStack gap={1}>
-                  <Text type="supporting" color="secondary">Tỷ lệ bật MFA</Text>
-                  <Heading level={2}>{dashboard.summary.mfaAdoptionPercent}%</Heading>
-                </VStack>
-              </Card>
-              <Card padding={4} elevation="low">
-                <VStack gap={1}>
-                  <Text type="supporting" color="secondary">Phiên đang hoạt động</Text>
-                  <Heading level={2}>{dashboard.summary.activeSessions}</Heading>
-                </VStack>
-              </Card>
-              <Card padding={4} elevation="low">
-                <VStack gap={1}>
-                  <Text type="supporting" color="secondary">Đăng nhập thất bại (24h)</Text>
-                  <Heading level={2}>{dashboard.summary.failedLogins24h}</Heading>
-                </VStack>
-              </Card>
-              <Card padding={4} elevation="low">
-                <VStack gap={1}>
-                  <Text type="supporting" color="secondary">Cảnh báo HIGH/CRITICAL (24h)</Text>
-                  <Heading level={2}>{dashboard.summary.highSeverityAlerts24h}</Heading>
-                </VStack>
-              </Card>
-            </section>
+        {loading ? (
+          <Text color="secondary">Đang tải dữ liệu Cổng quản trị SSO…</Text>
+        ) : null}
 
-            {dashboard.summary.adminsWithoutMfaCount > 0 ? (
-              <Banner
-                status="warning"
-                role="alert"
-                title={`Có ${dashboard.summary.adminsWithoutMfaCount} tài khoản quản trị chưa kích hoạt MFA/Passkey.`}
-              />
-            ) : null}
+        {/* OVERVIEW */}
+        {!loading && tab === 'overview' && dashboard ? (
+          <div role="tabpanel" aria-labelledby="sso-tab-overview" style={{ width: '100%' }}>
+            <VStack gap={5} width="100%">
+              <section aria-label="Chỉ số vận hành SSO" {...stylex.props(ssoStyles.metricStrip)}>
+                <div {...stylex.props(ssoStyles.metricCell)}>
+                  <span {...stylex.props(ssoStyles.metricLabel)}>Ứng dụng đang kết nối</span>
+                  <span {...stylex.props(ssoStyles.metricValue)}>
+                    {dashboard.summary.activeClients} / {dashboard.summary.totalClients}
+                  </span>
+                </div>
+                <div {...stylex.props(ssoStyles.metricCell)}>
+                  <span {...stylex.props(ssoStyles.metricLabel)}>Tài khoản hoạt động</span>
+                  <span {...stylex.props(ssoStyles.metricValue)}>
+                    {dashboard.summary.activeUsers} / {dashboard.summary.totalUsers}
+                  </span>
+                </div>
+                <div {...stylex.props(ssoStyles.metricCell)}>
+                  <span {...stylex.props(ssoStyles.metricLabel)}>Tỷ lệ bật MFA</span>
+                  <span {...stylex.props(ssoStyles.metricValue)}>{dashboard.summary.mfaAdoptionPercent}%</span>
+                </div>
+                <div {...stylex.props(ssoStyles.metricCell)}>
+                  <span {...stylex.props(ssoStyles.metricLabel)}>Phiên đang hoạt động</span>
+                  <span {...stylex.props(ssoStyles.metricValue)}>{dashboard.summary.activeSessions}</span>
+                </div>
+                <div {...stylex.props(ssoStyles.metricCell)}>
+                  <span {...stylex.props(ssoStyles.metricLabel)}>Đăng nhập thất bại (24h)</span>
+                  <span {...stylex.props(ssoStyles.metricValue)}>{dashboard.summary.failedLogins24h}</span>
+                </div>
+                <div {...stylex.props(ssoStyles.metricCell)}>
+                  <span {...stylex.props(ssoStyles.metricLabel)}>Cảnh báo HIGH/CRITICAL (24h)</span>
+                  <span {...stylex.props(ssoStyles.metricValue)}>{dashboard.summary.highSeverityAlerts24h}</span>
+                </div>
+              </section>
 
-            <Card padding={5} elevation="low">
+              {dashboard.summary.adminsWithoutMfaCount > 0 ? (
+                <Banner
+                  status="warning"
+                  role="alert"
+                  title={`Có ${dashboard.summary.adminsWithoutMfaCount} tài khoản quản trị chưa kích hoạt MFA/Passkey.`}
+                />
+              ) : null}
+
               <VStack gap={3} width="100%">
-                <Heading level={2}>Cảnh báo bảo mật gần nhất (24h)</Heading>
-                <section
+                <div {...stylex.props(ssoStyles.rowBetween)}>
+                  <Heading level={2}>Cảnh báo bảo mật gần nhất (24h)</Heading>
+                  <Button
+                    size="sm"
+                    variant="secondary"
+                    label="Quản lý ứng dụng"
+                    onClick={() => selectTab('clients')}
+                  />
+                </div>
+                <div
                   tabIndex={0}
                   role="region"
                   aria-label="Danh sách cảnh báo bảo mật 24 giờ gần nhất"
-                  {...stylex.props(ssoStyles.tableWrap)}
+                  className="sso-table-wrap"
                 >
-                  <table {...stylex.props(ssoStyles.table)}>
+                  <table className="sso-table">
                     <thead>
                       <tr>
-                        <th {...stylex.props(ssoStyles.th)}>Thời gian</th>
-                        <th {...stylex.props(ssoStyles.th)}>Mức độ</th>
-                        <th {...stylex.props(ssoStyles.th)}>Sự kiện</th>
-                        <th {...stylex.props(ssoStyles.th)}>IP nguồn</th>
+                        <th>Thời gian</th>
+                        <th>Mức độ</th>
+                        <th>Sự kiện</th>
+                        <th>IP nguồn</th>
                       </tr>
                     </thead>
                     <tbody>
                       {dashboard.alerts.length === 0 ? (
                         <tr>
-                          <td colSpan={4} {...stylex.props(ssoStyles.td)}>
-                            Không có cảnh báo nghiêm trọng nào trong 24 giờ qua.
-                          </td>
+                          <td colSpan={4}>Không có cảnh báo nghiêm trọng nào trong 24 giờ qua.</td>
                         </tr>
                       ) : (
                         dashboard.alerts.map((al) => (
                           <tr key={al.id}>
-                            <td {...stylex.props(ssoStyles.td)}>
-                              {new Date(al.createdAt).toLocaleString('vi-VN')}
+                            <td>{new Date(al.createdAt).toLocaleString('vi-VN')}</td>
+                            <td>
+                              <span
+                                {...stylex.props(
+                                  ssoStyles.statusBadge,
+                                  al.severity === 'CRITICAL' || al.severity === 'HIGH'
+                                    ? ssoStyles.statusDanger
+                                    : ssoStyles.statusWarn,
+                                )}
+                              >
+                                {al.severity}
+                              </span>
                             </td>
-                            <td {...stylex.props(ssoStyles.td)}><code>{al.severity}</code></td>
-                            <td {...stylex.props(ssoStyles.td)}><code>{al.action}</code></td>
-                            <td {...stylex.props(ssoStyles.td)}>{al.ipAddress ?? '—'}</td>
+                            <td><code {...stylex.props(ssoStyles.codeInline)}>{al.action}</code></td>
+                            <td>{al.ipAddress ?? '—'}</td>
                           </tr>
                         ))
                       )}
                     </tbody>
                   </table>
-                </section>
+                </div>
               </VStack>
-            </Card>
-          </VStack>
+            </VStack>
+          </div>
         ) : null}
 
-        {tab === 'clients' ? (
-          <VStack gap={5} width="100%">
-            <Card padding={5} elevation="low">
-              <VStack gap={4} width="100%">
-                <Heading level={2}>Đăng ký Web App mới (OAuth 2.0 / OIDC Client)</Heading>
-                <form onSubmit={handleCreateClient} {...stylex.props(ssoStyles.form)}>
+        {/* CLIENTS (MULTI-APP OIDC) */}
+        {!loading && tab === 'clients' ? (
+          <div role="tabpanel" aria-labelledby="sso-tab-clients" style={{ width: '100%' }}>
+            <VStack gap={4} width="100%">
+              <div {...stylex.props(ssoStyles.rowBetween)}>
+                <VStack gap={1}>
+                  <Heading level={2}>Ứng dụng tích hợp SSO ({clients.length})</Heading>
+                  <Text type="supporting" color="secondary">
+                    Mỗi ứng dụng Web, SPA hoặc Mobile được cấp Client ID riêng và tự động cho phép gọi OIDC Discovery / Token (PKCE S256).
+                  </Text>
+                </VStack>
+                <HStack gap={2}>
                   <TextInput
-                    id="c-name"
-                    label="Tên ứng dụng"
-                    placeholder="VD: Cổng ERP nội bộ"
-                    isRequired
-                    width="100%"
-                    value={clientName}
-                    onChange={(v) => setClientName(v)}
-                  />
-                  <TextInput
-                    id="c-id"
-                    label="Client ID (tùy chọn, để trống để tự sinh)"
-                    placeholder="vd: erp-web"
-                    width="100%"
-                    value={clientIdInput}
-                    onChange={(v) => setClientIdInput(v)}
-                  />
-                  <TextInput
-                    id="c-redirects"
-                    label="Redirect URIs (phân tách bằng dấu phẩy)"
-                    placeholder="https://erp.congty.vn/auth/sso/callback"
-                    isRequired
-                    width="100%"
-                    value={redirectUris}
-                    onChange={(v) => setRedirectUris(v)}
-                  />
-                  <TextInput
-                    id="c-logout"
-                    label="Post-Logout Redirect URIs (tùy chọn)"
-                    placeholder="https://erp.congty.vn/login"
-                    width="100%"
-                    value={postLogoutUris}
-                    onChange={(v) => setPostLogoutUris(v)}
-                  />
-                  <TextInput
-                    id="c-backchannel"
-                    label="Back-Channel Logout URI (tùy chọn, cho Single Logout)"
-                    placeholder="https://api.erp.congty.vn/auth/sso/backchannel-logout"
-                    width="100%"
-                    value={backchannelUri}
-                    onChange={(v) => setBackchannelUri(v)}
-                  />
-                  <CheckboxInput
-                    label="Ứng dụng nội bộ tin cậy (bỏ qua màn hình hỏi cấp quyền Consent)"
-                    value={trustedClient}
-                    onChange={(checked) => setTrustedClient(checked)}
+                    id="filter-clients"
+                    label="Tìm kiếm ứng dụng"
+                    isLabelHidden
+                    placeholder="Tìm theo tên hoặc Client ID…"
+                    value={clientQuery}
+                    onChange={(v) => setClientQuery(v)}
                   />
                   <Button
-                    type="submit"
                     variant="primary"
-                    icon={<Plus size={16} aria-hidden="true" />}
-                    label="Tạo OAuth Client"
+                    icon={<Plus size={15} aria-hidden="true" />}
+                    label="Đăng ký ứng dụng"
+                    onClick={openCreateClientModal}
                   />
-                </form>
-              </VStack>
-            </Card>
+                </HStack>
+              </div>
 
-            <Card padding={5} elevation="low">
-              <VStack gap={3} width="100%">
-                <Heading level={2}>Danh sách ứng dụng đã tích hợp</Heading>
-                <section
-                  tabIndex={0}
-                  role="region"
-                  aria-label="Danh sách ứng dụng OAuth Client"
-                  {...stylex.props(ssoStyles.tableWrap)}
-                >
-                  <table {...stylex.props(ssoStyles.table)}>
-                    <thead>
+              <div
+                tabIndex={0}
+                role="region"
+                aria-label="Danh sách ứng dụng tích hợp SSO"
+                className="sso-table-wrap"
+              >
+                <table className="sso-table">
+                  <thead>
+                    <tr>
+                      <th>Ứng dụng / Client ID</th>
+                      <th>Loại & Chính sách</th>
+                      <th>Redirect URIs</th>
+                      <th>Trạng thái</th>
+                      <th>Thao tác</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {filteredClients.length === 0 ? (
                       <tr>
-                        <th {...stylex.props(ssoStyles.th)}>Client ID / Tên</th>
-                        <th {...stylex.props(ssoStyles.th)}>Redirect URIs</th>
-                        <th {...stylex.props(ssoStyles.th)}>SLO Back-Channel</th>
-                        <th {...stylex.props(ssoStyles.th)}>Thao tác</th>
+                        <td colSpan={5}>
+                          {clientQuery
+                            ? 'Không tìm thấy ứng dụng phù hợp với từ khóa.'
+                            : 'Chưa có ứng dụng nào được đăng ký. Bấm "Đăng ký ứng dụng" để kết nối app mới.'}
+                        </td>
                       </tr>
-                    </thead>
-                    <tbody>
-                      {clients.map((c) => (
+                    ) : (
+                      filteredClients.map((c) => (
                         <tr key={c.id}>
-                          <td {...stylex.props(ssoStyles.td)}>
-                            <strong>{c.clientId}</strong>
-                            <br />
-                            <Text type="supporting" color="secondary">
-                              {c.name} {c.trusted ? '· Tin cậy' : ''}
-                            </Text>
+                          <td>
+                            <VStack gap={1}>
+                              <Text weight="semibold">{c.name}</Text>
+                              <HStack gap={2}>
+                                <code {...stylex.props(ssoStyles.codeInline)}>{c.clientId}</code>
+                                <button
+                                  type="button"
+                                  aria-label={`Sao chép Client ID ${c.clientId}`}
+                                  onClick={() => void copyText(`cid-${c.clientId}`, c.clientId)}
+                                  style={{ border: 0, background: 'transparent', cursor: 'pointer', padding: 2, display: 'inline-flex', color: 'var(--sso-text-muted)' }}
+                                >
+                                  {copiedKey === `cid-${c.clientId}` ? <Check size={13} aria-hidden="true" /> : <Copy size={13} aria-hidden="true" />}
+                                </button>
+                              </HStack>
+                              {c.description ? (
+                                <Text type="supporting" color="secondary">{c.description}</Text>
+                              ) : null}
+                            </VStack>
                           </td>
-                          <td {...stylex.props(ssoStyles.td)}>{c.redirectUris.join(', ')}</td>
-                          <td {...stylex.props(ssoStyles.td)}>{c.backchannelLogoutUri ?? '—'}</td>
-                          <td {...stylex.props(ssoStyles.td)}>
+                          <td>
+                            <VStack gap={1}>
+                              <span {...stylex.props(ssoStyles.statusBadge)}>
+                                {c.isConfidential !== false ? 'Web Backend (Secret)' : 'SPA / Mobile (PKCE)'}
+                              </span>
+                              <Text type="supporting" color="secondary">
+                                MFA: {c.mfaPolicy ?? 'OPTIONAL'} {c.trusted ? '· Nội bộ tin cậy' : ''}
+                              </Text>
+                            </VStack>
+                          </td>
+                          <td>
+                            <VStack gap={1}>
+                              {c.redirectUris.map((uri) => (
+                                <code key={uri} {...stylex.props(ssoStyles.codeInline)}>{uri}</code>
+                              ))}
+                              {c.backchannelLogoutUri ? (
+                                <Text type="supporting" color="secondary">
+                                  SLO: <code {...stylex.props(ssoStyles.codeInline)}>{c.backchannelLogoutUri}</code>
+                                </Text>
+                              ) : null}
+                            </VStack>
+                          </td>
+                          <td>
+                            <span
+                              {...stylex.props(
+                                ssoStyles.statusBadge,
+                                c.active ? ssoStyles.statusOk : ssoStyles.statusWarn,
+                              )}
+                            >
+                              {c.active ? 'Đang hoạt động' : 'Tạm ngưng'}
+                            </span>
+                          </td>
+                          <td>
                             <HStack gap={2}>
                               <Button
                                 size="sm"
                                 variant="secondary"
-                                icon={<RefreshCw size={14} aria-hidden="true" />}
-                                label="Đổi Secret"
-                                onClick={() => handleRotateSecret(c.clientId)}
+                                icon={<Code2 size={14} aria-hidden="true" />}
+                                label="Tích hợp"
+                                onClick={() => setIntegrationClient(c)}
                               />
+                              <Button
+                                size="sm"
+                                variant="secondary"
+                                icon={<Pencil size={14} aria-hidden="true" />}
+                                label="Sửa"
+                                onClick={() => openEditClientModal(c)}
+                              />
+                              <Button
+                                size="sm"
+                                variant="secondary"
+                                icon={<Power size={14} aria-hidden="true" />}
+                                label={c.active ? 'Tạm ngưng' : 'Kích hoạt'}
+                                onClick={() => void handleToggleClientActive(c)}
+                              />
+                              {c.isConfidential !== false ? (
+                                <Button
+                                  size="sm"
+                                  variant="secondary"
+                                  icon={<RefreshCw size={14} aria-hidden="true" />}
+                                  label="Đổi Secret"
+                                  onClick={() =>
+                                    setConfirmState({
+                                      title: `Xoay vòng Secret của ${c.clientId}?`,
+                                      description: 'Secret cũ sẽ ngừng hoạt động ngay sau khi xoay vòng. Bạn cần cập nhật Secret mới vào biến môi trường của ứng dụng.',
+                                      confirmLabel: 'Xoay vòng Secret',
+                                      onConfirm: () => handleRotateSecret(c.clientId),
+                                    })
+                                  }
+                                />
+                              ) : null}
                               <Button
                                 size="sm"
                                 variant="secondary"
                                 icon={<Trash2 size={14} aria-hidden="true" />}
                                 label="Xóa"
-                                onClick={() => handleDeleteClient(c.clientId)}
+                                onClick={() =>
+                                  setConfirmState({
+                                    title: `Xóa ứng dụng "${c.name}"?`,
+                                    description: `Người dùng sẽ không thể đăng nhập SSO vào "${c.clientId}" nữa. Thao tác này yêu cầu Step-Up và không thể hoàn tác.`,
+                                    confirmLabel: 'Xóa ứng dụng',
+                                    onConfirm: () => handleDeleteClient(c.clientId),
+                                  })
+                                }
                               />
                             </HStack>
                           </td>
                         </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </section>
-              </VStack>
-            </Card>
-          </VStack>
+                      ))
+                    )}
+                  </tbody>
+                </table>
+              </div>
+            </VStack>
+          </div>
         ) : null}
 
-        {tab === 'users' ? (
-          <VStack gap={5} width="100%">
-            <Card padding={5} elevation="low">
-              <VStack gap={4} width="100%">
-                <Heading level={2}>Tạo tài khoản SSO mới</Heading>
-                <form onSubmit={handleCreateUser} {...stylex.props(ssoStyles.form)}>
+        {/* USERS */}
+        {!loading && tab === 'users' ? (
+          <div role="tabpanel" aria-labelledby="sso-tab-users" style={{ width: '100%' }}>
+            <VStack gap={4} width="100%">
+              <div {...stylex.props(ssoStyles.rowBetween)}>
+                <Heading level={2}>Tài khoản SSO ({users.length})</Heading>
+                <HStack gap={2}>
                   <TextInput
-                    id="u-email"
-                    type="email"
-                    label="Email"
-                    isRequired
-                    width="100%"
-                    value={newUserEmail}
-                    onChange={(v) => setNewUserEmail(v)}
+                    id="filter-users"
+                    label="Tìm tài khoản"
+                    isLabelHidden
+                    placeholder="Tìm theo tên hoặc email…"
+                    value={userQuery}
+                    onChange={(v) => setUserQuery(v)}
                   />
-                  <TextInput
-                    id="u-name"
-                    label="Họ và tên"
-                    isRequired
-                    width="100%"
-                    value={newUserName}
-                    onChange={(v) => setNewUserName(v)}
+                  <Button
+                    variant="primary"
+                    icon={<Plus size={15} aria-hidden="true" />}
+                    label="Tạo tài khoản"
+                    onClick={() => setUserModalOpen(true)}
                   />
-                  <TextInput
-                    id="u-pw"
-                    type="password"
-                    label="Mật khẩu khởi tạo (tối thiểu 8 ký tự)"
-                    isRequired
-                    width="100%"
-                    value={newUserPassword}
-                    onChange={(v) => setNewUserPassword(v)}
-                  />
-                  <CheckboxInput
-                    label="Cấp quyền quản trị viên SSO (SSO Admin)"
-                    value={newUserAdmin}
-                    onChange={(checked) => setNewUserAdmin(checked)}
-                  />
-                  <Button type="submit" variant="primary" label="Tạo tài khoản" />
-                </form>
-              </VStack>
-            </Card>
+                </HStack>
+              </div>
 
-            <Card padding={5} elevation="low">
-              <section
+              <div
                 tabIndex={0}
                 role="region"
                 aria-label="Danh sách tài khoản SSO"
-                {...stylex.props(ssoStyles.tableWrap)}
+                className="sso-table-wrap"
               >
-                <table {...stylex.props(ssoStyles.table)}>
+                <table className="sso-table">
                   <thead>
                     <tr>
-                      <th {...stylex.props(ssoStyles.th)}>Tài khoản</th>
-                      <th {...stylex.props(ssoStyles.th)}>MFA</th>
-                      <th {...stylex.props(ssoStyles.th)}>Trạng thái</th>
-                      <th {...stylex.props(ssoStyles.th)}>Thao tác</th>
+                      <th>Tài khoản</th>
+                      <th>MFA</th>
+                      <th>Trạng thái</th>
+                      <th>Thao tác</th>
                     </tr>
                   </thead>
                   <tbody>
-                    {users.map((u) => (
-                      <tr key={u.id}>
-                        <td {...stylex.props(ssoStyles.td)}>
-                          <strong>{u.name}</strong> {u.isAdmin ? '(Admin)' : ''}
-                          <br />
-                          <Text type="supporting" color="secondary">
-                            {u.email}
-                          </Text>
-                        </td>
-                        <td {...stylex.props(ssoStyles.td)}>{u.mfaEnabled ? 'Bật' : 'Tắt'}</td>
-                        <td {...stylex.props(ssoStyles.td)}>
-                          {u.status === 'ACTIVE' ? 'Hoạt động' : 'Tạm khóa'}
-                        </td>
-                        <td {...stylex.props(ssoStyles.td)}>
-                          <Button
-                            size="sm"
-                            variant="secondary"
-                            label={u.status === 'ACTIVE' ? 'Tạm khóa' : 'Mở khóa'}
-                            onClick={() => toggleUserStatus(u)}
-                          />
-                        </td>
+                    {filteredUsers.length === 0 ? (
+                      <tr>
+                        <td colSpan={4}>Không có tài khoản phù hợp.</td>
                       </tr>
-                    ))}
+                    ) : (
+                      filteredUsers.map((u) => (
+                        <tr key={u.id}>
+                          <td>
+                            <Text weight="semibold">
+                              {u.name} {u.isAdmin ? '(Admin)' : ''}
+                            </Text>
+                            <br />
+                            <Text type="supporting" color="secondary">{u.email}</Text>
+                          </td>
+                          <td>
+                            <span
+                              {...stylex.props(
+                                ssoStyles.statusBadge,
+                                u.mfaEnabled ? ssoStyles.statusOk : ssoStyles.statusWarn,
+                              )}
+                            >
+                              {u.mfaEnabled ? 'Đã bật MFA' : 'Chưa bật'}
+                            </span>
+                          </td>
+                          <td>
+                            <span
+                              {...stylex.props(
+                                ssoStyles.statusBadge,
+                                u.status === 'ACTIVE' ? ssoStyles.statusOk : ssoStyles.statusDanger,
+                              )}
+                            >
+                              {u.status === 'ACTIVE' ? 'Hoạt động' : 'Tạm khóa'}
+                            </span>
+                          </td>
+                          <td>
+                            <Button
+                              size="sm"
+                              variant="secondary"
+                              label={u.status === 'ACTIVE' ? 'Tạm khóa' : 'Mở khóa'}
+                              onClick={() => void toggleUserStatus(u)}
+                            />
+                          </td>
+                        </tr>
+                      ))
+                    )}
                   </tbody>
                 </table>
-              </section>
-            </Card>
-          </VStack>
+              </div>
+            </VStack>
+          </div>
         ) : null}
 
-        {tab === 'sessions' ? (
-          <Card padding={5} elevation="low">
-            <section
-              tabIndex={0}
-              role="region"
-              aria-label="Danh sách phiên SSO đang hoạt động"
-              {...stylex.props(ssoStyles.tableWrap)}
-            >
-              <table {...stylex.props(ssoStyles.table)}>
-                <thead>
-                  <tr>
-                    <th {...stylex.props(ssoStyles.th)}>Người dùng</th>
-                    <th {...stylex.props(ssoStyles.th)}>IP / Thiết bị</th>
-                    <th {...stylex.props(ssoStyles.th)}>Thời gian</th>
-                    <th {...stylex.props(ssoStyles.th)}>Thao tác</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {sessions.map((s) => (
-                    <tr key={s.id}>
-                      <td {...stylex.props(ssoStyles.td)}>
-                        <strong>{s.user.name}</strong>
-                        <br />
-                        <Text type="supporting" color="secondary">
-                          {s.user.email}
-                        </Text>
-                      </td>
-                      <td {...stylex.props(ssoStyles.td)}>
-                        {s.ipAddress ?? '—'} · {s.userAgent ?? '—'}
-                      </td>
-                      <td {...stylex.props(ssoStyles.td)}>
-                        {new Date(s.createdAt).toLocaleString('vi-VN')}
-                      </td>
-                      <td {...stylex.props(ssoStyles.td)}>
-                        <Button
-                          size="sm"
-                          variant="secondary"
-                          label="Thu hồi"
-                          onClick={() => revokeAdminSession(s.id)}
-                        />
-                      </td>
+        {/* SESSIONS */}
+        {!loading && tab === 'sessions' ? (
+          <div role="tabpanel" aria-labelledby="sso-tab-sessions" style={{ width: '100%' }}>
+            <VStack gap={3} width="100%">
+              <Heading level={2}>Phiên SSO đang hoạt động ({sessions.length})</Heading>
+              <div
+                tabIndex={0}
+                role="region"
+                aria-label="Danh sách phiên SSO đang hoạt động"
+                className="sso-table-wrap"
+              >
+                <table className="sso-table">
+                  <thead>
+                    <tr>
+                      <th>Người dùng</th>
+                      <th>IP / Thiết bị</th>
+                      <th>Thời gian</th>
+                      <th>Thao tác</th>
                     </tr>
-                  ))}
-                </tbody>
-              </table>
-            </section>
-          </Card>
+                  </thead>
+                  <tbody>
+                    {sessions.length === 0 ? (
+                      <tr>
+                        <td colSpan={4}>Không có phiên nào đang hoạt động.</td>
+                      </tr>
+                    ) : (
+                      sessions.map((s) => (
+                        <tr key={s.id}>
+                          <td>
+                            <Text weight="semibold">{s.user.name}</Text>
+                            <br />
+                            <Text type="supporting" color="secondary">{s.user.email}</Text>
+                          </td>
+                          <td>
+                            {s.ipAddress ?? '—'} · {s.userAgent ?? '—'}
+                          </td>
+                          <td>{new Date(s.createdAt).toLocaleString('vi-VN')}</td>
+                          <td>
+                            <Button
+                              size="sm"
+                              variant="secondary"
+                              label="Thu hồi"
+                              onClick={() => void revokeAdminSession(s.id)}
+                            />
+                          </td>
+                        </tr>
+                      ))
+                    )}
+                  </tbody>
+                </table>
+              </div>
+            </VStack>
+          </div>
         ) : null}
 
-        {tab === 'keys' ? (
-          <Card padding={5} elevation="low">
+        {/* SIGNING KEYS */}
+        {!loading && tab === 'keys' ? (
+          <div role="tabpanel" aria-labelledby="sso-tab-keys" style={{ width: '100%' }}>
             <VStack gap={4} width="100%">
-              <Heading level={2}>Quản lý Khóa ký RS256 (KMS Envelope + JWKS Rotation)</Heading>
-              <Text color="secondary">
-                Private key được mã hóa AES-256-GCM bằng KMS Master Key ngoài DB. Thao tác xoay khóa yêu cầu Step-Up Auth.
-              </Text>
-              <HStack gap={2}>
-                <Button
-                  variant="primary"
-                  icon={<RefreshCw size={16} aria-hidden="true" />}
-                  label="Xoay khóa tiêu chuẩn (K1 → K2)"
-                  onClick={() => handleRotateKey(false)}
-                />
-                <Button
-                  variant="secondary"
-                  icon={<ShieldAlert size={16} aria-hidden="true" />}
-                  label="Xoay khóa KHẨN CẤP"
-                  onClick={() => handleRotateKey(true)}
-                />
-              </HStack>
-              <section
+              <div {...stylex.props(ssoStyles.rowBetween)}>
+                <VStack gap={1}>
+                  <Heading level={2}>Khóa ký RS256 (KMS Envelope + JWKS Rotation)</Heading>
+                  <Text type="supporting" color="secondary">
+                    Private key được mã hóa AES-256-GCM bằng KMS Master Key ngoài DB. Thao tác xoay khóa yêu cầu Step-Up Auth.
+                  </Text>
+                </VStack>
+                <HStack gap={2}>
+                  <Button
+                    variant="primary"
+                    icon={<RefreshCw size={15} aria-hidden="true" />}
+                    label="Xoay khóa tiêu chuẩn"
+                    onClick={() => void handleRotateKey(false)}
+                  />
+                  <Button
+                    variant="secondary"
+                    icon={<ShieldAlert size={15} aria-hidden="true" />}
+                    label="Xoay khóa KHẨN CẤP"
+                    onClick={() =>
+                      setConfirmState({
+                        title: 'Xoay khóa ký KHẨN CẤP?',
+                        description: 'Toàn bộ khóa cũ sẽ bị thu hồi ngay khỏi JWKS, các token đã ký bằng khóa cũ sẽ bị từ chối tức thì trên mọi ứng dụng.',
+                        confirmLabel: 'Xác nhận xoay khẩn cấp',
+                        onConfirm: () => handleRotateKey(true),
+                      })
+                    }
+                  />
+                </HStack>
+              </div>
+              <div
                 tabIndex={0}
                 role="region"
                 aria-label="Danh sách khóa ký RS256"
-                {...stylex.props(ssoStyles.tableWrap)}
+                className="sso-table-wrap"
               >
-                <table {...stylex.props(ssoStyles.table)}>
+                <table className="sso-table">
                   <thead>
                     <tr>
-                      <th {...stylex.props(ssoStyles.th)}>Key ID (kid)</th>
-                      <th {...stylex.props(ssoStyles.th)}>Thuật toán</th>
-                      <th {...stylex.props(ssoStyles.th)}>Vai trò</th>
+                      <th>Key ID (kid)</th>
+                      <th>Thuật toán</th>
+                      <th>Vai trò</th>
                     </tr>
                   </thead>
                   <tbody>
                     {keys.map((k) => (
                       <tr key={k.kid}>
-                        <td {...stylex.props(ssoStyles.td)}>
-                          <code>{k.kid}</code>
-                        </td>
-                        <td {...stylex.props(ssoStyles.td)}>{k.alg ?? 'RS256'}</td>
-                        <td {...stylex.props(ssoStyles.td)}>
-                          {k.primary ? 'Khóa ký chính (Primary)' : 'Khóa chuyển tiếp (Verify-only)'}
+                        <td><code {...stylex.props(ssoStyles.codeInline)}>{k.kid}</code></td>
+                        <td>{k.alg ?? 'RS256'}</td>
+                        <td>
+                          <span {...stylex.props(ssoStyles.statusBadge, k.primary ? ssoStyles.statusOk : undefined)}>
+                            {k.primary ? 'Khóa ký chính (Primary)' : 'Khóa chuyển tiếp (Verify-only)'}
+                          </span>
                         </td>
                       </tr>
                     ))}
                   </tbody>
                 </table>
-              </section>
+              </div>
             </VStack>
-          </Card>
+          </div>
         ) : null}
 
-        {tab === 'review' ? (
-          <Card padding={5} elevation="low">
+        {/* ACCESS REVIEW */}
+        {!loading && tab === 'review' ? (
+          <div role="tabpanel" aria-labelledby="sso-tab-review" style={{ width: '100%' }}>
             <VStack gap={3} width="100%">
               <Heading level={2}>Rà soát quyền truy cập định kỳ (Access Review)</Heading>
-              <section
+              <div
                 tabIndex={0}
                 role="region"
                 aria-label="Bảng rà soát quyền truy cập người dùng"
-                {...stylex.props(ssoStyles.tableWrap)}
+                className="sso-table-wrap"
               >
-                <table {...stylex.props(ssoStyles.table)}>
+                <table className="sso-table">
                   <thead>
                     <tr>
-                      <th {...stylex.props(ssoStyles.th)}>Người dùng</th>
-                      <th {...stylex.props(ssoStyles.th)}>Vai trò SSO</th>
-                      <th {...stylex.props(ssoStyles.th)}>MFA</th>
-                      <th {...stylex.props(ssoStyles.th)}>Ứng dụng đã cấp quyền</th>
-                      <th {...stylex.props(ssoStyles.th)}>Phiên hoạt động</th>
+                      <th>Người dùng</th>
+                      <th>Vai trò SSO</th>
+                      <th>MFA</th>
+                      <th>Ứng dụng đã cấp quyền</th>
+                      <th>Phiên hoạt động</th>
                     </tr>
                   </thead>
                   <tbody>
                     {accessReview.map((r) => (
                       <tr key={r.id}>
-                        <td {...stylex.props(ssoStyles.td)}>
-                          <strong>{r.name}</strong>
+                        <td>
+                          <Text weight="semibold">{r.name}</Text>
                           <br />
                           <Text type="supporting" color="secondary">{r.email}</Text>
                         </td>
-                        <td {...stylex.props(ssoStyles.td)}><code>{r.ssoRole}</code></td>
-                        <td {...stylex.props(ssoStyles.td)}>{r.mfaEnabled ? 'Bật' : 'Tắt'}</td>
-                        <td {...stylex.props(ssoStyles.td)}>
+                        <td><code {...stylex.props(ssoStyles.codeInline)}>{r.ssoRole}</code></td>
+                        <td>{r.mfaEnabled ? 'Bật' : 'Tắt'}</td>
+                        <td>
                           {r.grantedApps.length > 0
                             ? r.grantedApps.map((a) => a.clientId).join(', ')
                             : 'Chưa có'}
                         </td>
-                        <td {...stylex.props(ssoStyles.td)}>{r.activeSessionCount}</td>
+                        <td>{r.activeSessionCount}</td>
                       </tr>
                     ))}
                   </tbody>
                 </table>
-              </section>
+              </div>
             </VStack>
-          </Card>
+          </div>
         ) : null}
 
-        {tab === 'integrations' ? (
-          <VStack gap={5} width="100%">
-            <Card padding={5} elevation="low">
-              <VStack gap={4} width="100%">
-                <Heading level={2}>SCIM 2.0 Provisioning Tokens (Multi-Tenant)</Heading>
-                <form onSubmit={handleCreateScimToken} {...stylex.props(ssoStyles.form)}>
-                  <TextInput
-                    id="scim-name"
-                    label="Tên SCIM Token"
-                    placeholder="VD: HRIS Joiner/Mover/Leaver Sync"
-                    isRequired
-                    width="100%"
-                    value={scimTokenName}
-                    onChange={(v) => setScimTokenName(v)}
-                  />
-                  <Button type="submit" variant="primary" label="Tạo SCIM Token (cần Step-Up)" />
-                </form>
-                <section
-                  tabIndex={0}
-                  role="region"
-                  aria-label="Danh sách SCIM Tokens"
-                  {...stylex.props(ssoStyles.tableWrap)}
-                >
-                  <table {...stylex.props(ssoStyles.table)}>
-                    <thead>
-                      <tr>
-                        <th {...stylex.props(ssoStyles.th)}>Tên / Prefix</th>
-                        <th {...stylex.props(ssoStyles.th)}>Trạng thái</th>
-                        <th {...stylex.props(ssoStyles.th)}>Lần dùng gần nhất</th>
-                        <th {...stylex.props(ssoStyles.th)}>Thao tác</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {scimTokens.map((t) => (
-                        <tr key={t.id}>
-                          <td {...stylex.props(ssoStyles.td)}>
-                            <strong>{t.name}</strong> (<code>{t.prefix}…</code>)
-                          </td>
-                          <td {...stylex.props(ssoStyles.td)}>{t.active ? 'Hoạt động' : 'Đã thu hồi'}</td>
-                          <td {...stylex.props(ssoStyles.td)}>
-                            {t.lastUsedAt ? new Date(t.lastUsedAt).toLocaleString('vi-VN') : '—'}
-                          </td>
-                          <td {...stylex.props(ssoStyles.td)}>
-                            {t.active ? (
-                              <Button
-                                size="sm"
-                                variant="secondary"
-                                label="Thu hồi"
-                                onClick={() => handleRevokeScimToken(t.id)}
-                              />
-                            ) : null}
-                          </td>
+        {/* SCIM & WEBHOOKS */}
+        {!loading && tab === 'integrations' ? (
+          <div role="tabpanel" aria-labelledby="sso-tab-integrations" style={{ width: '100%' }}>
+            <VStack gap={5} width="100%">
+              <Card padding={5} elevation="low">
+                <VStack gap={4} width="100%">
+                  <Heading level={2}>SCIM 2.0 Provisioning Tokens</Heading>
+                  <form onSubmit={handleCreateScimToken} {...stylex.props(ssoStyles.form)}>
+                    <TextInput
+                      id="scim-name"
+                      label="Tên SCIM Token"
+                      placeholder="VD: HRIS Joiner/Mover/Leaver Sync"
+                      isRequired
+                      width="100%"
+                      value={scimTokenName}
+                      onChange={(v) => setScimTokenName(v)}
+                    />
+                    <HStack gap={2}>
+                      <Button type="submit" variant="primary" label="Tạo SCIM Token (cần Step-Up)" />
+                    </HStack>
+                  </form>
+                  <div tabIndex={0} role="region" aria-label="Danh sách SCIM Tokens" className="sso-table-wrap">
+                    <table className="sso-table">
+                      <thead>
+                        <tr>
+                          <th>Tên / Prefix</th>
+                          <th>Trạng thái</th>
+                          <th>Lần dùng gần nhất</th>
+                          <th>Thao tác</th>
                         </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </section>
-              </VStack>
-            </Card>
+                      </thead>
+                      <tbody>
+                        {scimTokens.length === 0 ? (
+                          <tr>
+                            <td colSpan={4}>Chưa có SCIM Token nào.</td>
+                          </tr>
+                        ) : (
+                          scimTokens.map((t) => (
+                            <tr key={t.id}>
+                              <td>
+                                <strong>{t.name}</strong> (<code {...stylex.props(ssoStyles.codeInline)}>{t.prefix}…</code>)
+                              </td>
+                              <td>{t.active ? 'Hoạt động' : 'Đã thu hồi'}</td>
+                              <td>{t.lastUsedAt ? new Date(t.lastUsedAt).toLocaleString('vi-VN') : '—'}</td>
+                              <td>
+                                {t.active ? (
+                                  <Button
+                                    size="sm"
+                                    variant="secondary"
+                                    label="Thu hồi"
+                                    onClick={() => void handleRevokeScimToken(t.id)}
+                                  />
+                                ) : null}
+                              </td>
+                            </tr>
+                          ))
+                        )}
+                      </tbody>
+                    </table>
+                  </div>
+                </VStack>
+              </Card>
 
-            <Card padding={5} elevation="low">
-              <VStack gap={4} width="100%">
-                <Heading level={2}>Security & Lifecycle Webhooks (HMAC-SHA256)</Heading>
-                <form onSubmit={handleCreateWebhook} {...stylex.props(ssoStyles.form)}>
-                  <TextInput
-                    id="wh-name"
-                    label="Tên Webhook"
-                    placeholder="VD: SIEM Alert Receiver"
-                    isRequired
-                    width="100%"
-                    value={webhookName}
-                    onChange={(v) => setWebhookName(v)}
-                  />
-                  <TextInput
-                    id="wh-url"
-                    label="HTTPS Endpoint URL (chống SSRF)"
-                    placeholder="https://siem.congty.vn/hooks/sso"
-                    isRequired
-                    width="100%"
-                    value={webhookUrl}
-                    onChange={(v) => setWebhookUrl(v)}
-                  />
-                  <Button type="submit" variant="primary" label="Đăng ký Webhook" />
-                </form>
-                <section
-                  tabIndex={0}
-                  role="region"
-                  aria-label="Danh sách Webhooks"
-                  {...stylex.props(ssoStyles.tableWrap)}
-                >
-                  <table {...stylex.props(ssoStyles.table)}>
-                    <thead>
-                      <tr>
-                        <th {...stylex.props(ssoStyles.th)}>Tên</th>
-                        <th {...stylex.props(ssoStyles.th)}>URL</th>
-                        <th {...stylex.props(ssoStyles.th)}>Thao tác</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {webhooks.map((w) => (
-                        <tr key={w.id}>
-                          <td {...stylex.props(ssoStyles.td)}><strong>{w.name}</strong></td>
-                          <td {...stylex.props(ssoStyles.td)}><code>{w.url}</code></td>
-                          <td {...stylex.props(ssoStyles.td)}>
-                            <Button
-                              size="sm"
-                              variant="secondary"
-                              icon={<Trash2 size={14} aria-hidden="true" />}
-                              label="Xóa"
-                              onClick={() => handleDeleteWebhook(w.id)}
-                            />
-                          </td>
+              <Card padding={5} elevation="low">
+                <VStack gap={4} width="100%">
+                  <Heading level={2}>Security & Lifecycle Webhooks (HMAC-SHA256)</Heading>
+                  <form onSubmit={handleCreateWebhook} {...stylex.props(ssoStyles.form)}>
+                    <div {...stylex.props(ssoStyles.formGrid2)}>
+                      <TextInput
+                        id="wh-name"
+                        label="Tên Webhook"
+                        placeholder="VD: SIEM Alert Receiver"
+                        isRequired
+                        width="100%"
+                        value={webhookName}
+                        onChange={(v) => setWebhookName(v)}
+                      />
+                      <TextInput
+                        id="wh-url"
+                        label="HTTPS Endpoint URL (chống SSRF)"
+                        placeholder="https://siem.congty.vn/hooks/sso"
+                        isRequired
+                        width="100%"
+                        value={webhookUrl}
+                        onChange={(v) => setWebhookUrl(v)}
+                      />
+                    </div>
+                    <HStack gap={2}>
+                      <Button type="submit" variant="primary" label="Đăng ký Webhook" />
+                    </HStack>
+                  </form>
+                  <div tabIndex={0} role="region" aria-label="Danh sách Webhooks" className="sso-table-wrap">
+                    <table className="sso-table">
+                      <thead>
+                        <tr>
+                          <th>Tên</th>
+                          <th>URL</th>
+                          <th>Thao tác</th>
                         </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </section>
-              </VStack>
-            </Card>
-          </VStack>
+                      </thead>
+                      <tbody>
+                        {webhooks.length === 0 ? (
+                          <tr>
+                            <td colSpan={3}>Chưa có Webhook nào được đăng ký.</td>
+                          </tr>
+                        ) : (
+                          webhooks.map((w) => (
+                            <tr key={w.id}>
+                              <td><strong>{w.name}</strong></td>
+                              <td><code {...stylex.props(ssoStyles.codeInline)}>{w.url}</code></td>
+                              <td>
+                                <Button
+                                  size="sm"
+                                  variant="secondary"
+                                  icon={<Trash2 size={14} aria-hidden="true" />}
+                                  label="Xóa"
+                                  onClick={() => void handleDeleteWebhook(w.id)}
+                                />
+                              </td>
+                            </tr>
+                          ))
+                        )}
+                      </tbody>
+                    </table>
+                  </div>
+                </VStack>
+              </Card>
+            </VStack>
+          </div>
         ) : null}
 
-        {tab === 'audit' ? (
-          <Card padding={5} elevation="low">
+        {/* AUDIT LOGS */}
+        {!loading && tab === 'audit' ? (
+          <div role="tabpanel" aria-labelledby="sso-tab-audit" style={{ width: '100%' }}>
             <VStack gap={3} width="100%">
-              <section {...stylex.props(ssoStyles.rowBetween)}>
+              <div {...stylex.props(ssoStyles.rowBetween)}>
                 <Heading level={2}>Nhật ký bảo mật (Hash-Chain chống sửa/xóa)</Heading>
                 <HStack gap={2}>
                   <Button
@@ -1083,51 +1440,359 @@ export default function AdminPortalPage() {
                     size="sm"
                     icon={<ShieldCheck size={14} aria-hidden="true" />}
                     label="Kiểm tra toàn vẹn Hash-Chain"
-                    onClick={handleVerifyAuditChain}
+                    onClick={() => void handleVerifyAuditChain()}
                   />
                 </HStack>
-              </section>
-              <section
-                tabIndex={0}
-                role="region"
-                aria-label="Nhật ký bảo mật SSO"
-                {...stylex.props(ssoStyles.tableWrap)}
-              >
-                <table {...stylex.props(ssoStyles.table)}>
+              </div>
+              <div tabIndex={0} role="region" aria-label="Nhật ký bảo mật SSO" className="sso-table-wrap">
+                <table className="sso-table">
                   <thead>
                     <tr>
-                      <th {...stylex.props(ssoStyles.th)}>Thời gian</th>
-                      <th {...stylex.props(ssoStyles.th)}>Mức độ</th>
-                      <th {...stylex.props(ssoStyles.th)}>Hành động</th>
-                      <th {...stylex.props(ssoStyles.th)}>Người thực hiện</th>
-                      <th {...stylex.props(ssoStyles.th)}>Đối tượng / IP</th>
+                      <th>Thời gian</th>
+                      <th>Mức độ</th>
+                      <th>Hành động</th>
+                      <th>Người thực hiện</th>
+                      <th>Đối tượng / IP</th>
                     </tr>
                   </thead>
                   <tbody>
                     {auditLogs.map((log) => (
                       <tr key={log.id}>
-                        <td {...stylex.props(ssoStyles.td)}>
-                          {new Date(log.createdAt).toLocaleString('vi-VN')}
-                        </td>
-                        <td {...stylex.props(ssoStyles.td)}>
-                          <code>{log.severity ?? 'INFO'}</code>
-                        </td>
-                        <td {...stylex.props(ssoStyles.td)}>
-                          <code>{log.action}</code>
-                        </td>
-                        <td {...stylex.props(ssoStyles.td)}>{log.actorUser?.email ?? 'Hệ thống'}</td>
-                        <td {...stylex.props(ssoStyles.td)}>
+                        <td>{new Date(log.createdAt).toLocaleString('vi-VN')}</td>
+                        <td><code {...stylex.props(ssoStyles.codeInline)}>{log.severity ?? 'INFO'}</code></td>
+                        <td><code {...stylex.props(ssoStyles.codeInline)}>{log.action}</code></td>
+                        <td>{log.actorUser?.email ?? 'Hệ thống'}</td>
+                        <td>
                           {log.targetId ?? '—'} · {log.ipAddress ?? '—'}
                         </td>
                       </tr>
                     ))}
                   </tbody>
                 </table>
-              </section>
+              </div>
             </VStack>
-          </Card>
+          </div>
         ) : null}
       </VStack>
+
+      {/* CREATE / EDIT MULTI-APP CLIENT DIALOG */}
+      <SsoModalDialog
+        open={clientModalOpen}
+        title={clientForm.mode === 'create' ? 'Đăng ký ứng dụng mới (OIDC Client)' : `Chỉnh sửa ứng dụng ${clientForm.clientId}`}
+        onClose={() => setClientModalOpen(false)}
+      >
+        <form id="sso-client-form" onSubmit={handleSaveClient} {...stylex.props(ssoStyles.form)}>
+          <div {...stylex.props(ssoStyles.formGrid2)}>
+            <TextInput
+              id="c-name"
+              label="Tên ứng dụng"
+              placeholder="VD: Cổng ERP nội bộ"
+              isRequired
+              width="100%"
+              value={clientForm.name}
+              onChange={(v) => setClientForm((prev) => ({ ...prev, name: v }))}
+            />
+            <TextInput
+              id="c-id"
+              label="Client ID (để trống để tự sinh)"
+              placeholder="vd: erp-web"
+              isDisabled={clientForm.mode === 'edit'}
+              width="100%"
+              value={clientForm.clientId}
+              onChange={(v) => setClientForm((prev) => ({ ...prev, clientId: v }))}
+            />
+          </div>
+
+          <TextInput
+            id="c-desc"
+            label="Mô tả ngắn (tùy chọn)"
+            placeholder="Hiển thị trên màn hình đăng nhập / cấp quyền"
+            width="100%"
+            value={clientForm.description}
+            onChange={(v) => setClientForm((prev) => ({ ...prev, description: v }))}
+          />
+
+          <div {...stylex.props(ssoStyles.formGrid2)}>
+            <div {...stylex.props(ssoStyles.fieldGroup)}>
+              <label htmlFor="c-type" {...stylex.props(ssoStyles.fieldLabel)}>
+                Loại ứng dụng
+              </label>
+              <select
+                id="c-type"
+                className="sso-select"
+                disabled={clientForm.mode === 'edit'}
+                value={clientForm.confidential ? 'confidential' : 'public'}
+                onChange={(e) =>
+                  setClientForm((prev) => ({ ...prev, confidential: e.target.value === 'confidential' }))
+                }
+              >
+                <option value="confidential">Web Backend (Confidential — có Client Secret)</option>
+                <option value="public">SPA / Mobile App (Public — chỉ dùng PKCE S256)</option>
+              </select>
+            </div>
+
+            <div {...stylex.props(ssoStyles.fieldGroup)}>
+              <label htmlFor="c-mfa" {...stylex.props(ssoStyles.fieldLabel)}>
+                Chính sách MFA
+              </label>
+              <select
+                id="c-mfa"
+                className="sso-select"
+                value={clientForm.mfaPolicy}
+                onChange={(e) =>
+                  setClientForm((prev) => ({
+                    ...prev,
+                    mfaPolicy: e.target.value as 'NONE' | 'OPTIONAL' | 'REQUIRED',
+                  }))
+                }
+              >
+                <option value="OPTIONAL">Tùy chọn (OPTIONAL)</option>
+                <option value="REQUIRED">Bắt buộc MFA/Passkey (REQUIRED)</option>
+                <option value="NONE">Không yêu cầu (NONE)</option>
+              </select>
+            </div>
+          </div>
+
+          <div {...stylex.props(ssoStyles.fieldGroup)}>
+            <label htmlFor="c-redirects" {...stylex.props(ssoStyles.fieldLabel)}>
+              Redirect URIs (mỗi dòng 1 URI hoặc cách nhau bằng dấu phẩy) *
+            </label>
+            <textarea
+              id="c-redirects"
+              className="sso-textarea"
+              rows={3}
+              required
+              placeholder={'https://app.congty.vn/api/auth/callback\nhttp://localhost:3000/api/auth/callback'}
+              value={clientForm.redirectUris}
+              onChange={(e) => setClientForm((prev) => ({ ...prev, redirectUris: e.target.value }))}
+            />
+            <span {...stylex.props(ssoStyles.fieldHint)}>
+              Origin từ danh sách này được tự động cấp CORS cho `/oauth/token`, `/oauth/userinfo` và `/oauth/revoke`.
+            </span>
+          </div>
+
+          <div {...stylex.props(ssoStyles.fieldGroup)}>
+            <label htmlFor="c-logout" {...stylex.props(ssoStyles.fieldLabel)}>
+              Post-Logout Redirect URIs (tùy chọn)
+            </label>
+            <textarea
+              id="c-logout"
+              className="sso-textarea"
+              rows={2}
+              placeholder="https://app.congty.vn/login"
+              value={clientForm.postLogoutUris}
+              onChange={(e) => setClientForm((prev) => ({ ...prev, postLogoutUris: e.target.value }))}
+            />
+          </div>
+
+          <TextInput
+            id="c-backchannel"
+            label="Back-Channel Logout URI (tùy chọn, cho Single Logout)"
+            placeholder="https://api.app.congty.vn/auth/sso/backchannel-logout"
+            width="100%"
+            value={clientForm.backchannelUri}
+            onChange={(v) => setClientForm((prev) => ({ ...prev, backchannelUri: v }))}
+          />
+
+          <div {...stylex.props(ssoStyles.fieldGroup)}>
+            <span {...stylex.props(ssoStyles.fieldLabel)}>Phạm vi quyền (Allowed Scopes)</span>
+            <div {...stylex.props(ssoStyles.scopeGrid)}>
+              {ALL_SCOPES.map((sc) => {
+                const checked = sc === 'openid' || clientForm.allowedScopes.includes(sc);
+                return (
+                  <CheckboxInput
+                    key={sc}
+                    label={sc}
+                    value={checked}
+                    isDisabled={sc === 'openid'}
+                    onChange={(next) => {
+                      setClientForm((prev) => ({
+                        ...prev,
+                        allowedScopes: next
+                          ? Array.from(new Set([...prev.allowedScopes, sc]))
+                          : prev.allowedScopes.filter((item) => item !== sc),
+                      }));
+                    }}
+                  />
+                );
+              })}
+            </div>
+          </div>
+
+          <CheckboxInput
+            label="Ứng dụng nội bộ tin cậy (bỏ qua màn hình hỏi cấp quyền Consent)"
+            value={clientForm.trusted}
+            onChange={(checked) => setClientForm((prev) => ({ ...prev, trusted: checked }))}
+          />
+
+          {clientForm.mode === 'edit' ? (
+            <CheckboxInput
+              label="Ứng dụng đang hoạt động (tắt để tạm ngưng đăng nhập mới)"
+              value={clientForm.active}
+              onChange={(checked) => setClientForm((prev) => ({ ...prev, active: checked }))}
+            />
+          ) : null}
+
+          <div {...stylex.props(ssoStyles.rowBetween)}>
+            <span />
+            <HStack gap={2}>
+              <Button
+                type="button"
+                variant="secondary"
+                label="Hủy"
+                onClick={() => setClientModalOpen(false)}
+              />
+              <Button
+                type="submit"
+                variant="primary"
+                isDisabled={clientSaving}
+                label={
+                  clientSaving
+                    ? 'Đang lưu…'
+                    : clientForm.mode === 'create'
+                      ? 'Đăng ký ứng dụng'
+                      : 'Lưu thay đổi'
+                }
+              />
+            </HStack>
+          </div>
+        </form>
+      </SsoModalDialog>
+
+      {/* MULTI-APP OIDC INTEGRATION MODAL */}
+      <SsoModalDialog
+        open={Boolean(integrationClient)}
+        title={integrationClient ? `Tích hợp OIDC — ${integrationClient.name}` : 'Tích hợp OIDC'}
+        onClose={() => setIntegrationClient(null)}
+        footer={
+          <Button
+            type="button"
+            variant="primary"
+            label="Đóng"
+            onClick={() => setIntegrationClient(null)}
+          />
+        }
+      >
+        {integrationClient ? (
+          <VStack gap={4} width="100%">
+            <Text color="secondary">
+              Dùng các thông số chuẩn OpenID Connect 1.0 + PKCE S256 dưới đây để kết nối bất kỳ ứng dụng web, SPA hoặc mobile nào vào hệ thống SSO.
+            </Text>
+
+            <VStack gap={2} width="100%">
+              <Text weight="semibold">Endpoints dùng chung</Text>
+              <pre {...stylex.props(ssoStyles.monoBox)}>
+                {[
+                  `Issuer:                 ${publicIssuer}`,
+                  `Discovery URL:          ${publicIssuer}/.well-known/openid-configuration`,
+                  `Authorization Endpoint: ${publicIssuer}/oauth/authorize`,
+                  `Token Endpoint:         ${publicIssuer}/oauth/token`,
+                  `UserInfo Endpoint:      ${publicIssuer}/oauth/userinfo`,
+                  `JWKS URI:               ${publicIssuer}/.well-known/jwks.json`,
+                  `End Session (SLO):      ${publicIssuer}/oauth/logout`,
+                ].join('\n')}
+              </pre>
+            </VStack>
+
+            <VStack gap={2} width="100%">
+              <div {...stylex.props(ssoStyles.rowBetween)}>
+                <Text weight="semibold">Mẫu biến môi trường (.env)</Text>
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  icon={copiedKey === 'env' ? <Check size={14} aria-hidden="true" /> : <Copy size={14} aria-hidden="true" />}
+                  label={copiedKey === 'env' ? 'Đã sao chép' : 'Sao chép .env'}
+                  onClick={() =>
+                    void copyText('env', buildIntegrationEnvSnippet(integrationClient, discovery))
+                  }
+                />
+              </div>
+              <pre {...stylex.props(ssoStyles.monoBox)}>
+                {buildIntegrationEnvSnippet(integrationClient, discovery)}
+              </pre>
+            </VStack>
+          </VStack>
+        ) : null}
+      </SsoModalDialog>
+
+      {/* CREATE USER DIALOG */}
+      <SsoModalDialog
+        open={userModalOpen}
+        title="Tạo tài khoản SSO mới"
+        onClose={() => setUserModalOpen(false)}
+      >
+        <form onSubmit={handleCreateUser} {...stylex.props(ssoStyles.form)}>
+          <TextInput
+            id="u-email"
+            type="email"
+            label="Email"
+            isRequired
+            width="100%"
+            value={newUserEmail}
+            onChange={(v) => setNewUserEmail(v)}
+          />
+          <TextInput
+            id="u-name"
+            label="Họ và tên"
+            isRequired
+            width="100%"
+            value={newUserName}
+            onChange={(v) => setNewUserName(v)}
+          />
+          <TextInput
+            id="u-pw"
+            type="password"
+            label="Mật khẩu khởi tạo (tối thiểu 8 ký tự)"
+            isRequired
+            width="100%"
+            value={newUserPassword}
+            onChange={(v) => setNewUserPassword(v)}
+          />
+          <CheckboxInput
+            label="Cấp quyền quản trị viên SSO (SSO Admin)"
+            value={newUserAdmin}
+            onChange={(checked) => setNewUserAdmin(checked)}
+          />
+          <div {...stylex.props(ssoStyles.rowBetween)}>
+            <span />
+            <HStack gap={2}>
+              <Button type="button" variant="secondary" label="Hủy" onClick={() => setUserModalOpen(false)} />
+              <Button type="submit" variant="primary" label="Tạo tài khoản" />
+            </HStack>
+          </div>
+        </form>
+      </SsoModalDialog>
+
+      {/* DESTRUCTIVE CONFIRMATION DIALOG */}
+      <SsoModalDialog
+        open={Boolean(confirmState)}
+        title={confirmState?.title ?? 'Xác nhận thao tác'}
+        onClose={() => setConfirmState(null)}
+        footer={
+          confirmState ? (
+            <>
+              <Button
+                type="button"
+                variant="secondary"
+                label="Hủy"
+                onClick={() => setConfirmState(null)}
+              />
+              <Button
+                type="button"
+                variant="primary"
+                label={confirmState.confirmLabel}
+                onClick={() => {
+                  const action = confirmState.onConfirm;
+                  setConfirmState(null);
+                  void action();
+                }}
+              />
+            </>
+          ) : null
+        }
+      >
+        <Text color="secondary">{confirmState?.description}</Text>
+      </SsoModalDialog>
     </main>
   );
 }

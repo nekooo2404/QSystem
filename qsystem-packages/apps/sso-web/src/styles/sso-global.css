@@ -1,0 +1,203 @@
+:root {
+  --sso-surface: var(--astryx-bg-surface, #ffffff);
+  --sso-surface-subtle: var(--astryx-bg-subtle, #f7f7f8);
+  --sso-border: var(--astryx-border-subtle, #e4e4e7);
+  --sso-text: var(--astryx-text-primary, #18181b);
+  --sso-text-muted: var(--astryx-text-secondary, #52525b);
+  --sso-accent: var(--astryx-color-primary, #18181b);
+  --sso-danger: #b91c1c;
+  --sso-success: #15803d;
+  --sso-warning: #a16207;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --sso-surface: var(--astryx-bg-surface, #141417);
+    --sso-surface-subtle: var(--astryx-bg-subtle, #1c1c21);
+    --sso-border: var(--astryx-border-subtle, #2e2e36);
+    --sso-text: var(--astryx-text-primary, #f4f4f5);
+    --sso-text-muted: var(--astryx-text-secondary, #a1a1aa);
+    --sso-accent: var(--astryx-color-primary, #f4f4f5);
+    --sso-danger: #f87171;
+    --sso-success: #4ade80;
+    --sso-warning: #facc15;
+  }
+}
+
+/* Native modal dialog scroll containment & backdrop (modern-web-guidance: dialog) */
+dialog.sso-dialog {
+  margin: auto;
+  padding: 0;
+  border: 1px solid var(--sso-border);
+  border-radius: 12px;
+  background: var(--sso-surface);
+  color: var(--sso-text);
+  width: min(640px, calc(100vw - 32px));
+  max-height: min(88vh, 820px);
+  box-shadow: 0 20px 50px rgba(0, 0, 0, 0.22);
+}
+
+dialog.sso-dialog[open] {
+  display: flex;
+  flex-direction: column;
+}
+
+dialog.sso-dialog:modal {
+  overscroll-behavior: contain;
+}
+
+dialog.sso-dialog::backdrop {
+  background: rgba(15, 15, 20, 0.48);
+  overflow: hidden;
+  overscroll-behavior: contain;
+}
+
+/* Single-row scrollable tablist with forced-colors-safe bottom indicator (modern-web-guidance: tabs) */
+.sso-tablist {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  overflow-x: auto;
+  flex-wrap: nowrap;
+  scroll-snap-type: inline proximity;
+  scrollbar-width: none;
+  border-bottom: 1px solid var(--sso-border);
+  -webkit-overflow-scrolling: touch;
+}
+
+.sso-tablist::-webkit-scrollbar {
+  display: none;
+}
+
+.sso-tab {
+  position: relative;
+  flex: none;
+  scroll-snap-align: start;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 42px;
+  padding: 10px 14px;
+  border: 0;
+  background: transparent;
+  color: var(--sso-text-muted);
+  font-size: 14px;
+  font-weight: 500;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.sso-tab:hover {
+  color: var(--sso-text);
+}
+
+.sso-tab:focus-visible {
+  outline: 2px solid var(--sso-accent);
+  outline-offset: -2px;
+  border-radius: 6px;
+}
+
+.sso-tab[aria-selected='true'] {
+  color: var(--sso-text);
+}
+
+.sso-tab[aria-selected='true']::after {
+  content: '';
+  position: absolute;
+  inset: auto 0 0 0;
+  border-block-end: 2px solid var(--sso-accent);
+}
+
+.sso-tab-count {
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: var(--sso-surface-subtle);
+  border: 1px solid var(--sso-border);
+  color: var(--sso-text-muted);
+}
+
+/* Responsive table with sticky header (modern-web-guidance: responsive-table) */
+.sso-table-wrap {
+  width: 100%;
+  overflow: auto;
+  max-block-size: min(560px, 75vh);
+  container-type: inline-size;
+  border: 1px solid var(--sso-border);
+  border-radius: 10px;
+  background: var(--sso-surface);
+}
+
+.sso-table-wrap:focus-visible {
+  outline: 2px solid var(--sso-accent);
+  outline-offset: 2px;
+}
+
+.sso-table {
+  width: 100%;
+  border-collapse: separate;
+  border-spacing: 0;
+  font-size: 14px;
+}
+
+.sso-table thead {
+  position: sticky;
+  inset-block-start: 0;
+  z-index: 1;
+}
+
+.sso-table th {
+  text-align: left;
+  padding: 10px 14px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--sso-text-muted);
+  background: var(--sso-surface-subtle);
+  border-bottom: 1px solid var(--sso-border);
+  white-space: nowrap;
+}
+
+.sso-table td {
+  padding: 12px 14px;
+  border-bottom: 1px solid var(--sso-border);
+  vertical-align: top;
+  font-variant-numeric: tabular-nums;
+}
+
+.sso-table tbody tr:last-child td {
+  border-bottom: 0;
+}
+
+.sso-select,
+.sso-textarea {
+  width: 100%;
+  padding: 8px 12px;
+  font-size: 14px;
+  font-family: inherit;
+  color: var(--sso-text);
+  background: var(--sso-surface);
+  border: 1px solid var(--sso-border);
+  border-radius: 8px;
+}
+
+.sso-textarea {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 13px;
+  resize: vertical;
+}
+
+.sso-select:focus-visible,
+.sso-textarea:focus-visible {
+  outline: 2px solid var(--sso-accent);
+  outline-offset: 1px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    scroll-behavior: auto !important;
+    transition-duration: 0.01ms !important;
+  }
+}

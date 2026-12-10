@@ -28,7 +28,47 @@ export function validateSsoRuntimeEnv(): void {
   }
 }
 
-export function applySsoHttpHardening(app: NestExpressApplication): void {
+const DYNAMIC_ORIGIN_CACHE_TTL_MS = 30_000;
+let dynamicOriginsCache: { origins: Set<string>; expiresAt: number } | null = null;
+
+export function invalidateDynamicClientOriginsCache(): void {
+  dynamicOriginsCache = null;
+}
+
+export function extractAllowedOriginsFromUris(uris: readonly string[]): string[] {
+  const out: string[] = [];
+  for (const raw of uris) {
+    try {
+      const parsed = new URL(raw.trim());
+      if (parsed.protocol === 'http:' || parsed.protocol === 'https:') {
+        out.push(parsed.origin.toLowerCase());
+      }
+    } catch {
+      // ignore malformed URI
+    }
+  }
+  return out;
+}
+
+export interface SsoHttpHardeningOptions {
+  resolveDynamicClientOrigins?: () => Promise<Set<string>>;
+}
+
+const PUBLIC_DISCOVERY_PATHS = new Set([
+  '/.well-known/openid-configuration',
+  '/.well-known/jwks.json',
+]);
+
+const OAUTH_TOKEN_CORS_PATHS = new Set([
+  '/oauth/token',
+  '/oauth/userinfo',
+  '/oauth/revoke',
+]);
+
+export function applySsoHttpHardening(
+  app: NestExpressApplication,
+  options?: SsoHttpHardeningOptions,
+): void {
   const cfg = getSsoConfig();
   const expressApp = app.getHttpAdapter().getInstance();
 
@@ -54,6 +94,54 @@ export function applySsoHttpHardening(app: NestExpressApplication): void {
     res.setHeader('Pragma', 'no-cache');
     if (process.env.NODE_ENV === 'production') {
       res.setHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
+    }
+    next();
+  });
+
+  // Multi-app OIDC CORS: public discovery/JWKS and token/userinfo/revoke for registered client origins
+  // (non-credentialed endpoints only — cookie-authenticated /sso/* remains strictly bound to cfg.corsOrigins).
+  app.use(async (req: ExpressRequest, res: ExpressResponse, next: NextFunction) => {
+    const path = (req.path || '').split('?')[0];
+    const reqOrigin = typeof req.headers.origin === 'string' ? req.headers.origin.trim() : '';
+
+    if (PUBLIC_DISCOVERY_PATHS.has(path)) {
+      res.setHeader('Access-Control-Allow-Origin', '*');
+      res.setHeader('Access-Control-Allow-Methods', 'GET, OPTIONS');
+      res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Accept');
+      if (req.method === 'OPTIONS') {
+        res.status(204).end();
+        return;
+      }
+      next();
+      return;
+    }
+
+    if (reqOrigin && OAUTH_TOKEN_CORS_PATHS.has(path)) {
+      const normalized = reqOrigin.toLowerCase();
+      const staticAllowed = new Set(cfg.corsOrigins.map((o) => o.toLowerCase()));
+      let allowed = staticAllowed.has(normalized);
+      if (!allowed && options?.resolveDynamicClientOrigins) {
+        const now = Date.now();
+        if (!dynamicOriginsCache || dynamicOriginsCache.expiresAt <= now) {
+          try {
+            const resolved = await options.resolveDynamicClientOrigins();
+            dynamicOriginsCache = { origins: resolved, expiresAt: now + DYNAMIC_ORIGIN_CACHE_TTL_MS };
+          } catch {
+            dynamicOriginsCache = { origins: new Set(), expiresAt: now + 5_000 };
+          }
+        }
+        allowed = dynamicOriginsCache.origins.has(normalized);
+      }
+      if (allowed) {
+        res.setHeader('Access-Control-Allow-Origin', reqOrigin);
+        res.setHeader('Vary', 'Origin');
+        res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
+        res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization, Accept');
+        if (req.method === 'OPTIONS') {
+          res.status(204).end();
+          return;
+        }
+      }
     }
     next();
   });

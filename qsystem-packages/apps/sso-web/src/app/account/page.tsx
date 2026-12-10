@@ -260,7 +260,7 @@ export default function AccountPage() {
       <VStack gap={5} width="100%">
         <section {...stylex.props(ssoStyles.rowBetween)}>
           <VStack gap={1}>
-            <Heading level={1}>Tài khoản QSystem SSO</Heading>
+            <Heading level={1}>Tài khoản SSO</Heading>
             <Text color="secondary">
               {user.name} · {user.email}
             </Text>
