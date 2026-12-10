@@ -25,7 +25,7 @@ interface FederationProvider {
 }
 
 interface PasskeyOptionsResponse {
-  challengeId: string;
+  txId: string;
   options: AuthOptionsJSON;
 }
 
@@ -94,7 +94,7 @@ export default function SsoLoginPage() {
     conditionalAbortRef.current?.abort();
     conditionalAbortRef.current = null;
 
-    let challengeId = '';
+    let txId = '';
     let rpId: string | undefined;
     let credentialId = '';
     try {
@@ -102,7 +102,7 @@ export default function SsoLoginPage() {
         method: 'POST',
         body: '{}',
       });
-      challengeId = init.challengeId;
+      txId = init.txId;
       rpId = init.options.rpId;
 
       const assertion = await startAuthentication(init.options);
@@ -110,7 +110,7 @@ export default function SsoLoginPage() {
 
       await ssoFetch('/sso/auth/passkey/verify', {
         method: 'POST',
-        body: JSON.stringify({ challengeId, response: assertion }),
+        body: JSON.stringify({ txId, response: assertion }),
       });
       await finishAfterAuth();
     } catch (err) {

@@ -31,9 +31,8 @@ interface SessionRow {
 
 interface PasskeyRow {
   id: string;
-  name: string;
-  deviceType: string | null;
-  backedUp: boolean;
+  deviceName: string | null;
+  transports: string[];
   lastUsedAt: string | null;
   createdAt: string;
 }
@@ -150,7 +149,7 @@ export default function AccountPage() {
     try {
       await ssoFetch('/sso/account/passkeys/register/verify', {
         method: 'POST',
-        body: JSON.stringify({ name: passkeyName.trim() || undefined, response: attestation }),
+        body: JSON.stringify({ deviceName: passkeyName.trim() || undefined, response: attestation }),
       });
       setPasskeyName('');
       setNotice({ type: 'success', message: 'Đã đăng ký Passkey (FIDO2) thành công.' });
@@ -343,7 +342,7 @@ export default function AccountPage() {
                   <thead>
                     <tr>
                       <th {...stylex.props(ssoStyles.th)}>Tên Passkey</th>
-                      <th {...stylex.props(ssoStyles.th)}>Đồng bộ</th>
+                      <th {...stylex.props(ssoStyles.th)}>Phương thức</th>
                       <th {...stylex.props(ssoStyles.th)}>Lần dùng gần nhất</th>
                       <th {...stylex.props(ssoStyles.th)}>Thao tác</th>
                     </tr>
@@ -352,10 +351,10 @@ export default function AccountPage() {
                     {passkeys.map((pk) => (
                       <tr key={pk.id}>
                         <td {...stylex.props(ssoStyles.td)}>
-                          <strong>{pk.name}</strong>
+                          <strong>{pk.deviceName ?? 'Passkey / Security Key'}</strong>
                         </td>
                         <td {...stylex.props(ssoStyles.td)}>
-                          {pk.backedUp ? 'Đồng bộ đám mây' : 'Thiết bị đơn lẻ'}
+                          {pk.transports?.length ? pk.transports.join(', ') : 'FIDO2 / WebAuthn'}
                         </td>
                         <td {...stylex.props(ssoStyles.td)}>
                           {pk.lastUsedAt ? new Date(pk.lastUsedAt).toLocaleString('vi-VN') : 'Chưa sử dụng'}
