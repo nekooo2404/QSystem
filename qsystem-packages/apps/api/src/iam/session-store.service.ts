@@ -7,14 +7,19 @@ export interface ActiveSessionRecord {
   role: string;
   authenticatedAt: string;
   expiresAt: string;
+  ssoSid?: string;
 }
 
 const SESSION_PREFIX = 'iam:sess:';
 const SESSION_REVOKED_PREFIX = 'iam:sess-revoked:';
 const USER_REVOKED_BEFORE_PREFIX = 'iam:user-revoked-before:';
+const LOGOUT_JTI_PREFIX = 'iam:sso-logout-jti:';
+const SSO_SID_REVOKED_PREFIX = 'iam:sso-sid-revoked:';
 
 const ACCESS_TTL_SECONDS = 15 * 60;
 const REVOCATION_TTL_SECONDS = 16 * 60;
+const DEFAULT_LOGOUT_JTI_TTL_SECONDS = 600;
+const MAX_FALLBACK_ENTRIES = 5_000;
 
 interface FallbackEntry {
   value: unknown;
@@ -56,9 +61,21 @@ export class SessionStoreService {
       await this.cache.set(key, value, ttlSeconds);
       return;
     }
+    const now = Date.now();
+    if (this.fallback.size >= MAX_FALLBACK_ENTRIES) {
+      for (const [k, entry] of this.fallback.entries()) {
+        if (entry.expiresAt <= now) {
+          this.fallback.delete(k);
+        }
+      }
+      if (this.fallback.size >= MAX_FALLBACK_ENTRIES) {
+        const oldest = this.fallback.keys().next().value;
+        if (oldest) this.fallback.delete(oldest);
+      }
+    }
     this.fallback.set(key, {
       value,
-      expiresAt: Date.now() + ttlSeconds * 1000,
+      expiresAt: now + ttlSeconds * 1000,
     });
   }
 
@@ -93,6 +110,8 @@ export class SessionStoreService {
     if (sid) {
       const revoked = await this.getKey<number>(`${SESSION_REVOKED_PREFIX}${sid}`);
       if (revoked) return true;
+      const ssoRevoked = await this.getKey<number>(`${SSO_SID_REVOKED_PREFIX}${sid}`);
+      if (ssoRevoked) return true;
     }
     const revokedBefore = await this.getKey<number>(`${USER_REVOKED_BEFORE_PREFIX}${userId}`);
     if (typeof revokedBefore === 'number') {
@@ -101,5 +120,35 @@ export class SessionStoreService {
       }
     }
     return false;
+  }
+
+  /**
+   * Replay guard for OIDC Back-Channel Logout `jti` claims (RFC 8962).
+   * Returns `true` the first time a `jti` is consumed, and `false` on replay.
+   */
+  async tryConsumeLogoutJti(
+    jti: string,
+    ttlSeconds = DEFAULT_LOGOUT_JTI_TTL_SECONDS,
+  ): Promise<boolean> {
+    const trimmed = jti?.trim();
+    if (!trimmed) return false;
+    const key = `${LOGOUT_JTI_PREFIX}${trimmed}`;
+    const existing = await this.getKey<number>(key);
+    if (existing) return false;
+    await this.setKey(key, 1, ttlSeconds);
+    return true;
+  }
+
+  async revokeSsoSid(sid: string, ttlSeconds = REVOCATION_TTL_SECONDS): Promise<void> {
+    const trimmed = sid?.trim();
+    if (!trimmed) return;
+    await this.setKey(`${SSO_SID_REVOKED_PREFIX}${trimmed}`, 1, ttlSeconds);
+  }
+
+  async isSsoSidRevoked(sid: string | undefined): Promise<boolean> {
+    const trimmed = sid?.trim();
+    if (!trimmed) return false;
+    const revoked = await this.getKey<number>(`${SSO_SID_REVOKED_PREFIX}${trimmed}`);
+    return Boolean(revoked);
   }
 }

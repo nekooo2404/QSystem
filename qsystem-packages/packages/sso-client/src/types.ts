@@ -31,6 +31,7 @@ export interface JwksDocument {
 
 export interface SsoClientConfig {
   issuer: string;
+  discoveryIssuer?: string;
   clientId: string;
   clientSecret?: string;
   redirectUri: string;
@@ -38,6 +39,9 @@ export interface SsoClientConfig {
   postLogoutRedirectUri?: string;
   clockToleranceSeconds?: number;
   cacheTtlMs?: number;
+  jwksRefreshCooldownMs?: number;
+  unknownKidTtlMs?: number;
+  staleWindowMs?: number;
   fetchImpl?: typeof fetch;
 }
 

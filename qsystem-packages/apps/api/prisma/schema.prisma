@@ -181,6 +181,7 @@ model User {
   calendarEvents              CalendarEvent[]            @relation("CalendarEventOwner")
   attendanceRecords           AttendanceRecord[]         @relation("AttendanceUser")
   createdTags                 Tag[]                      @relation("TagCreator")
+  ssoIdentityLinks            SsoIdentityLink[]          @relation("SsoIdentityLinkUser")
 
   @@index([status])
   @@index([departmentId])
@@ -2491,4 +2492,33 @@ model HrmDecision {
   user User @relation(fields:[userId], references:[id], onDelete:Restrict)
   @@index([userId, status])
   @@map("hrm_decisions")
+}
+
+model SsoIdentityLink {
+  id               String   @id @default(cuid())
+  issuer           String
+  subject          String
+  userId           String   @map("user_id")
+  tenantSlug       String   @map("tenant_slug")
+  lastEventVersion BigInt   @default(0) @map("last_event_version")
+  ssoDisabled      Boolean  @default(false) @map("sso_disabled")
+  createdAt        DateTime @default(now()) @map("created_at")
+  updatedAt        DateTime @updatedAt @map("updated_at")
+
+  user User @relation("SsoIdentityLinkUser", fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([issuer, subject])
+  @@index([userId])
+  @@index([tenantSlug])
+  @@map("sso_identity_links")
+}
+
+model SsoProcessedEvent {
+  eventId      String   @id @map("event_id")
+  issuer       String?
+  subject      String?
+  eventVersion BigInt   @default(0) @map("event_version")
+  processedAt  DateTime @default(now()) @map("processed_at")
+
+  @@map("sso_processed_events")
 }

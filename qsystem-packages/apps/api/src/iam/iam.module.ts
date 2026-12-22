@@ -6,6 +6,7 @@ import { IamService } from './iam.service';
 import { JwtAuthGuard } from './jwt-auth.guard';
 import { LoginRateLimiter } from './login-rate-limit';
 import { SessionStoreService } from './session-store.service';
+import { SsoLifecycleConsumer } from './sso-lifecycle.consumer';
 
 @Module({
   controllers: [IamController],
@@ -14,6 +15,7 @@ import { SessionStoreService } from './session-store.service';
     SessionStoreService,
     IamService,
     LoginRateLimiter,
+    SsoLifecycleConsumer,
     { provide: APP_GUARD, useClass: JwtAuthGuard },
   ],
   exports: [IamService, PrismaService, SessionStoreService],

@@ -12,8 +12,9 @@ function createSignedJwt(
   payload: Record<string, unknown>,
   privateKeyPem: string,
   kid = 'key-1',
+  extraHeader: Record<string, unknown> = {},
 ): string {
-  const header = base64UrlEncode(JSON.stringify({ alg: 'RS256', typ: 'JWT', kid }));
+  const header = base64UrlEncode(JSON.stringify({ alg: 'RS256', typ: 'JWT', kid, ...extraHeader }));
   const body = base64UrlEncode(JSON.stringify(payload));
   const input = `${header}.${body}`;
   const sig = sign('RSA-SHA256', Buffer.from(input, 'utf8'), privateKeyPem);
@@ -194,5 +195,133 @@ describe('@qsystem/sso-client', () => {
       privatePem,
     );
     await expect(client.verifyAccessToken(idToken)).rejects.toMatchObject({ code: 'TOKEN_SUBSTITUTION' });
+  });
+
+  it('prevents JWKS fetch storms on unknown kid floods via cooldown & negative cache, and fails closed on JWKS outage', async () => {
+    let jwksFetchCount = 0;
+    const baseFetch = createMockFetch();
+    const countingFetch = (async (input: string | URL | Request, init?: RequestInit) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+      if (url === `${issuer}/.well-known/jwks.json`) {
+        jwksFetchCount++;
+      }
+      return baseFetch(input, init);
+    }) as typeof fetch;
+
+    const client = new QSystemSsoClient({
+      issuer,
+      clientId: 'qsystem-web',
+      redirectUri: 'https://qsystem.test/auth/sso/callback',
+      fetchImpl: countingFetch,
+      jwksRefreshCooldownMs: 30_000,
+      unknownKidTtlMs: 60_000,
+      staleWindowMs: 30 * 60 * 1000,
+    });
+
+    const now = Math.floor(Date.now() / 1000);
+    // Warm cache with valid token
+    const validToken = createSignedJwt(
+      { iss: issuer, sub: 'u1', aud: 'qsystem-web', iat: now, exp: now + 300 },
+      privatePem,
+      'key-1',
+    );
+    await expect(client.verifyAccessToken(validToken, { expectedAudience: 'qsystem-web' })).resolves.toMatchObject({
+      sub: 'u1',
+    });
+    expect(jwksFetchCount).toBe(1);
+
+    // Flood 20 unknown kids -> cooldown & negative cache must block repeated JWKS fetches
+    for (let i = 0; i < 20; i++) {
+      const unknownToken = createSignedJwt(
+        { iss: issuer, sub: 'u1', aud: 'qsystem-web', iat: now, exp: now + 300 },
+        privatePem,
+        `unknown-kid-${i}`,
+      );
+      await expect(client.verifyAccessToken(unknownToken)).rejects.toMatchObject({ code: 'KEY_NOT_FOUND' });
+    }
+    // Must stay at 1 (no forced refetch during 30s cooldown after initial fetch)
+    expect(jwksFetchCount).toBe(1);
+
+    // Outage with NO cached JWKS fails closed with JWKS_FAILED
+    const outageFetch = (async (input: string | URL | Request, init?: RequestInit) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+      if (url === `${issuer}/.well-known/jwks.json`) {
+        return new Response('Service Unavailable', { status: 503 });
+      }
+      return baseFetch(input, init);
+    }) as typeof fetch;
+
+    const outageClient = new QSystemSsoClient({
+      issuer,
+      clientId: 'qsystem-web',
+      redirectUri: 'https://qsystem.test/auth/sso/callback',
+      fetchImpl: outageFetch,
+    });
+    await expect(outageClient.verifyAccessToken(validToken)).rejects.toMatchObject({ code: 'JWKS_FAILED' });
+  });
+
+  it('rejects ID tokens with typ=ID or nonce in verifyAccessToken, enforces expectedAudience, and requires jti on logout token', async () => {
+    const client = new QSystemSsoClient({
+      issuer,
+      clientId: 'qsystem-web',
+      redirectUri: 'https://qsystem.test/auth/sso/callback',
+      fetchImpl: createMockFetch(),
+    });
+    const now = Math.floor(Date.now() / 1000);
+
+    // Header typ=ID
+    const headerTypId = createSignedJwt(
+      { iss: issuer, sub: 'u1', aud: 'qsystem-web', iat: now, exp: now + 300 },
+      privatePem,
+      'key-1',
+      { typ: 'ID' },
+    );
+    await expect(
+      client.verifyAccessToken(headerTypId, { expectedAudience: 'qsystem-web' }),
+    ).rejects.toMatchObject({ code: 'TOKEN_SUBSTITUTION' });
+
+    // Payload typ=ID (Keycloak ID token format)
+    const payloadTypId = createSignedJwt(
+      { iss: issuer, sub: 'u1', aud: 'qsystem-web', typ: 'ID', iat: now, exp: now + 300 },
+      privatePem,
+    );
+    await expect(
+      client.verifyAccessToken(payloadTypId, { expectedAudience: 'qsystem-web' }),
+    ).rejects.toMatchObject({ code: 'TOKEN_SUBSTITUTION' });
+
+    // Nonce present in access token
+    const nonceToken = createSignedJwt(
+      { iss: issuer, sub: 'u1', aud: 'qsystem-web', nonce: 'oidc-nonce-1', iat: now, exp: now + 300 },
+      privatePem,
+    );
+    await expect(
+      client.verifyAccessToken(nonceToken, { expectedAudience: 'qsystem-web' }),
+    ).rejects.toMatchObject({ code: 'TOKEN_SUBSTITUTION' });
+
+    // Audience mismatch
+    const wrongAudToken = createSignedJwt(
+      { iss: issuer, sub: 'u1', aud: 'demo-crm', iat: now, exp: now + 300 },
+      privatePem,
+    );
+    await expect(
+      client.verifyAccessToken(wrongAudToken, { expectedAudience: 'qsystem-web' }),
+    ).rejects.toMatchObject({ code: 'INVALID_AUDIENCE' });
+
+    // Back-channel logout token missing jti
+    const logoutWithoutJti = createSignedJwt(
+      {
+        iss: issuer,
+        sub: 'sso-user-1',
+        sid: 'sid-1',
+        aud: 'qsystem-web',
+        iat: now,
+        exp: now + 120,
+        events: { 'http://schemas.openid.net/event/backchannel-logout': {} },
+      },
+      privatePem,
+    );
+    await expect(client.verifyBackchannelLogoutToken(logoutWithoutJti)).rejects.toMatchObject({
+      code: 'INVALID_LOGOUT_TOKEN',
+    });
   });
 });

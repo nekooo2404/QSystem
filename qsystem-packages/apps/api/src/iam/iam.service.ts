@@ -1,5 +1,6 @@
 import { Inject, Injectable, HttpException, HttpStatus, Optional } from '@nestjs/common';
-import type { Prisma, Role } from '@prisma/client';
+import { Prisma, type Role } from '@prisma/client';
+import { SsoClientError, type QSystemSsoClient } from '@qsystem/sso-client';
 import * as argon2 from 'argon2';
 import * as crypto from 'node:crypto';
 import * as jwt from 'jsonwebtoken';
@@ -8,6 +9,40 @@ import { PrismaService } from '../prisma/prisma.service';
 import { CSRF_COOKIE } from './csrf.util';
 import { listRolePermissions } from './policy-engine';
 import { SessionStoreService } from './session-store.service';
+import { getSsoClientFromEnv, getSsoTenantSlug } from './sso-oidc';
+
+export interface SsoIdentityLoginInput {
+  issuer: string;
+  subject: string;
+  email?: string;
+  name?: string;
+  avatarUrl?: string | null;
+  ssoSid?: string;
+  tenantSlug?: string;
+}
+
+export type SsoLifecycleEventType =
+  | 'USER_CREATED'
+  | 'USER_UPDATED'
+  | 'USER_DISABLED'
+  | 'USER_ENABLED'
+  | 'SESSION_REVOKED'
+  | 'TENANT_DISABLED'
+  | 'APP_DETACHED'
+  | string;
+
+export interface SsoLifecycleEvent {
+  eventId: string;
+  eventType: SsoLifecycleEventType;
+  eventVersion: number | bigint;
+  tenantId?: string;
+  tenantSlug: string;
+  issuer?: string;
+  subject?: string;
+  payload?: Record<string, unknown>;
+}
+
+export type SsoLifecycleApplyResult = 'PROCESSED' | 'IGNORED_DUPLICATE' | 'IGNORED_STALE';
 
 export interface RequestViewer {
   id: string;
@@ -659,6 +694,440 @@ export class IamService {
     await this.prisma.withIdentity(identity.id, (tx) => this.revokeChain(tx, identity.id));
     await this.sessions.revokeUserSessionsBefore(identity.id, Date.now());
     return true;
+  }
+
+  async tryConsumeLogoutJti(jti: string, ttlSeconds = 600): Promise<boolean> {
+    return this.sessions.tryConsumeLogoutJti(jti, ttlSeconds);
+  }
+
+  /**
+   * Enterprise SSO Proposal v2.3 identity login keyed on immutable `(issuer, subject)`.
+   * Never auto-grants application roles/permissions when `SSO_JIT_PROVISIONING !== 'true'`.
+   */
+  async completeSsoLoginByIdentity(
+    input: SsoIdentityLoginInput,
+    res: { cookie: (name: string, val: string, opts: Record<string, unknown>) => void },
+    remember = true,
+    deviceInfo: string | null = null,
+  ): Promise<{ accessToken: string; userId: string; role: RequestViewer['role'] }> {
+    const issuer = input.issuer?.trim().replace(/\/+$/, '');
+    const subject = input.subject?.trim();
+    if (!issuer || !subject) {
+      throw codedUnauthorized('SSO_IDENTITY_MISSING', 'SSO identity is missing issuer or subject');
+    }
+    const tenantSlug = input.tenantSlug?.trim() || getSsoTenantSlug();
+
+    let resolved: { id: string; role: RequestViewer['role'] };
+
+    const existingLink = await this.prisma.ssoIdentityLink.findUnique({
+      where: { issuer_subject: { issuer, subject } },
+      include: {
+        user: { select: { id: true, role: true, status: true } },
+      },
+    });
+
+    if (existingLink) {
+      if (existingLink.ssoDisabled || existingLink.user.status !== 'ACTIVE') {
+        throw error(
+          'SSO_USER_DISABLED',
+          'SSO account is disabled or inactive in QSystem',
+          HttpStatus.FORBIDDEN,
+        );
+      }
+      resolved = {
+        id: existingLink.user.id,
+        role: existingLink.user.role as RequestViewer['role'],
+      };
+    } else {
+      const normalizedEmail = input.email?.trim().toLowerCase();
+      const preProvisioned = normalizedEmail ? await this.lookupIdentity(normalizedEmail) : null;
+
+      if (preProvisioned) {
+        if (preProvisioned.status !== 'ACTIVE') {
+          throw error(
+            'SSO_USER_DISABLED',
+            'Account is disabled or inactive in QSystem',
+            HttpStatus.FORBIDDEN,
+          );
+        }
+        await this.prisma.ssoIdentityLink.create({
+          data: {
+            issuer,
+            subject,
+            userId: preProvisioned.id,
+            tenantSlug,
+            lastEventVersion: 0n,
+            ssoDisabled: false,
+          },
+        });
+        resolved = {
+          id: preProvisioned.id,
+          role: preProvisioned.role,
+        };
+      } else {
+        if (process.env.SSO_JIT_PROVISIONING !== 'true') {
+          throw error(
+            'SSO_USER_NOT_GRANTED',
+            'User has not been granted access to QSystem',
+            HttpStatus.FORBIDDEN,
+          );
+        }
+        if (!normalizedEmail) {
+          throw codedUnauthorized('SSO_EMAIL_MISSING', 'SSO identity is missing email for JIT provisioning');
+        }
+        const randomPasswordHash = await argon2.hash(crypto.randomBytes(32).toString('hex'), {
+          type: argon2.argon2id,
+        });
+        const createdUser = await this.prisma.user.create({
+          data: {
+            email: normalizedEmail,
+            name: input.name?.trim() || normalizedEmail.split('@')[0] || 'Nhân viên mới',
+            avatarUrl: input.avatarUrl ?? null,
+            passwordHash: randomPasswordHash,
+            role: 'EMPLOYEE',
+            status: 'ACTIVE',
+          },
+          select: { id: true, role: true },
+        });
+        await this.prisma.ssoIdentityLink.create({
+          data: {
+            issuer,
+            subject,
+            userId: createdUser.id,
+            tenantSlug,
+            lastEventVersion: 0n,
+            ssoDisabled: false,
+          },
+        });
+        resolved = {
+          id: createdUser.id,
+          role: createdUser.role as RequestViewer['role'],
+        };
+      }
+    }
+
+    const created = await this.prisma.withIdentity(resolved.id, (tx) =>
+      this.createRefreshToken(tx, resolved.id, remember, deviceInfo),
+    );
+    const { token: accessToken, issuedAtMs } = this.signAccess(
+      { id: resolved.id, role: resolved.role },
+      created.id,
+    );
+    await this.sessions.registerSession({
+      sid: created.id,
+      userId: resolved.id,
+      role: resolved.role,
+      authenticatedAt: new Date(issuedAtMs).toISOString(),
+      expiresAt: new Date(issuedAtMs + ACCESS_TTL_MS).toISOString(),
+      ...(input.ssoSid?.trim() ? { ssoSid: input.ssoSid.trim() } : {}),
+    });
+    this.setAuthCookies(res, accessToken, created.raw, remember);
+    return {
+      accessToken,
+      userId: resolved.id,
+      role: resolved.role,
+    };
+  }
+
+  /**
+   * Revoke QSystem sessions by `(issuer, subject)` and/or Keycloak `sid`.
+   * Strictly preserves user business roles/permissions (Proposal v2.3 H19).
+   */
+  async revokeSessionsBySsoIdentity(
+    issuer: string,
+    subject?: string,
+    sid?: string,
+  ): Promise<{ revoked: boolean; userId?: string }> {
+    let revoked = false;
+    let userId: string | undefined;
+
+    const trimmedSid = sid?.trim();
+    if (trimmedSid) {
+      await this.sessions.revokeSsoSid(trimmedSid);
+      revoked = true;
+    }
+
+    const normIssuer = issuer?.trim().replace(/\/+$/, '');
+    const normSubject = subject?.trim();
+    if (normIssuer && normSubject) {
+      const link = await this.prisma.ssoIdentityLink.findUnique({
+        where: { issuer_subject: { issuer: normIssuer, subject: normSubject } },
+        select: { userId: true },
+      });
+      if (link) {
+        userId = link.userId;
+        await this.prisma.withIdentity(link.userId, (tx) => this.revokeChain(tx, link.userId));
+        await this.sessions.revokeUserSessionsBefore(link.userId, Date.now());
+        revoked = true;
+      }
+    }
+
+    return { revoked, userId };
+  }
+
+  private async setTxUserContext(tx: TxClient, userId: string): Promise<void> {
+    if (typeof (tx as unknown as { $executeRaw?: unknown }).$executeRaw === 'function') {
+      await tx.$executeRaw(
+        Prisma.sql`SELECT set_config('app.current_user_id', ${userId}, true)`,
+      );
+    }
+  }
+
+  /**
+   * Apply a RabbitMQ SSO lifecycle event atomically with idempotency (`sso_processed_events`)
+   * and monotonic `eventVersion` ordering (`sso_identity_links.last_event_version`).
+   */
+  async applySsoLifecycleEvent(event: SsoLifecycleEvent): Promise<SsoLifecycleApplyResult> {
+    const eventId = event.eventId?.trim();
+    if (!eventId) {
+      throw error('INVALID_LIFECYCLE_EVENT', 'Lifecycle event missing eventId', HttpStatus.BAD_REQUEST);
+    }
+    const version = BigInt(event.eventVersion ?? 0);
+    const normIssuer = event.issuer?.trim().replace(/\/+$/, '') || undefined;
+    const normSubject = event.subject?.trim() || undefined;
+    const tenantSlug = event.tenantSlug?.trim() || getSsoTenantSlug();
+    const payload = event.payload ?? {};
+
+    const usersToRevoke = new Set<string>();
+    const sidsToRevoke = new Set<string>();
+
+    const outcome = await this.prisma.$transaction(async (tx) => {
+      const alreadyProcessed = await tx.ssoProcessedEvent.findUnique({
+        where: { eventId },
+      });
+      if (alreadyProcessed) {
+        return 'IGNORED_DUPLICATE' as const;
+      }
+
+      const subjectScoped = new Set([
+        'USER_CREATED',
+        'USER_UPDATED',
+        'USER_DISABLED',
+        'USER_ENABLED',
+        'SESSION_REVOKED',
+      ]);
+
+      if (subjectScoped.has(event.eventType)) {
+        const link =
+          normIssuer && normSubject
+            ? await tx.ssoIdentityLink.findUnique({
+                where: { issuer_subject: { issuer: normIssuer, subject: normSubject } },
+              })
+            : null;
+
+        if (link && version <= link.lastEventVersion) {
+          await tx.ssoProcessedEvent.create({
+            data: {
+              eventId,
+              issuer: normIssuer ?? null,
+              subject: normSubject ?? null,
+              eventVersion: version,
+            },
+          });
+          return 'IGNORED_STALE' as const;
+        }
+
+        if (event.eventType === 'USER_CREATED') {
+          if (link) {
+            await tx.ssoIdentityLink.update({
+              where: { id: link.id },
+              data: { lastEventVersion: version },
+            });
+          } else if (normIssuer && normSubject && typeof payload.email === 'string' && payload.email.trim()) {
+            const existingUser = await this.lookupIdentity(payload.email.trim().toLowerCase());
+            if (existingUser) {
+              await tx.ssoIdentityLink.create({
+                data: {
+                  issuer: normIssuer,
+                  subject: normSubject,
+                  userId: existingUser.id,
+                  tenantSlug,
+                  lastEventVersion: version,
+                  ssoDisabled: false,
+                },
+              });
+            }
+          }
+        } else if (event.eventType === 'USER_UPDATED') {
+          if (link) {
+            const nextEmail =
+              typeof payload.email === 'string' && payload.email.trim().length > 0
+                ? payload.email.trim().toLowerCase()
+                : undefined;
+            const nextNameRaw =
+              typeof payload.fullName === 'string'
+                ? payload.fullName
+                : typeof payload.name === 'string'
+                  ? payload.name
+                  : undefined;
+            const nextName =
+              nextNameRaw && nextNameRaw.trim().length > 0 ? nextNameRaw.trim() : undefined;
+
+            if (nextEmail || nextName) {
+              await this.setTxUserContext(tx, link.userId);
+              await tx.user.update({
+                where: { id: link.userId },
+                data: {
+                  ...(nextEmail ? { email: nextEmail } : {}),
+                  ...(nextName ? { name: nextName } : {}),
+                },
+              });
+            }
+            await tx.ssoIdentityLink.update({
+              where: { id: link.id },
+              data: { lastEventVersion: version },
+            });
+          }
+        } else if (event.eventType === 'USER_DISABLED') {
+          if (typeof payload.sid === 'string' && payload.sid.trim()) {
+            sidsToRevoke.add(payload.sid.trim());
+          }
+          if (link) {
+            await tx.ssoIdentityLink.update({
+              where: { id: link.id },
+              data: { ssoDisabled: true, lastEventVersion: version },
+            });
+            await this.setTxUserContext(tx, link.userId);
+            await this.revokeChain(tx, link.userId);
+            usersToRevoke.add(link.userId);
+          }
+        } else if (event.eventType === 'USER_ENABLED') {
+          if (link) {
+            // Strictly clears ssoDisabled only — NEVER modifies or elevates User.role
+            await tx.ssoIdentityLink.update({
+              where: { id: link.id },
+              data: { ssoDisabled: false, lastEventVersion: version },
+            });
+          }
+        } else if (event.eventType === 'SESSION_REVOKED') {
+          if (typeof payload.sid === 'string' && payload.sid.trim()) {
+            sidsToRevoke.add(payload.sid.trim());
+          }
+          if (link) {
+            await tx.ssoIdentityLink.update({
+              where: { id: link.id },
+              data: { lastEventVersion: version },
+            });
+            await this.setTxUserContext(tx, link.userId);
+            await this.revokeChain(tx, link.userId);
+            usersToRevoke.add(link.userId);
+          }
+        }
+      } else if (event.eventType === 'TENANT_DISABLED' || event.eventType === 'APP_DETACHED') {
+        const affectedLinks = await tx.ssoIdentityLink.findMany({
+          where: { tenantSlug },
+          select: { userId: true },
+        });
+        await tx.ssoIdentityLink.updateMany({
+          where: { tenantSlug },
+          data: { ssoDisabled: true },
+        });
+        const uniqueUserIds = Array.from(new Set(affectedLinks.map((l) => l.userId)));
+        for (const uid of uniqueUserIds) {
+          await this.setTxUserContext(tx, uid);
+          await this.revokeChain(tx, uid);
+          usersToRevoke.add(uid);
+        }
+      }
+
+      await tx.ssoProcessedEvent.create({
+        data: {
+          eventId,
+          issuer: normIssuer ?? null,
+          subject: normSubject ?? null,
+          eventVersion: version,
+        },
+      });
+
+      return 'PROCESSED' as const;
+    });
+
+    if (outcome === 'PROCESSED') {
+      const now = Date.now();
+      for (const sid of sidsToRevoke) {
+        await this.sessions.revokeSsoSid(sid);
+      }
+      for (const uid of usersToRevoke) {
+        await this.sessions.revokeUserSessionsBefore(uid, now);
+      }
+    }
+
+    return outcome;
+  }
+
+  /**
+   * Offline RS256 Bearer Access Token verification (Proposal v2.3 H13, H15, H21).
+   * Zero network calls to SSO introspection or UserInfo on API requests.
+   */
+  async verifyExternalSsoBearer(
+    bearerToken: string,
+    ssoClientOverride?: QSystemSsoClient,
+  ): Promise<{ userId: string; role: string; issuer: string; subject: string; email: string }> {
+    const token = bearerToken?.trim();
+    if (!token) {
+      throw codedUnauthorized('UNAUTHORIZED', 'Missing Authorization Bearer token');
+    }
+    const client = ssoClientOverride ?? getSsoClientFromEnv();
+    if (!client) {
+      throw error('SSO_NOT_CONFIGURED', 'OIDC SSO is not configured on this server', HttpStatus.SERVICE_UNAVAILABLE);
+    }
+
+    const expectedAudience = process.env.OIDC_CLIENT_ID?.trim() || undefined;
+    let claims;
+    try {
+      claims = await client.verifyAccessToken(token, { expectedAudience });
+    } catch (err) {
+      if (err instanceof SsoClientError) {
+        throw codedUnauthorized(err.code, err.message);
+      }
+      throw codedUnauthorized('INVALID_TOKEN', 'Invalid external SSO access token');
+    }
+
+    if (claims.sid && (await this.sessions.isSsoSidRevoked(claims.sid))) {
+      throw codedUnauthorized('SESSION_REVOKED', 'SSO session has been revoked');
+    }
+
+    const issuer = claims.iss?.trim().replace(/\/+$/, '');
+    const subject = claims.sub?.trim();
+    if (!issuer || !subject) {
+      throw codedUnauthorized('INVALID_TOKEN', 'Access token missing iss or sub claim');
+    }
+
+    const link = await this.prisma.ssoIdentityLink.findUnique({
+      where: { issuer_subject: { issuer, subject } },
+      include: {
+        user: { select: { id: true, email: true, role: true, status: true } },
+      },
+    });
+
+    if (!link) {
+      throw error(
+        'SSO_USER_NOT_GRANTED',
+        'User has not been granted access to QSystem',
+        HttpStatus.FORBIDDEN,
+      );
+    }
+
+    if (link.ssoDisabled || link.user.status !== 'ACTIVE') {
+      throw error(
+        'SSO_USER_DISABLED',
+        'SSO user is disabled or inactive in QSystem',
+        HttpStatus.FORBIDDEN,
+      );
+    }
+
+    const issuedAtMs = typeof claims.iat === 'number' ? claims.iat * 1000 : undefined;
+    if (await this.sessions.isSessionRevoked(claims.sid, link.user.id, issuedAtMs)) {
+      throw codedUnauthorized('SESSION_REVOKED', 'Session has been revoked');
+    }
+
+    return {
+      userId: link.user.id,
+      role: link.user.role,
+      issuer,
+      subject,
+      email: link.user.email,
+    };
   }
 
   private verifyAccessPayload(token: string): AccessTokenPayload {

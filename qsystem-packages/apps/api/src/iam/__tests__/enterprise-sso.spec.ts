@@ -1,0 +1,906 @@
+import { generateKeyPairSync, sign } from 'node:crypto';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { HttpException, HttpStatus, ValidationPipe } from '@nestjs/common';
+import { Test } from '@nestjs/testing';
+import type { NestExpressApplication } from '@nestjs/platform-express';
+import type { Request as ExpressRequest } from 'express';
+import request from 'supertest';
+import { QSystemSsoClient, base64UrlEncode } from '@qsystem/sso-client';
+import { applyHttpHardening } from '../../common/http-hardening';
+import { IamService } from '../iam.service';
+import { IamController } from '../iam.controller';
+import { LoginRateLimiter } from '../login-rate-limit';
+import { SessionStoreService } from '../session-store.service';
+import { SsoLifecycleConsumer, SSO_ACK_QUEUE } from '../sso-lifecycle.consumer';
+import { createSsoClientFromEnv, resetSsoClientCache } from '../sso-oidc';
+
+function createSignedJwt(
+  payload: Record<string, unknown>,
+  privateKeyPem: string,
+  kid = 'kc-key-1',
+  extraHeader: Record<string, unknown> = {},
+): string {
+  const header = base64UrlEncode(JSON.stringify({ alg: 'RS256', typ: 'JWT', kid, ...extraHeader }));
+  const body = base64UrlEncode(JSON.stringify(payload));
+  const input = `${header}.${body}`;
+  const sig = sign('RSA-SHA256', Buffer.from(input, 'utf8'), privateKeyPem);
+  return `${input}.${base64UrlEncode(sig)}`;
+}
+
+interface MockUserRow {
+  id: string;
+  email: string;
+  name: string;
+  role: 'DIRECTOR' | 'MANAGER' | 'EMPLOYEE' | 'HR' | 'ACCOUNTANT';
+  status: string;
+  passwordHash: string;
+  departmentId: string | null;
+}
+
+interface MockLinkRow {
+  id: string;
+  issuer: string;
+  subject: string;
+  userId: string;
+  tenantSlug: string;
+  lastEventVersion: bigint;
+  ssoDisabled: boolean;
+}
+
+interface MockRefreshRow {
+  id: string;
+  userId: string;
+  revokedAt: Date | null;
+}
+
+function createInMemoryPrisma(seed?: { users?: MockUserRow[]; links?: MockLinkRow[] }) {
+  const users = new Map<string, MockUserRow>();
+  for (const u of seed?.users ?? []) users.set(u.id, { ...u });
+  const links = new Map<string, MockLinkRow>();
+  for (const l of seed?.links ?? []) links.set(`${l.issuer}::${l.subject}`, { ...l });
+  const processedEvents = new Map<string, { eventId: string; issuer: string | null; subject: string | null; eventVersion: bigint }>();
+  const refreshTokens: MockRefreshRow[] = [];
+
+  const buildTx = () => ({
+    user: {
+      findUnique: vi.fn(async ({ where }: { where: { id?: string; email?: string } }) => {
+        if (where.id) return users.get(where.id) ?? null;
+        if (where.email) {
+          for (const u of users.values()) {
+            if (u.email.toLowerCase() === where.email.toLowerCase()) return u;
+          }
+        }
+        return null;
+      }),
+      update: vi.fn(async ({ where, data }: { where: { id: string }; data: Partial<MockUserRow> }) => {
+        const u = users.get(where.id);
+        if (!u) throw new Error('User not found');
+        Object.assign(u, data);
+        return { ...u };
+      }),
+      create: vi.fn(async ({ data }: { data: Partial<MockUserRow> }) => {
+        const created: MockUserRow = {
+          id: `user-${users.size + 1}`,
+          email: data.email ?? '',
+          name: data.name ?? 'User',
+          role: (data.role as MockUserRow['role']) ?? 'EMPLOYEE',
+          status: data.status ?? 'ACTIVE',
+          passwordHash: data.passwordHash ?? 'hash',
+          departmentId: null,
+        };
+        users.set(created.id, created);
+        return created;
+      }),
+    },
+    ssoIdentityLink: {
+      findUnique: vi.fn(
+        async ({
+          where,
+          include,
+        }: {
+          where: { issuer_subject?: { issuer: string; subject: string } };
+          include?: { user?: unknown };
+        }) => {
+          const key = where.issuer_subject
+            ? `${where.issuer_subject.issuer}::${where.issuer_subject.subject}`
+            : '';
+          const link = links.get(key);
+          if (!link) return null;
+          if (include?.user) {
+            const user = users.get(link.userId);
+            return user ? { ...link, user: { ...user } } : null;
+          }
+          return { ...link };
+        },
+      ),
+      findMany: vi.fn(async ({ where }: { where?: { tenantSlug?: string } }) => {
+        const out: MockLinkRow[] = [];
+        for (const l of links.values()) {
+          if (!where?.tenantSlug || l.tenantSlug === where.tenantSlug) {
+            out.push({ ...l });
+          }
+        }
+        return out;
+      }),
+      create: vi.fn(async ({ data }: { data: Omit<MockLinkRow, 'id'> }) => {
+        const row: MockLinkRow = {
+          id: `link-${links.size + 1}`,
+          issuer: data.issuer,
+          subject: data.subject,
+          userId: data.userId,
+          tenantSlug: data.tenantSlug,
+          lastEventVersion: data.lastEventVersion ?? 0n,
+          ssoDisabled: data.ssoDisabled ?? false,
+        };
+        links.set(`${row.issuer}::${row.subject}`, row);
+        return { ...row };
+      }),
+      update: vi.fn(
+        async ({
+          where,
+          data,
+        }: {
+          where: { id?: string; issuer_subject?: { issuer: string; subject: string } };
+          data: Partial<MockLinkRow>;
+        }) => {
+          let target: MockLinkRow | undefined;
+          if (where.issuer_subject) {
+            target = links.get(`${where.issuer_subject.issuer}::${where.issuer_subject.subject}`);
+          } else if (where.id) {
+            for (const l of links.values()) {
+              if (l.id === where.id) target = l;
+            }
+          }
+          if (!target) throw new Error('Link not found');
+          Object.assign(target, data);
+          return { ...target };
+        },
+      ),
+      updateMany: vi.fn(
+        async ({ where, data }: { where?: { tenantSlug?: string }; data: Partial<MockLinkRow> }) => {
+          let count = 0;
+          for (const l of links.values()) {
+            if (!where?.tenantSlug || l.tenantSlug === where.tenantSlug) {
+              Object.assign(l, data);
+              count++;
+            }
+          }
+          return { count };
+        },
+      ),
+    },
+    ssoProcessedEvent: {
+      findUnique: vi.fn(async ({ where }: { where: { eventId: string } }) => {
+        return processedEvents.get(where.eventId) ?? null;
+      }),
+      create: vi.fn(
+        async ({
+          data,
+        }: {
+          data: { eventId: string; issuer?: string | null; subject?: string | null; eventVersion?: bigint };
+        }) => {
+          const rec = {
+            eventId: data.eventId,
+            issuer: data.issuer ?? null,
+            subject: data.subject ?? null,
+            eventVersion: data.eventVersion ?? 0n,
+          };
+          processedEvents.set(rec.eventId, rec);
+          return rec;
+        },
+      ),
+    },
+    refreshToken: {
+      create: vi.fn(async ({ data }: { data: { userId: string } }) => {
+        const row: MockRefreshRow = {
+          id: `rt-${refreshTokens.length + 1}`,
+          userId: data.userId,
+          revokedAt: null,
+        };
+        refreshTokens.push(row);
+        return { id: row.id };
+      }),
+      updateMany: vi.fn(
+        async ({
+          where,
+          data,
+        }: {
+          where: { userId?: string | { in: string[] }; revokedAt?: null };
+          data: { revokedAt: Date };
+        }) => {
+          let count = 0;
+          const userIds =
+            typeof where.userId === 'string'
+              ? [where.userId]
+              : Array.isArray(where.userId?.in)
+                ? where.userId.in
+                : [];
+          for (const rt of refreshTokens) {
+            if (userIds.includes(rt.userId) && rt.revokedAt === null) {
+              rt.revokedAt = data.revokedAt;
+              count++;
+            }
+          }
+          return { count };
+        },
+      ),
+    },
+  });
+
+  const baseTx = buildTx();
+  return {
+    ...baseTx,
+    users,
+    links,
+    processedEvents,
+    refreshTokens,
+    lookupIdentity: vi.fn(async (email: string) => {
+      const normalized = email.trim().toLowerCase();
+      for (const u of users.values()) {
+        if (u.email.toLowerCase() === normalized) {
+          return [
+            {
+              id: u.id,
+              password_hash: u.passwordHash,
+              role: u.role,
+              department_id: u.departmentId,
+              status: u.status,
+            },
+          ];
+        }
+      }
+      return [];
+    }),
+    withIdentity: vi.fn(async (_uid: string, fn: (tx: unknown) => Promise<unknown>) => fn(baseTx)),
+    $transaction: vi.fn(async (fn: (tx: unknown) => Promise<unknown>) => fn(baseTx)),
+  };
+}
+
+function createMockRes() {
+  const cookies = new Map<string, { value: string; opts: Record<string, unknown> }>();
+  return {
+    cookies,
+    cookie(name: string, val: string, opts: Record<string, unknown>) {
+      cookies.set(name, { value: val, opts });
+    },
+    clearCookie(name: string) {
+      cookies.delete(name);
+    },
+  };
+}
+
+describe('Enterprise SSO Proposal v2.3 Compliance (H08, H13, H15, H16, H19, H20)', () => {
+  const originalEnv = { ...process.env };
+  const issuer = 'http://localhost:8180/realms/cty-b';
+  const clientId = 'qsystem-web';
+  const { publicKey, privateKey } = generateKeyPairSync('rsa', { modulusLength: 2048 });
+  const publicJwk = publicKey.export({ format: 'jwk' }) as { kty: 'RSA'; n: string; e: string };
+  const privatePem = privateKey.export({ type: 'pkcs8', format: 'pem' }).toString();
+
+  function createMockOidcFetch() {
+    return (async (input: string | URL | Request) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+      if (url === `${issuer}/.well-known/openid-configuration`) {
+        return new Response(
+          JSON.stringify({
+            issuer,
+            authorization_endpoint: `${issuer}/protocol/openid-connect/auth`,
+            token_endpoint: `${issuer}/protocol/openid-connect/token`,
+            userinfo_endpoint: `${issuer}/protocol/openid-connect/userinfo`,
+            jwks_uri: `${issuer}/protocol/openid-connect/certs`,
+            end_session_endpoint: `${issuer}/protocol/openid-connect/logout`,
+            response_types_supported: ['code'],
+            subject_types_supported: ['public'],
+            id_token_signing_alg_values_supported: ['RS256'],
+            scopes_supported: ['openid', 'profile', 'email'],
+            code_challenge_methods_supported: ['S256'],
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        );
+      }
+      if (url === `${issuer}/protocol/openid-connect/certs`) {
+        return new Response(
+          JSON.stringify({
+            keys: [{ kty: 'RSA', use: 'sig', alg: 'RS256', kid: 'kc-key-1', n: publicJwk.n, e: publicJwk.e }],
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        );
+      }
+      return new Response('Not found', { status: 404 });
+    }) as typeof fetch;
+  }
+
+  beforeEach(() => {
+    process.env.NODE_ENV = 'test';
+    process.env.TEST_JWT_SECRET = 'enterprise-sso-v23-test-secret';
+    process.env.OIDC_ISSUER = issuer;
+    process.env.OIDC_CLIENT_ID = clientId;
+    process.env.SSO_TENANT_SLUG = 'cty-b';
+    process.env.SSO_APP_ID = '11111111-1111-4111-8111-111111111111';
+    process.env.SSO_JIT_PROVISIONING = 'false';
+    vi.stubGlobal('fetch', createMockOidcFetch());
+  });
+
+  afterEach(() => {
+    process.env = { ...originalEnv };
+    resetSsoClientCache();
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
+
+  it('resolves (iss, sub) identity even after HRM USER_UPDATED changes email, and rejects ungranted users with 403 when SSO_JIT_PROVISIONING=false', async () => {
+    const prisma = createInMemoryPrisma({
+      users: [
+        {
+          id: 'u-alice',
+          email: 'alice.old@cty-b.vn',
+          name: 'Alice Old',
+          role: 'MANAGER',
+          status: 'ACTIVE',
+          passwordHash: 'hash',
+          departmentId: null,
+        },
+      ],
+    });
+    const sessions = new SessionStoreService();
+    const iam = new IamService(prisma as never, sessions);
+
+    // 1. First SSO login links pre-provisioned local user by verified email -> creates (iss, sub) link
+    const firstLogin = await iam.completeSsoLoginByIdentity(
+      {
+        issuer,
+        subject: 'kc-sub-alice-001',
+        email: 'alice.old@cty-b.vn',
+        name: 'Alice Old',
+        ssoSid: 'kc-sid-1',
+        tenantSlug: 'cty-b',
+      },
+      createMockRes(),
+      true,
+      null,
+    );
+    expect(firstLogin.userId).toBe('u-alice');
+    expect(firstLogin.role).toBe('MANAGER');
+
+    // 2. HRM USER_UPDATED changes email & name while preserving (iss, sub) link
+    const updateStatus = await iam.applySsoLifecycleEvent({
+      eventId: 'evt-update-1',
+      eventType: 'USER_UPDATED',
+      eventVersion: 2,
+      tenantSlug: 'cty-b',
+      issuer,
+      subject: 'kc-sub-alice-001',
+      payload: { email: 'alice.married@cty-b.vn', fullName: 'Alice Married' },
+    });
+    expect(updateStatus).toBe('PROCESSED');
+    expect(prisma.users.get('u-alice')?.email).toBe('alice.married@cty-b.vn');
+    expect(prisma.users.get('u-alice')?.name).toBe('Alice Married');
+    expect(prisma.users.get('u-alice')?.role).toBe('MANAGER');
+
+    // 3. Subsequent SSO login resolves by (iss, sub) even with brand new email (never creates duplicate user)
+    const secondLogin = await iam.completeSsoLoginByIdentity(
+      {
+        issuer,
+        subject: 'kc-sub-alice-001',
+        email: 'alice.married@cty-b.vn',
+        ssoSid: 'kc-sid-2',
+        tenantSlug: 'cty-b',
+      },
+      createMockRes(),
+      true,
+      null,
+    );
+    expect(secondLogin.userId).toBe('u-alice');
+    expect(prisma.users.size).toBe(1);
+
+    // 4. Ungranted user with SSO_JIT_PROVISIONING=false -> HTTP 403 SSO_USER_NOT_GRANTED (no auto-grant!)
+    await expect(
+      iam.completeSsoLoginByIdentity(
+        {
+          issuer,
+          subject: 'kc-sub-stranger-999',
+          email: 'stranger@cty-b.vn',
+          name: 'Stranger',
+          tenantSlug: 'cty-b',
+        },
+        createMockRes(),
+        true,
+        null,
+      ),
+    ).rejects.toMatchObject({
+      status: HttpStatus.FORBIDDEN,
+      response: expect.objectContaining({ code: 'SSO_USER_NOT_GRANTED' }),
+    });
+    expect(prisma.users.size).toBe(1);
+  });
+
+  it('handles RFC 8962 Back-Channel Logout without email, revokes sessions, preserves role, and blocks replayed jti with 400', async () => {
+    const prisma = createInMemoryPrisma({
+      users: [
+        {
+          id: 'u-bob',
+          email: 'bob@cty-b.vn',
+          name: 'Bob Manager',
+          role: 'MANAGER',
+          status: 'ACTIVE',
+          passwordHash: 'hash',
+          departmentId: null,
+        },
+      ],
+      links: [
+        {
+          id: 'link-bob',
+          issuer,
+          subject: 'kc-sub-bob',
+          userId: 'u-bob',
+          tenantSlug: 'cty-b',
+          lastEventVersion: 1n,
+          ssoDisabled: false,
+        },
+      ],
+    });
+    const sessions = new SessionStoreService();
+    const iam = new IamService(prisma as never, sessions);
+    const controller = new IamController(iam, {} as never);
+
+    // Create an active session for Bob
+    await iam.completeSsoLoginByIdentity(
+      { issuer, subject: 'kc-sub-bob', ssoSid: 'kc-sid-bob-1', tenantSlug: 'cty-b' },
+      createMockRes(),
+      true,
+      null,
+    );
+    expect(prisma.refreshTokens.some((rt) => rt.userId === 'u-bob' && rt.revokedAt === null)).toBe(true);
+
+    const now = Math.floor(Date.now() / 1000);
+    // Keycloak RFC 8962 logout_token: NO email claim!
+    const logoutToken = createSignedJwt(
+      {
+        iss: issuer,
+        sub: 'kc-sub-bob',
+        sid: 'kc-sid-bob-1',
+        aud: clientId,
+        iat: now,
+        exp: now + 120,
+        jti: 'bcl-jti-unique-1',
+        events: { 'http://schemas.openid.net/event/backchannel-logout': {} },
+      },
+      privatePem,
+    );
+
+    const req = { body: { logout_token: logoutToken } } as unknown as ExpressRequest;
+    const result = await controller.handleSsoBackchannelLogout({ logout_token: logoutToken }, req);
+    expect(result).toEqual({ ok: true, sub: 'kc-sub-bob', sid: 'kc-sid-bob-1' });
+
+    // Sessions revoked & sid tombstoned, role strictly preserved (H19)
+    expect(prisma.refreshTokens.every((rt) => rt.revokedAt !== null)).toBe(true);
+    expect(await sessions.isSsoSidRevoked('kc-sid-bob-1')).toBe(true);
+    expect(prisma.users.get('u-bob')?.role).toBe('MANAGER');
+
+    // Replaying exact same jti MUST fail with HTTP 400 INVALID_LOGOUT_TOKEN
+    await expect(
+      controller.handleSsoBackchannelLogout({ logout_token: logoutToken }, req),
+    ).rejects.toMatchObject({
+      status: HttpStatus.BAD_REQUEST,
+      response: expect.objectContaining({ code: 'INVALID_LOGOUT_TOKEN' }),
+    });
+  });
+
+  it('enforces idempotency, monotonic eventVersion, session revocation on USER_DISABLED, no role elevation on USER_ENABLED, and publishes DeliveryAckMessage only after DB commit', async () => {
+    const prisma = createInMemoryPrisma({
+      users: [
+        {
+          id: 'u-carol',
+          email: 'carol@cty-b.vn',
+          name: 'Carol Employee',
+          role: 'EMPLOYEE',
+          status: 'ACTIVE',
+          passwordHash: 'hash',
+          departmentId: null,
+        },
+      ],
+      links: [
+        {
+          id: 'link-carol',
+          issuer,
+          subject: 'kc-sub-carol',
+          userId: 'u-carol',
+          tenantSlug: 'cty-b',
+          lastEventVersion: 5n,
+          ssoDisabled: false,
+        },
+      ],
+    });
+    const sessions = new SessionStoreService();
+    const iam = new IamService(prisma as never, sessions);
+    await iam.completeSsoLoginByIdentity(
+      { issuer, subject: 'kc-sub-carol', ssoSid: 'kc-sid-carol-1', tenantSlug: 'cty-b' },
+      createMockRes(),
+      true,
+      null,
+    );
+
+    // 1. USER_DISABLED v12 -> marks ssoDisabled=true + revokes sessions
+    const r1 = await iam.applySsoLifecycleEvent({
+      eventId: 'evt-12',
+      eventType: 'USER_DISABLED',
+      eventVersion: 12,
+      tenantSlug: 'cty-b',
+      issuer,
+      subject: 'kc-sub-carol',
+      payload: { reason: 'TERMINATED' },
+    });
+    expect(r1).toBe('PROCESSED');
+    expect(prisma.links.get(`${issuer}::kc-sub-carol`)?.ssoDisabled).toBe(true);
+    expect(prisma.links.get(`${issuer}::kc-sub-carol`)?.lastEventVersion).toBe(12n);
+    expect(prisma.refreshTokens.every((rt) => rt.revokedAt !== null)).toBe(true);
+
+    // 2. Duplicate eventId -> IGNORED_DUPLICATE
+    const rDup = await iam.applySsoLifecycleEvent({
+      eventId: 'evt-12',
+      eventType: 'USER_DISABLED',
+      eventVersion: 12,
+      tenantSlug: 'cty-b',
+      issuer,
+      subject: 'kc-sub-carol',
+    });
+    expect(rDup).toBe('IGNORED_DUPLICATE');
+
+    // 3. Stale USER_ENABLED v11 -> IGNORED_STALE (must NOT re-enable user!)
+    const rStale = await iam.applySsoLifecycleEvent({
+      eventId: 'evt-11-stale',
+      eventType: 'USER_ENABLED',
+      eventVersion: 11,
+      tenantSlug: 'cty-b',
+      issuer,
+      subject: 'kc-sub-carol',
+    });
+    expect(rStale).toBe('IGNORED_STALE');
+    expect(prisma.links.get(`${issuer}::kc-sub-carol`)?.ssoDisabled).toBe(true);
+
+    // 4. Newer USER_ENABLED v13 -> clears ssoDisabled WITHOUT elevating role
+    const rEnable = await iam.applySsoLifecycleEvent({
+      eventId: 'evt-13',
+      eventType: 'USER_ENABLED',
+      eventVersion: 13,
+      tenantSlug: 'cty-b',
+      issuer,
+      subject: 'kc-sub-carol',
+      payload: { role: 'DIRECTOR' }, // untrusted payload must NEVER elevate role
+    });
+    expect(rEnable).toBe('PROCESSED');
+    expect(prisma.links.get(`${issuer}::kc-sub-carol`)?.ssoDisabled).toBe(false);
+    expect(prisma.links.get(`${issuer}::kc-sub-carol`)?.lastEventVersion).toBe(13n);
+    expect(prisma.users.get('u-carol')?.role).toBe('EMPLOYEE');
+
+    // 5. RabbitMQ SsoLifecycleConsumer publishes exact DeliveryAckMessage JSON ONLY AFTER DB commit
+    const consumer = new SsoLifecycleConsumer(iam);
+    const sendToQueue = vi.fn();
+    const ack = vi.fn();
+    const nack = vi.fn();
+    const fakeChannel = { sendToQueue, ack, nack };
+
+    const amqpMsg = {
+      content: Buffer.from(JSON.stringify({ email: 'carol.new@cty-b.vn', fullName: 'Carol Updated' }), 'utf8'),
+      properties: {
+        messageId: 'evt-14',
+        headers: {
+          eventId: 'evt-14',
+          tenantId: '22222222-2222-4222-8222-222222222222',
+          tenantSlug: 'cty-b',
+          issuer,
+          eventType: 'USER_UPDATED',
+          eventVersion: 14,
+          subject: 'kc-sub-carol',
+        },
+      },
+    };
+    await consumer.handleMessage(fakeChannel as never, amqpMsg as never);
+
+    expect(prisma.users.get('u-carol')?.email).toBe('carol.new@cty-b.vn');
+    expect(sendToQueue).toHaveBeenCalledTimes(1);
+    const [queueName, payloadBuf, publishOpts] = sendToQueue.mock.calls[0];
+    expect(queueName).toBe(SSO_ACK_QUEUE);
+    expect(publishOpts).toMatchObject({ contentType: 'application/json' });
+    const parsedAck = JSON.parse((payloadBuf as Buffer).toString('utf8'));
+    expect(parsedAck).toMatchObject({
+      eventId: 'evt-14',
+      applicationId: '11111111-1111-4111-8111-111111111111',
+      consumerAppCode: 'qsystem',
+    });
+    expect(typeof parsedAck.ackedAt).toBe('string');
+    expect(ack).toHaveBeenCalledWith(amqpMsg);
+    expect(nack).not.toHaveBeenCalled();
+
+    // 6. If DB throws, consumer must NACK to DLQ and NOT publish ACK
+    sendToQueue.mockClear();
+    ack.mockClear();
+    prisma.$transaction.mockRejectedValueOnce(new Error('DB connection lost'));
+    const failMsg = {
+      content: Buffer.from('{}', 'utf8'),
+      properties: {
+        messageId: 'evt-15',
+        headers: {
+          eventId: 'evt-15',
+          tenantSlug: 'cty-b',
+          issuer,
+          eventType: 'USER_DISABLED',
+          eventVersion: 15,
+          subject: 'kc-sub-carol',
+        },
+      },
+    };
+    await consumer.handleMessage(fakeChannel as never, failMsg as never);
+    expect(sendToQueue).not.toHaveBeenCalled();
+    expect(ack).not.toHaveBeenCalled();
+    expect(nack).toHaveBeenCalledWith(failMsg, false, false);
+  });
+
+  it('verifies offline RS256 Bearer tokens strictly: accepts QSystem aud, rejects demo-crm aud (401), ID token (401), revoked sid (401), and ssoDisabled user (403)', async () => {
+    const prisma = createInMemoryPrisma({
+      users: [
+        {
+          id: 'u-dave',
+          email: 'dave@cty-b.vn',
+          name: 'Dave HR',
+          role: 'HR',
+          status: 'ACTIVE',
+          passwordHash: 'hash',
+          departmentId: null,
+        },
+      ],
+      links: [
+        {
+          id: 'link-dave',
+          issuer,
+          subject: 'kc-sub-dave',
+          userId: 'u-dave',
+          tenantSlug: 'cty-b',
+          lastEventVersion: 1n,
+          ssoDisabled: false,
+        },
+      ],
+    });
+    const sessions = new SessionStoreService();
+    const iam = new IamService(prisma as never, sessions);
+    const ssoClient = new QSystemSsoClient({
+      issuer,
+      clientId,
+      redirectUri: 'http://localhost:3000/api/auth/sso/callback',
+      fetchImpl: createMockOidcFetch(),
+    });
+    const now = Math.floor(Date.now() / 1000);
+
+    // 1. Valid access token for QSystem aud -> 200 with local RBAC role
+    const validAccess = createSignedJwt(
+      {
+        iss: issuer,
+        sub: 'kc-sub-dave',
+        aud: clientId,
+        sid: 'kc-sid-dave-ok',
+        typ: 'Bearer',
+        iat: now,
+        exp: now + 300,
+      },
+      privatePem,
+    );
+    const verified = await iam.verifyExternalSsoBearer(validAccess, ssoClient);
+    expect(verified).toEqual({
+      userId: 'u-dave',
+      role: 'HR',
+      issuer,
+      subject: 'kc-sub-dave',
+      email: 'dave@cty-b.vn',
+    });
+
+    // 2. Wrong audience (demo-crm) -> 401
+    const demoCrmToken = createSignedJwt(
+      { iss: issuer, sub: 'kc-sub-dave', aud: 'demo-crm', typ: 'Bearer', iat: now, exp: now + 300 },
+      privatePem,
+    );
+    await expect(iam.verifyExternalSsoBearer(demoCrmToken, ssoClient)).rejects.toMatchObject({
+      status: HttpStatus.UNAUTHORIZED,
+    });
+
+    // 3. ID token substituted as Bearer -> 401
+    const idToken = createSignedJwt(
+      {
+        iss: issuer,
+        sub: 'kc-sub-dave',
+        aud: clientId,
+        typ: 'ID',
+        nonce: 'abc-nonce',
+        iat: now,
+        exp: now + 300,
+      },
+      privatePem,
+    );
+    await expect(iam.verifyExternalSsoBearer(idToken, ssoClient)).rejects.toMatchObject({
+      status: HttpStatus.UNAUTHORIZED,
+    });
+
+    // 4. Revoked sid -> 401
+    await sessions.revokeSsoSid('kc-sid-dave-ok');
+    await expect(iam.verifyExternalSsoBearer(validAccess, ssoClient)).rejects.toMatchObject({
+      status: HttpStatus.UNAUTHORIZED,
+    });
+
+    // 5. Disabled user -> 403
+    const freshAccess = createSignedJwt(
+      {
+        iss: issuer,
+        sub: 'kc-sub-dave',
+        aud: clientId,
+        sid: 'kc-sid-dave-2',
+        typ: 'Bearer',
+        iat: now,
+        exp: now + 300,
+      },
+      privatePem,
+    );
+    prisma.links.get(`${issuer}::kc-sub-dave`)!.ssoDisabled = true;
+    await expect(iam.verifyExternalSsoBearer(freshAccess, ssoClient)).rejects.toMatchObject({
+      status: HttpStatus.FORBIDDEN,
+      response: expect.objectContaining({ code: 'SSO_USER_DISABLED' }),
+    });
+
+    // 6. Controller GET /api/v1/auth/sso/verify-bearer returns 401 when missing header
+    const controller = new IamController(iam, {} as never);
+    await expect(
+      controller.verifySsoBearer({ headers: {} } as unknown as ExpressRequest),
+    ).rejects.toBeInstanceOf(HttpException);
+  });
+
+  it('disables all tenant links & revokes sessions on TENANT_DISABLED / APP_DETACHED, defaults OIDC scopes to openid profile email, and parses Keycloak application/x-www-form-urlencoded backchannel-logout over HTTP', async () => {
+    // 1. Default scopes exclude Keycloak-rejected "groups"
+    const ssoClient = createSsoClientFromEnv({
+      OIDC_ISSUER: issuer,
+      OIDC_CLIENT_ID: clientId,
+    });
+    expect(ssoClient).not.toBeNull();
+    const authReq = await ssoClient!.createAuthorizationRequest();
+    expect(new URL(authReq.url).searchParams.get('scope')).toBe('openid profile email');
+
+    // 2. TENANT_DISABLED marks all links for tenantSlug disabled and revokes sessions
+    const prisma = createInMemoryPrisma({
+      users: [
+        {
+          id: 'u-eve',
+          email: 'eve@cty-b.vn',
+          name: 'Eve',
+          role: 'ACCOUNTANT',
+          status: 'ACTIVE',
+          passwordHash: 'hash',
+          departmentId: null,
+        },
+        {
+          id: 'u-other',
+          email: 'other@cty-c.vn',
+          name: 'Other',
+          role: 'EMPLOYEE',
+          status: 'ACTIVE',
+          passwordHash: 'hash',
+          departmentId: null,
+        },
+      ],
+      links: [
+        {
+          id: 'link-eve',
+          issuer,
+          subject: 'kc-sub-eve',
+          userId: 'u-eve',
+          tenantSlug: 'cty-b',
+          lastEventVersion: 1n,
+          ssoDisabled: false,
+        },
+        {
+          id: 'link-other',
+          issuer: 'http://localhost:8180/realms/cty-c',
+          subject: 'kc-sub-other',
+          userId: 'u-other',
+          tenantSlug: 'cty-c',
+          lastEventVersion: 1n,
+          ssoDisabled: false,
+        },
+      ],
+    });
+    const sessions = new SessionStoreService();
+    const iam = new IamService(prisma as never, sessions);
+    await iam.completeSsoLoginByIdentity(
+      { issuer, subject: 'kc-sub-eve', ssoSid: 'kc-sid-eve-1', tenantSlug: 'cty-b' },
+      createMockRes(),
+      true,
+      null,
+    );
+
+    const tenantDisabledRes = await iam.applySsoLifecycleEvent({
+      eventId: 'evt-tenant-disabled-1',
+      eventType: 'TENANT_DISABLED',
+      eventVersion: 100,
+      tenantSlug: 'cty-b',
+    });
+    expect(tenantDisabledRes).toBe('PROCESSED');
+    expect(prisma.links.get(`${issuer}::kc-sub-eve`)?.ssoDisabled).toBe(true);
+    expect(prisma.links.get('http://localhost:8180/realms/cty-c::kc-sub-other')?.ssoDisabled).toBe(false);
+    expect(prisma.refreshTokens.every((rt) => rt.revokedAt !== null)).toBe(true);
+
+    // 3. Real NestJS Express HTTP pipeline with applyHttpHardening + global ValidationPipe
+    //    accepts Keycloak application/x-www-form-urlencoded POST /api/v1/auth/sso/backchannel-logout
+    prisma.links.get(`${issuer}::kc-sub-eve`)!.ssoDisabled = false;
+    const moduleRef = await Test.createTestingModule({
+      controllers: [IamController],
+      providers: [
+        { provide: IamService, useValue: iam },
+        { provide: LoginRateLimiter, useValue: {} },
+      ],
+    }).compile();
+
+    const app = moduleRef.createNestApplication<NestExpressApplication>({ bodyParser: false });
+    applyHttpHardening(app);
+    app.useGlobalPipes(
+      new ValidationPipe({ whitelist: true, forbidNonWhitelisted: true, transform: true }),
+    );
+    await app.init();
+
+    try {
+      const now = Math.floor(Date.now() / 1000);
+      const formLogoutToken = createSignedJwt(
+        {
+          iss: issuer,
+          sub: 'kc-sub-eve',
+          sid: 'kc-sid-eve-http',
+          aud: clientId,
+          iat: now,
+          exp: now + 120,
+          jti: 'http-bcl-jti-1',
+          events: { 'http://schemas.openid.net/event/backchannel-logout': {} },
+        },
+        privatePem,
+      );
+
+      const firstRes = await request(app.getHttpServer())
+        .post('/api/v1/auth/sso/backchannel-logout')
+        .set('Content-Type', 'application/x-www-form-urlencoded')
+        .send(`logout_token=${encodeURIComponent(formLogoutToken)}`);
+
+      expect(firstRes.status).toBe(200);
+      expect(firstRes.body).toEqual({ ok: true, sub: 'kc-sub-eve', sid: 'kc-sid-eve-http' });
+      expect(await sessions.isSsoSidRevoked('kc-sid-eve-http')).toBe(true);
+
+      // Replay returns HTTP 400
+      const replayRes = await request(app.getHttpServer())
+        .post('/api/v1/auth/sso/backchannel-logout')
+        .set('Content-Type', 'application/x-www-form-urlencoded')
+        .send(`logout_token=${encodeURIComponent(formLogoutToken)}`);
+      expect(replayRes.status).toBe(400);
+      expect(replayRes.body).toMatchObject({ code: 'INVALID_LOGOUT_TOKEN' });
+
+      // GET /api/v1/auth/sso/verify-bearer returns 200 for active link + valid aud
+      const bearerToken = createSignedJwt(
+        {
+          iss: issuer,
+          sub: 'kc-sub-eve',
+          aud: clientId,
+          sid: 'kc-sid-eve-active',
+          typ: 'Bearer',
+          iat: now + 5,
+          exp: now + 300,
+        },
+        privatePem,
+      );
+      const bearerRes = await request(app.getHttpServer())
+        .get('/api/v1/auth/sso/verify-bearer')
+        .set('Authorization', `Bearer ${bearerToken}`);
+      expect(bearerRes.status).toBe(200);
+      expect(bearerRes.body).toMatchObject({
+        userId: 'u-eve',
+        role: 'ACCOUNTANT',
+        issuer,
+        subject: 'kc-sub-eve',
+        email: 'eve@cty-b.vn',
+      });
+    } finally {
+      await app.close();
+    }
+  });
+});
