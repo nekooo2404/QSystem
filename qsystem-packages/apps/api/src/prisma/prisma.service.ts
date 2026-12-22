@@ -502,6 +502,23 @@ export class PrismaService extends PrismaClient implements OnModuleDestroy {
       // no string interpolation of the user id. When viewer is already resolved,
       // both user and tenant GUCs are set in a single SQL round-trip.
       if (typeof viewer === 'string') {
+        let resolvedTenantId: string | null = null;
+        if (typeof (tx as PrismaClient).$queryRaw === 'function') {
+          const tenantRows = await (tx as PrismaClient).$queryRaw<Array<{ tenant_id: string | null }>>`
+            SELECT tenant_id FROM auth_user_tenant_lookup(${userId})
+          `;
+          resolvedTenantId = tenantRows?.[0]?.tenant_id ?? null;
+        }
+        if (resolvedTenantId) {
+          await (tx as PrismaClient).$executeRaw(
+            Prisma.sql`SELECT set_config('app.current_user_id', ${userId}, true), set_config('app.current_tenant_id', ${resolvedTenantId}, true)`,
+          );
+          const scoped = await resolveViewer(tx as PrismaClient, viewer);
+          return store.run(
+            { ...scoped, tenantId: scoped.tenantId ?? resolvedTenantId },
+            () => fn(scopedTx(tx as PrismaClient, { ...scoped, tenantId: scoped.tenantId ?? resolvedTenantId })),
+          );
+        }
         await (tx as PrismaClient).$executeRaw(
           Prisma.sql`SELECT set_config('app.current_user_id', ${userId}, true)`,
         );
@@ -608,9 +625,22 @@ export class PrismaService extends PrismaClient implements OnModuleDestroy {
         );
         return store.run(viewerOrId, () => fn(tx));
       }
-      await tx.$executeRaw(
-        Prisma.sql`SELECT set_config('app.current_user_id', ${userId}, true)`,
-      );
+      let resolvedTenantId: string | null = null;
+      if (typeof tx.$queryRaw === 'function') {
+        const tenantRows = await tx.$queryRaw<Array<{ tenant_id: string | null }>>`
+          SELECT tenant_id FROM auth_user_tenant_lookup(${userId})
+        `;
+        resolvedTenantId = tenantRows?.[0]?.tenant_id ?? null;
+      }
+      if (resolvedTenantId) {
+        await tx.$executeRaw(
+          Prisma.sql`SELECT set_config('app.current_user_id', ${userId}, true), set_config('app.current_tenant_id', ${resolvedTenantId}, true)`,
+        );
+      } else {
+        await tx.$executeRaw(
+          Prisma.sql`SELECT set_config('app.current_user_id', ${userId}, true)`,
+        );
+      }
       const identity = await tx.user.findUnique({
         where: { id: userId },
         select: {
@@ -620,15 +650,18 @@ export class PrismaService extends PrismaClient implements OnModuleDestroy {
           managedDepartments: { select: { id: true } },
         },
       });
-      await tx.$executeRaw(
-        Prisma.sql`SELECT set_config('app.current_tenant_id', ${identity?.tenantId ?? DEFAULT_TENANT_ID}, true)`,
-      );
+      const effectiveTenantId = resolvedTenantId ?? identity?.tenantId ?? DEFAULT_TENANT_ID;
+      if (!resolvedTenantId) {
+        await tx.$executeRaw(
+          Prisma.sql`SELECT set_config('app.current_tenant_id', ${effectiveTenantId}, true)`,
+        );
+      }
       const viewer: ScopeViewer = {
         id: userId,
         role: identity?.role ?? 'EMPLOYEE',
         departmentId: identity?.departmentId ?? null,
         managedDepartmentIds: identity?.managedDepartments.map((item) => item.id) ?? [],
-        tenantId: identity?.tenantId ?? DEFAULT_TENANT_ID,
+        tenantId: effectiveTenantId,
       };
       return store.run(viewer, () => fn(tx));
     });

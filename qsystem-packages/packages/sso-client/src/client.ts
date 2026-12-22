@@ -16,7 +16,10 @@ import {
 const BACKCHANNEL_LOGOUT_EVENT = 'http://schemas.openid.net/event/backchannel-logout';
 
 export class QSystemSsoClient {
+  private static readonly MAX_UNKNOWN_KIDS = 1_000;
+
   private readonly issuer: string;
+  private readonly discoveryIssuer: string;
   private readonly clientId: string;
   private readonly clientSecret?: string;
   private readonly redirectUri: string;
@@ -24,10 +27,17 @@ export class QSystemSsoClient {
   private readonly postLogoutRedirectUri?: string;
   private readonly clockToleranceSeconds: number;
   private readonly cacheTtlMs: number;
+  private readonly jwksRefreshCooldownMs: number;
+  private readonly unknownKidTtlMs: number;
+  private readonly staleWindowMs: number;
   private readonly fetchImpl: typeof fetch;
 
   private discoveryCache?: { doc: OidcDiscoveryDocument; expiresAt: number };
-  private jwksCache?: { doc: JwksDocument; expiresAt: number };
+  private jwksCache?: { doc: JwksDocument; expiresAt: number; staleUntil: number };
+  private jwksInFlight?: Promise<JwksDocument>;
+  private lastJwksRefreshAttemptMs = 0;
+  private lastFailedJwksAt = 0;
+  private readonly unknownKids = new Map<string, number>();
 
   constructor(config: SsoClientConfig) {
     if (!config.issuer?.trim()) {
@@ -40,6 +50,7 @@ export class QSystemSsoClient {
       throw new SsoClientError('INVALID_CONFIG', 'redirectUri is required');
     }
     this.issuer = config.issuer.trim().replace(/\/+$/, '');
+    this.discoveryIssuer = (config.discoveryIssuer?.trim() || this.issuer).replace(/\/+$/, '');
     this.clientId = config.clientId.trim();
     this.clientSecret = config.clientSecret?.trim() || undefined;
     this.redirectUri = config.redirectUri.trim();
@@ -47,14 +58,17 @@ export class QSystemSsoClient {
     this.postLogoutRedirectUri = config.postLogoutRedirectUri?.trim() || undefined;
     this.clockToleranceSeconds = config.clockToleranceSeconds ?? 60;
     this.cacheTtlMs = config.cacheTtlMs ?? 5 * 60 * 1000;
-    this.fetchImpl = config.fetchImpl ?? fetch;
+    this.jwksRefreshCooldownMs = config.jwksRefreshCooldownMs ?? 30 * 1000;
+    this.unknownKidTtlMs = config.unknownKidTtlMs ?? 60 * 1000;
+    this.staleWindowMs = config.staleWindowMs ?? 30 * 60 * 1000;
+    this.fetchImpl = config.fetchImpl ?? ((input, init) => globalThis.fetch(input, init));
   }
 
   async discover(forceRefresh = false): Promise<OidcDiscoveryDocument> {
     if (!forceRefresh && this.discoveryCache && this.discoveryCache.expiresAt > Date.now()) {
       return this.discoveryCache.doc;
     }
-    const url = `${this.issuer}/.well-known/openid-configuration`;
+    const url = `${this.discoveryIssuer}/.well-known/openid-configuration`;
     const res = await this.fetchImpl(url, { headers: { Accept: 'application/json' } });
     if (!res.ok) {
       throw new SsoClientError(
@@ -72,31 +86,150 @@ export class QSystemSsoClient {
   }
 
   async getJwks(forceRefresh = false): Promise<JwksDocument> {
-    if (!forceRefresh && this.jwksCache && this.jwksCache.expiresAt > Date.now()) {
+    const now = Date.now();
+    if (!forceRefresh && this.jwksCache && this.jwksCache.expiresAt > now) {
       return this.jwksCache.doc;
     }
-    const discovery = await this.discover();
-    const res = await this.fetchImpl(discovery.jwks_uri, { headers: { Accept: 'application/json' } });
-    if (!res.ok) {
-      throw new SsoClientError('JWKS_FAILED', `JWKS fetch failed with status ${res.status}`, res.status);
+
+    if (
+      !forceRefresh &&
+      this.jwksCache &&
+      this.jwksCache.staleUntil > now &&
+      this.lastFailedJwksAt > 0 &&
+      now - this.lastFailedJwksAt < this.jwksRefreshCooldownMs
+    ) {
+      return this.jwksCache.doc;
     }
-    const doc = (await res.json()) as JwksDocument;
-    if (!Array.isArray(doc.keys)) {
-      throw new SsoClientError('JWKS_INVALID', 'JWKS response does not contain a keys array');
+
+    if (
+      forceRefresh &&
+      this.lastJwksRefreshAttemptMs > 0 &&
+      now - this.lastJwksRefreshAttemptMs < this.jwksRefreshCooldownMs
+    ) {
+      if (this.jwksCache && this.jwksCache.staleUntil > now) {
+        return this.jwksCache.doc;
+      }
+      throw new SsoClientError(
+        'JWKS_FAILED',
+        'JWKS refresh throttled by cooldown and no valid cached JWKS is available',
+      );
     }
-    this.jwksCache = { doc, expiresAt: Date.now() + this.cacheTtlMs };
-    return doc;
+
+    if (this.jwksInFlight) {
+      return this.jwksInFlight;
+    }
+
+    this.lastJwksRefreshAttemptMs = now;
+    const fetchPromise = (async (): Promise<JwksDocument> => {
+      try {
+        const discovery = await this.discover();
+        const res = await this.fetchImpl(discovery.jwks_uri, {
+          headers: { Accept: 'application/json' },
+        });
+        if (!res.ok) {
+          throw new SsoClientError(
+            'JWKS_FAILED',
+            `JWKS fetch failed with status ${res.status}`,
+            res.status,
+          );
+        }
+        const doc = (await res.json()) as JwksDocument;
+        if (!Array.isArray(doc.keys)) {
+          throw new SsoClientError('JWKS_INVALID', 'JWKS response does not contain a keys array');
+        }
+        const fetchedAt = Date.now();
+        this.lastFailedJwksAt = 0;
+        this.jwksCache = {
+          doc,
+          expiresAt: fetchedAt + this.cacheTtlMs,
+          staleUntil: fetchedAt + this.staleWindowMs,
+        };
+        return doc;
+      } catch (err) {
+        this.lastFailedJwksAt = Date.now();
+        if (this.jwksCache && this.jwksCache.staleUntil > Date.now()) {
+          return this.jwksCache.doc;
+        }
+        if (err instanceof SsoClientError) {
+          throw err;
+        }
+        throw new SsoClientError(
+          'JWKS_FAILED',
+          err instanceof Error ? err.message : 'JWKS fetch failed',
+        );
+      }
+    })();
+
+    this.jwksInFlight = fetchPromise;
+    try {
+      return await fetchPromise;
+    } finally {
+      if (this.jwksInFlight === fetchPromise) {
+        this.jwksInFlight = undefined;
+      }
+    }
+  }
+
+  private markUnknownKid(kid: string, ttlMs = this.unknownKidTtlMs): void {
+    const now = Date.now();
+    const boundedTtl = Math.max(0, ttlMs);
+    if (boundedTtl === 0) return;
+    if (this.unknownKids.size >= QSystemSsoClient.MAX_UNKNOWN_KIDS) {
+      for (const [k, exp] of this.unknownKids.entries()) {
+        if (exp <= now) this.unknownKids.delete(k);
+      }
+      if (this.unknownKids.size >= QSystemSsoClient.MAX_UNKNOWN_KIDS) {
+        const oldest = this.unknownKids.keys().next().value;
+        if (oldest) this.unknownKids.delete(oldest);
+      }
+    }
+    this.unknownKids.set(kid, now + boundedTtl);
   }
 
   private async findSigningKey(kid?: string): Promise<RsaJwk> {
+    if (kid) {
+      const negativeExpiry = this.unknownKids.get(kid);
+      if (negativeExpiry !== undefined) {
+        if (negativeExpiry > Date.now()) {
+          throw new SsoClientError('KEY_NOT_FOUND', `No matching signing key found for kid=${kid}`);
+        }
+        this.unknownKids.delete(kid);
+      }
+    }
+
     let jwks = await this.getJwks(false);
     let key = kid ? jwks.keys.find((k) => k.kid === kid) : jwks.keys[0];
+    let refreshedForUnknownKid = false;
     if (!key) {
-      jwks = await this.getJwks(true);
-      key = kid ? jwks.keys.find((k) => k.kid === kid) : jwks.keys[0];
+      const cooldownElapsed =
+        this.lastJwksRefreshAttemptMs === 0 ||
+        Date.now() - this.lastJwksRefreshAttemptMs >= this.jwksRefreshCooldownMs;
+      if (cooldownElapsed) {
+        refreshedForUnknownKid = true;
+        jwks = await this.getJwks(true);
+        key = kid ? jwks.keys.find((k) => k.kid === kid) : jwks.keys[0];
+      }
     }
     if (!key) {
+      if (kid) {
+        if (refreshedForUnknownKid) {
+          this.markUnknownKid(kid, this.unknownKidTtlMs);
+        } else {
+          // Refresh was skipped due to cooldown: cap negative-cache strictly to remaining cooldown
+          // so a newly rotated key recovers immediately once cooldown elapses.
+          const remainingCooldownMs = Math.max(
+            0,
+            this.lastJwksRefreshAttemptMs + this.jwksRefreshCooldownMs - Date.now(),
+          );
+          if (remainingCooldownMs > 0) {
+            this.markUnknownKid(kid, Math.min(this.unknownKidTtlMs, remainingCooldownMs));
+          }
+        }
+      }
       throw new SsoClientError('KEY_NOT_FOUND', `No matching signing key found for kid=${kid ?? '<none>'}`);
+    }
+    if (kid) {
+      this.unknownKids.delete(kid);
     }
     return key;
   }
@@ -277,7 +410,25 @@ export class QSystemSsoClient {
     options?: { expectedAudience?: string },
   ): Promise<OidcIdTokenClaims> {
     const decoded = decodeJwt<OidcIdTokenClaims>(accessToken);
-    if (decoded.payload.token_use === 'id') {
+    const rawPayload = decoded.payload as Record<string, unknown>;
+    const headerTyp = typeof decoded.header.typ === 'string' ? decoded.header.typ.toUpperCase() : '';
+    const payloadTyp = typeof rawPayload.typ === 'string' ? rawPayload.typ.toUpperCase() : '';
+    if (
+      headerTyp === 'LOGOUT+JWT' ||
+      payloadTyp === 'LOGOUT+JWT' ||
+      'events' in rawPayload
+    ) {
+      throw new SsoClientError(
+        'TOKEN_SUBSTITUTION',
+        'Logout token cannot be used as an API access token',
+      );
+    }
+    if (
+      rawPayload.token_use === 'id' ||
+      headerTyp === 'ID' ||
+      payloadTyp === 'ID' ||
+      'nonce' in rawPayload
+    ) {
       throw new SsoClientError('TOKEN_SUBSTITUTION', 'ID token cannot be used as an API access token');
     }
     const key = await this.findSigningKey(decoded.header.kid);
@@ -324,6 +475,9 @@ export class QSystemSsoClient {
     }
     if ('nonce' in (payload as unknown as Record<string, unknown>)) {
       throw new SsoClientError('INVALID_LOGOUT_TOKEN', 'Logout token must not contain nonce');
+    }
+    if (typeof payload.jti !== 'string' || payload.jti.trim().length === 0) {
+      throw new SsoClientError('INVALID_LOGOUT_TOKEN', 'Logout token must contain a non-empty jti');
     }
     return payload;
   }

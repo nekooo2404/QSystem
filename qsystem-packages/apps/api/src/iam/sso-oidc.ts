@@ -76,6 +76,32 @@ export function isBreakGlassEmail(
   return allowlist.includes(normalized);
 }
 
+export function getSsoTenantSlug(
+  env: Record<string, string | undefined> = process.env,
+): string {
+  return env.SSO_TENANT_SLUG?.trim() || 'cty-b';
+}
+
+export function getSsoAppId(
+  env: Record<string, string | undefined> = process.env,
+): string | undefined {
+  return env.SSO_APP_ID?.trim() || undefined;
+}
+
+export function getSsoRabbitMqUrl(
+  env: Record<string, string | undefined> = process.env,
+): string | undefined {
+  return env.SSO_RABBITMQ_URL?.trim() || undefined;
+}
+
+let cachedSsoClientKey: string | undefined;
+let cachedSsoClient: QSystemSsoClient | undefined;
+
+export function resetSsoClientCache(): void {
+  cachedSsoClientKey = undefined;
+  cachedSsoClient = undefined;
+}
+
 export function createSsoClientFromEnv(
   env: Record<string, string | undefined> = process.env,
 ): QSystemSsoClient | null {
@@ -84,10 +110,11 @@ export function createSsoClientFromEnv(
   if (!issuer || !clientId) {
     return null;
   }
+  const discoveryIssuer = env.OIDC_DISCOVERY_ISSUER?.trim() || undefined;
   const appOrigin = (env.APP_ORIGIN?.trim() || 'http://localhost:3000').replace(/\/+$/, '');
   const redirectUri = env.OIDC_REDIRECT_URI?.trim() || `${appOrigin}/api/auth/sso/callback`;
   const postLogoutRedirectUri = env.OIDC_POST_LOGOUT_REDIRECT_URI?.trim() || `${appOrigin}/login`;
-  const scopes = (env.OIDC_SCOPES?.trim() || 'openid profile email groups offline_access')
+  const scopes = (env.OIDC_SCOPES?.trim() || 'openid profile email')
     .split(/\s+/)
     .filter(Boolean);
 
@@ -103,12 +130,47 @@ export function createSsoClientFromEnv(
 
   return new QSystemSsoClient({
     issuer,
+    discoveryIssuer,
     clientId,
     clientSecret,
     redirectUri,
     postLogoutRedirectUri,
     scopes,
   });
+}
+
+/**
+ * Returns a config-keyed cached QSystemSsoClient so JWKS caching, single-flight
+ * refresh, cooldown, and unknown-kid negative caching persist across requests.
+ */
+export function getSsoClientFromEnv(
+  env: Record<string, string | undefined> = process.env,
+): QSystemSsoClient | null {
+  const issuer = env.OIDC_ISSUER?.trim();
+  const clientId = env.OIDC_CLIENT_ID?.trim();
+  if (!issuer || !clientId) {
+    return null;
+  }
+  const key = [
+    issuer,
+    env.OIDC_DISCOVERY_ISSUER?.trim() || '',
+    clientId,
+    env.OIDC_CLIENT_SECRET?.trim() || '',
+    env.OIDC_CLIENT_SECRET_FILE?.trim() || '',
+    env.OIDC_REDIRECT_URI?.trim() || '',
+    env.OIDC_POST_LOGOUT_REDIRECT_URI?.trim() || '',
+    env.OIDC_SCOPES?.trim() || 'openid profile email',
+    env.APP_ORIGIN?.trim() || '',
+  ].join('|');
+
+  if (cachedSsoClient && cachedSsoClientKey === key) {
+    return cachedSsoClient;
+  }
+  const created = createSsoClientFromEnv(env);
+  if (!created) return null;
+  cachedSsoClientKey = key;
+  cachedSsoClient = created;
+  return created;
 }
 
 /**

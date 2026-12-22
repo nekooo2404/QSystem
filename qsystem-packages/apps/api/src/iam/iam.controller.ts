@@ -16,7 +16,14 @@ import {
   ValidationPipe,
 } from '@nestjs/common';
 import type { Request as ExpressRequest, Response as ExpressResponse } from 'express';
-import { ACCESS_COOKIE, IamService, REFRESH_COOKIE, type RequestViewer } from './iam.service';
+import { SsoClientError } from '@qsystem/sso-client';
+import {
+  ACCESS_COOKIE,
+  codedUnauthorized,
+  IamService,
+  REFRESH_COOKIE,
+  type RequestViewer,
+} from './iam.service';
 import {
   ChangePasswordDto,
   LoginDto,
@@ -30,8 +37,9 @@ import { Public } from './jwt-auth.guard';
 import { LoginRateLimiter, loginLimitKey } from './login-rate-limit';
 import { isProductionLike } from '../config/env.config';
 import {
-  createSsoClientFromEnv,
   getConfiguredSsoProviders,
+  getSsoClientFromEnv,
+  getSsoTenantSlug,
   isBreakGlassEmail,
   isSsoEnforced,
 } from './sso-oidc';
@@ -302,7 +310,7 @@ export class IamController {
     @Req() req: ExpressRequest,
     @Res() res: ExpressResponse,
   ) {
-    const client = createSsoClientFromEnv();
+    const client = getSsoClientFromEnv();
     if (!client) {
       throw new HttpException(
         { code: 'SSO_NOT_CONFIGURED', message: 'OIDC SSO is not configured on this server' },
@@ -367,7 +375,7 @@ export class IamController {
       return res.redirect(302, `${fallbackOrigin}/login?sso_error=${encodeURIComponent(oidcError)}`);
     }
 
-    const client = createSsoClientFromEnv();
+    const client = getSsoClientFromEnv();
     const rawTx = (req.cookies as Record<string, string | undefined> | undefined)?.qsystem_sso_tx;
     if (!client || !code || !state || !rawTx) {
       clearTx();
@@ -403,17 +411,35 @@ export class IamController {
         redirectUri: tx.redirectUri,
         expectedNonce: tx.nonce,
       });
-      const userInfo = claims?.email ? claims : await client.fetchUserInfo(tokens.access_token);
-      if (!userInfo.email) {
+      const needsUserInfo = !claims?.sub || !claims?.email || claims?.email_verified === undefined;
+      const userInfo = needsUserInfo ? await client.fetchUserInfo(tokens.access_token) : undefined;
+      const issuer = (claims?.iss ?? process.env.OIDC_ISSUER ?? '').trim();
+      const subject = claims?.sub ?? userInfo?.sub;
+      const email = claims?.email ?? userInfo?.email;
+      const emailVerified = claims?.email_verified ?? userInfo?.email_verified;
+      const name = claims?.name ?? userInfo?.name;
+      const avatarUrl =
+        typeof claims?.picture === 'string'
+          ? claims.picture
+          : typeof userInfo?.picture === 'string'
+            ? userInfo.picture
+            : null;
+
+      if (!issuer || !subject) {
         clearTx();
-        return res.redirect(302, `${appOrigin}/login?sso_error=missing_email`);
+        return res.redirect(302, `${appOrigin}/login?sso_error=missing_subject`);
       }
 
-      await this.iam.completeSsoLogin(
+      await this.iam.completeSsoLoginByIdentity(
         {
-          email: userInfo.email,
-          name: userInfo.name,
-          avatarUrl: typeof userInfo.picture === 'string' ? userInfo.picture : null,
+          issuer,
+          subject,
+          email,
+          emailVerified,
+          name,
+          avatarUrl,
+          ssoSid: claims?.sid,
+          tenantSlug: getSsoTenantSlug(),
         },
         res,
         true,
@@ -425,29 +451,79 @@ export class IamController {
           ? tx.next
           : '/';
       return res.redirect(302, `${appOrigin}/auth/sso/callback?next=${encodeURIComponent(safeNext)}`);
-    } catch {
+    } catch (err) {
       clearTx();
+      if (err instanceof HttpException && err.getStatus() === HttpStatus.FORBIDDEN) {
+        const body = err.getResponse() as { code?: string };
+        const codeParam =
+          body?.code === 'SSO_USER_DISABLED'
+            ? 'user_disabled'
+            : body?.code === 'SSO_EMAIL_UNVERIFIED'
+              ? 'email_unverified'
+              : 'user_not_granted';
+        return res.redirect(302, `${appOrigin}/login?sso_error=${codeParam}`);
+      }
       return res.redirect(302, `${appOrigin}/login?sso_error=sso_exchange_failed`);
     }
   }
 
-  /** OIDC Back-Channel Logout receiver — revokes QSystem sessions when SSO logs out. */
+  /**
+   * OIDC Back-Channel Logout receiver (RFC 8962).
+   * Accepts `application/x-www-form-urlencoded` (Keycloak default) or JSON `logout_token`,
+   * enforces `jti` replay protection, and revokes sessions by `(iss, sub, sid)` without touching roles.
+   */
   @Public()
   @Post(['api/v1/auth/sso/backchannel-logout', 'auth/sso/backchannel-logout'])
   @HttpCode(200)
-  async handleSsoBackchannelLogout(@Body() body: { logout_token?: string }) {
-    const client = createSsoClientFromEnv();
-    if (!client || !body?.logout_token) {
+  async handleSsoBackchannelLogout(
+    @Body() body: Record<string, unknown> | undefined,
+    @Req() req?: ExpressRequest,
+  ) {
+    const client = getSsoClientFromEnv();
+    const rawFromBody = typeof body?.logout_token === 'string' ? body.logout_token : undefined;
+    const reqBody = req?.body as Record<string, unknown> | undefined;
+    const rawFromReq = typeof reqBody?.logout_token === 'string' ? reqBody.logout_token : undefined;
+    const logoutToken = (rawFromBody ?? rawFromReq)?.trim();
+
+    if (!client || !logoutToken) {
       throw new HttpException(
         { code: 'INVALID_LOGOUT_TOKEN', message: 'Missing logout_token or SSO not configured' },
         HttpStatus.BAD_REQUEST,
       );
     }
-    const claims = await client.verifyBackchannelLogoutToken(body.logout_token);
-    const email = (claims as unknown as { email?: string }).email;
-    if (email) {
-      await this.iam.revokeSessionsByEmail(email);
+
+    let claims;
+    try {
+      claims = await client.verifyBackchannelLogoutToken(logoutToken);
+    } catch (err) {
+      const code = err instanceof SsoClientError ? err.code : 'INVALID_LOGOUT_TOKEN';
+      const message = err instanceof Error ? err.message : 'Invalid logout_token';
+      throw new HttpException({ code, message }, HttpStatus.BAD_REQUEST);
     }
+
+    const fresh = await this.iam.tryConsumeLogoutJti(claims.jti);
+    if (!fresh) {
+      throw new HttpException(
+        { code: 'INVALID_LOGOUT_TOKEN', message: 'Logout token jti replay detected' },
+        HttpStatus.BAD_REQUEST,
+      );
+    }
+
+    await this.iam.revokeSessionsBySsoIdentity(claims.iss, claims.sub, claims.sid);
     return { ok: true, sub: claims.sub, sid: claims.sid };
+  }
+
+  /**
+   * Offline RS256 Bearer Access Token verification endpoint (Proposal v2.3).
+   * Validates JWKS signature, aud, ID-token isolation, sid revocation, and local QSystem RBAC.
+   */
+  @Public()
+  @Get(['api/v1/auth/sso/verify-bearer', 'auth/sso/verify-bearer'])
+  async verifySsoBearer(@Req() req: ExpressRequest) {
+    const token = this.extractBearerToken(req);
+    if (!token) {
+      throw codedUnauthorized('UNAUTHORIZED', 'Missing Authorization Bearer token');
+    }
+    return this.iam.verifyExternalSsoBearer(token);
   }
 }

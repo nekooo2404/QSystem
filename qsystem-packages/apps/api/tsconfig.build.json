@@ -10,6 +10,6 @@
     "sourceMap": true
   },
   "include": ["src/**/*"],
-  "exclude": ["test/**/*", "prisma/**/*", "vitest.config.ts"]
+  "exclude": ["test/**/*", "src/**/*.spec.ts", "src/**/__tests__/**", "prisma/**/*", "vitest.config.ts"]
 }
 
