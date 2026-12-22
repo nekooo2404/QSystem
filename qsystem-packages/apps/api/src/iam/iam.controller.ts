@@ -416,6 +416,7 @@ export class IamController {
       const issuer = (claims?.iss ?? process.env.OIDC_ISSUER ?? '').trim();
       const subject = claims?.sub ?? userInfo?.sub;
       const email = claims?.email ?? userInfo?.email;
+      const emailVerified = claims?.email_verified ?? userInfo?.email_verified;
       const name = claims?.name ?? userInfo?.name;
       const avatarUrl =
         typeof claims?.picture === 'string'
@@ -434,6 +435,7 @@ export class IamController {
           issuer,
           subject,
           email,
+          emailVerified,
           name,
           avatarUrl,
           ssoSid: claims?.sid,
@@ -454,7 +456,11 @@ export class IamController {
       if (err instanceof HttpException && err.getStatus() === HttpStatus.FORBIDDEN) {
         const body = err.getResponse() as { code?: string };
         const codeParam =
-          body?.code === 'SSO_USER_DISABLED' ? 'user_disabled' : 'user_not_granted';
+          body?.code === 'SSO_USER_DISABLED'
+            ? 'user_disabled'
+            : body?.code === 'SSO_EMAIL_UNVERIFIED'
+              ? 'email_unverified'
+              : 'user_not_granted';
         return res.redirect(302, `${appOrigin}/login?sso_error=${codeParam}`);
       }
       return res.redirect(302, `${appOrigin}/login?sso_error=sso_exchange_failed`);

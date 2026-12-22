@@ -56,8 +56,29 @@ export class SsoLifecycleConsumer implements OnModuleInit, OnModuleDestroy {
     const bindingKey = `${tenantSlug}.#`;
 
     const conn = await amqplib.connect(rabbitUrl);
+    conn.on('error', (err: unknown) => {
+      console.error(
+        JSON.stringify({
+          level: 'error',
+          event: 'SSO_RABBITMQ_CONNECTION_ERROR',
+          error: err instanceof Error ? err.message : String(err),
+          timestamp: new Date().toISOString(),
+        }),
+      );
+    });
     this.connection = conn;
+
     const ch = await conn.createChannel();
+    ch.on('error', (err: unknown) => {
+      console.error(
+        JSON.stringify({
+          level: 'error',
+          event: 'SSO_RABBITMQ_CHANNEL_ERROR',
+          error: err instanceof Error ? err.message : String(err),
+          timestamp: new Date().toISOString(),
+        }),
+      );
+    });
     this.channel = ch;
 
     await ch.assertExchange(SSO_LIFECYCLE_EXCHANGE, 'topic', { durable: true });
@@ -69,7 +90,9 @@ export class SsoLifecycleConsumer implements OnModuleInit, OnModuleDestroy {
       },
     });
     await ch.bindQueue(SSO_QSYSTEM_QUEUE, SSO_LIFECYCLE_EXCHANGE, bindingKey);
-    await ch.assertQueue(SSO_ACK_QUEUE, { durable: true });
+    // Do NOT re-declare `sso.ack.queue`: sso-worker owns its declaration & DLX arguments;
+    // publish directly via sendToQueue(SSO_ACK_QUEUE, ...) to avoid 406 PRECONDITION_FAILED.
+    await ch.prefetch(10);
 
     await ch.consume(
       SSO_QSYSTEM_QUEUE,

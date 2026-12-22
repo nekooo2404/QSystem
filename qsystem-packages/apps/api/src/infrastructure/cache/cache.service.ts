@@ -83,6 +83,42 @@ export class CacheService implements OnModuleDestroy {
     this.memory.set(key, { value: serialized, expiresAt: Date.now() + ttlSeconds * 1000 });
   }
 
+  /**
+   * Atomic set-if-not-exists (Redis `SET key value EX ttl NX`, or synchronous
+   * check-and-set in the in-memory fallback when Redis is not active).
+   */
+  async setIfNotExists(key: string, value: unknown, ttlSeconds = 60): Promise<boolean> {
+    const serialized = JSON.stringify(value);
+    const ttl = Math.max(1, Math.floor(ttlSeconds));
+    if (this.redis) {
+      try {
+        const res = await this.redis.set(key, serialized, 'EX', ttl, 'NX');
+        if (res === 'OK') {
+          if (this.memory.size >= CacheService.MEMORY_MAX_ENTRIES) {
+            const oldest = this.memory.keys().next().value;
+            if (oldest) this.memory.delete(oldest);
+          }
+          this.memory.set(key, { value: serialized, expiresAt: Date.now() + ttl * 1000 });
+          return true;
+        }
+        return false;
+      } catch {
+        // Fallback to synchronous in-memory check-and-set
+      }
+    }
+    const now = Date.now();
+    const existing = this.memory.get(key);
+    if (existing && existing.expiresAt > now) {
+      return false;
+    }
+    if (this.memory.size >= CacheService.MEMORY_MAX_ENTRIES) {
+      const oldest = this.memory.keys().next().value;
+      if (oldest) this.memory.delete(oldest);
+    }
+    this.memory.set(key, { value: serialized, expiresAt: now + ttl * 1000 });
+    return true;
+  }
+
   async del(key: string): Promise<void> {
     this.memory.delete(key);
     if (this.redis) {

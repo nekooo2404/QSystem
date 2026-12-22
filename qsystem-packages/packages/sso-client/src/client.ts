@@ -36,6 +36,7 @@ export class QSystemSsoClient {
   private jwksCache?: { doc: JwksDocument; expiresAt: number; staleUntil: number };
   private jwksInFlight?: Promise<JwksDocument>;
   private lastJwksRefreshAttemptMs = 0;
+  private lastFailedJwksAt = 0;
   private readonly unknownKids = new Map<string, number>();
 
   constructor(config: SsoClientConfig) {
@@ -91,6 +92,16 @@ export class QSystemSsoClient {
     }
 
     if (
+      !forceRefresh &&
+      this.jwksCache &&
+      this.jwksCache.staleUntil > now &&
+      this.lastFailedJwksAt > 0 &&
+      now - this.lastFailedJwksAt < this.jwksRefreshCooldownMs
+    ) {
+      return this.jwksCache.doc;
+    }
+
+    if (
       forceRefresh &&
       this.lastJwksRefreshAttemptMs > 0 &&
       now - this.lastJwksRefreshAttemptMs < this.jwksRefreshCooldownMs
@@ -127,6 +138,7 @@ export class QSystemSsoClient {
           throw new SsoClientError('JWKS_INVALID', 'JWKS response does not contain a keys array');
         }
         const fetchedAt = Date.now();
+        this.lastFailedJwksAt = 0;
         this.jwksCache = {
           doc,
           expiresAt: fetchedAt + this.cacheTtlMs,
@@ -134,6 +146,7 @@ export class QSystemSsoClient {
         };
         return doc;
       } catch (err) {
+        this.lastFailedJwksAt = Date.now();
         if (this.jwksCache && this.jwksCache.staleUntil > Date.now()) {
           return this.jwksCache.doc;
         }

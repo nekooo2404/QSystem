@@ -5,7 +5,7 @@ import * as argon2 from 'argon2';
 import * as crypto from 'node:crypto';
 import * as jwt from 'jsonwebtoken';
 import { isProductionLike } from '../config/env.config';
-import { PrismaService } from '../prisma/prisma.service';
+import { DEFAULT_TENANT_ID, PrismaService } from '../prisma/prisma.service';
 import { CSRF_COOKIE } from './csrf.util';
 import { listRolePermissions } from './policy-engine';
 import { SessionStoreService } from './session-store.service';
@@ -15,6 +15,7 @@ export interface SsoIdentityLoginInput {
   issuer: string;
   subject: string;
   email?: string;
+  emailVerified?: boolean;
   name?: string;
   avatarUrl?: string | null;
   ssoSid?: string;
@@ -721,13 +722,23 @@ export class IamService {
 
     const existingLink = await this.prisma.ssoIdentityLink.findUnique({
       where: { issuer_subject: { issuer, subject } },
-      include: {
-        user: { select: { id: true, role: true, status: true } },
-      },
     });
 
     if (existingLink) {
-      if (existingLink.ssoDisabled || existingLink.user.status !== 'ACTIVE') {
+      const linkedUser = await this.prisma.withIdentity(existingLink.userId, (tx) =>
+        tx.user.findUnique({
+          where: { id: existingLink.userId },
+          select: { id: true, role: true, status: true },
+        }),
+      );
+      if (!linkedUser) {
+        throw error(
+          'SSO_USER_NOT_GRANTED',
+          'Linked QSystem user does not exist',
+          HttpStatus.FORBIDDEN,
+        );
+      }
+      if (existingLink.ssoDisabled || linkedUser.status !== 'ACTIVE') {
         throw error(
           'SSO_USER_DISABLED',
           'SSO account is disabled or inactive in QSystem',
@@ -735,10 +746,17 @@ export class IamService {
         );
       }
       resolved = {
-        id: existingLink.user.id,
-        role: existingLink.user.role as RequestViewer['role'],
+        id: linkedUser.id,
+        role: linkedUser.role as RequestViewer['role'],
       };
     } else {
+      if (input.emailVerified === false) {
+        throw error(
+          'SSO_EMAIL_UNVERIFIED',
+          'SSO email must be verified before initial account linking',
+          HttpStatus.FORBIDDEN,
+        );
+      }
       const normalizedEmail = input.email?.trim().toLowerCase();
       const preProvisioned = normalizedEmail ? await this.lookupIdentity(normalizedEmail) : null;
 
@@ -866,11 +884,52 @@ export class IamService {
   }
 
   private async setTxUserContext(tx: TxClient, userId: string): Promise<void> {
-    if (typeof (tx as unknown as { $executeRaw?: unknown }).$executeRaw === 'function') {
-      await tx.$executeRaw(
-        Prisma.sql`SELECT set_config('app.current_user_id', ${userId}, true)`,
-      );
+    if (typeof (tx as unknown as { $executeRaw?: unknown }).$executeRaw !== 'function') {
+      return;
     }
+    await tx.$executeRaw(
+      Prisma.sql`SELECT set_config('app.current_user_id', ${userId}, true)`,
+    );
+    const identity = await tx.user.findUnique({
+      where: { id: userId },
+      select: { tenantId: true },
+    });
+    await tx.$executeRaw(
+      Prisma.sql`SELECT set_config('app.current_tenant_id', ${identity?.tenantId ?? DEFAULT_TENANT_ID}, true)`,
+    );
+  }
+
+  private isAppDetachedForQSystem(event: SsoLifecycleEvent): boolean {
+    const payload = event.payload ?? {};
+    const readLower = (val: unknown): string | undefined =>
+      typeof val === 'string' && val.trim().length > 0 ? val.trim().toLowerCase() : undefined;
+
+    const targetAppId = readLower(payload.applicationId);
+    const targetClientId = readLower(payload.clientId);
+    const targetAppCode = readLower(payload.appCode);
+    const targetSubject = readLower(event.subject);
+
+    // If no target app identifier was supplied at all, fail safe and apply to this app.
+    if (!targetAppId && !targetClientId && !targetAppCode && !targetSubject) {
+      return true;
+    }
+
+    const configuredAppId = readLower(process.env.SSO_APP_ID);
+    const configuredClientId = readLower(process.env.OIDC_CLIENT_ID);
+    const configuredAppCode = readLower(process.env.SSO_APP_CODE) ?? 'qsystem';
+
+    const localIds = new Set<string>(
+      [configuredAppId, configuredClientId, configuredAppCode].filter(
+        (v): v is string => Boolean(v),
+      ),
+    );
+
+    if (targetAppId && configuredAppId && targetAppId === configuredAppId) return true;
+    if (targetClientId && configuredClientId && targetClientId === configuredClientId) return true;
+    if (targetAppCode && targetAppCode === configuredAppCode) return true;
+    if (targetSubject && localIds.has(targetSubject)) return true;
+
+    return false;
   }
 
   /**
@@ -1013,7 +1072,10 @@ export class IamService {
             usersToRevoke.add(link.userId);
           }
         }
-      } else if (event.eventType === 'TENANT_DISABLED' || event.eventType === 'APP_DETACHED') {
+      } else if (
+        event.eventType === 'TENANT_DISABLED' ||
+        (event.eventType === 'APP_DETACHED' && this.isAppDetachedForQSystem(event))
+      ) {
         const affectedLinks = await tx.ssoIdentityLink.findMany({
           where: { tenantSlug },
           select: { userId: true },
@@ -1095,9 +1157,6 @@ export class IamService {
 
     const link = await this.prisma.ssoIdentityLink.findUnique({
       where: { issuer_subject: { issuer, subject } },
-      include: {
-        user: { select: { id: true, email: true, role: true, status: true } },
-      },
     });
 
     if (!link) {
@@ -1108,7 +1167,30 @@ export class IamService {
       );
     }
 
-    if (link.ssoDisabled || link.user.status !== 'ACTIVE') {
+    if (link.ssoDisabled) {
+      throw error(
+        'SSO_USER_DISABLED',
+        'SSO user is disabled or inactive in QSystem',
+        HttpStatus.FORBIDDEN,
+      );
+    }
+
+    const linkedUser = await this.prisma.withIdentity(link.userId, (tx) =>
+      tx.user.findUnique({
+        where: { id: link.userId },
+        select: { id: true, email: true, role: true, status: true },
+      }),
+    );
+
+    if (!linkedUser) {
+      throw error(
+        'SSO_USER_NOT_GRANTED',
+        'User has not been granted access to QSystem',
+        HttpStatus.FORBIDDEN,
+      );
+    }
+
+    if (linkedUser.status !== 'ACTIVE') {
       throw error(
         'SSO_USER_DISABLED',
         'SSO user is disabled or inactive in QSystem',
@@ -1117,16 +1199,16 @@ export class IamService {
     }
 
     const issuedAtMs = typeof claims.iat === 'number' ? claims.iat * 1000 : undefined;
-    if (await this.sessions.isSessionRevoked(claims.sid, link.user.id, issuedAtMs)) {
+    if (await this.sessions.isSessionRevoked(claims.sid, linkedUser.id, issuedAtMs)) {
       throw codedUnauthorized('SESSION_REVOKED', 'Session has been revoked');
     }
 
     return {
-      userId: link.user.id,
-      role: link.user.role,
+      userId: linkedUser.id,
+      role: linkedUser.role,
       issuer,
       subject,
-      email: link.user.email,
+      email: linkedUser.email,
     };
   }
 

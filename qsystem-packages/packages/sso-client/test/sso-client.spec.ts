@@ -324,4 +324,55 @@ describe('@qsystem/sso-client', () => {
       code: 'INVALID_LOGOUT_TOKEN',
     });
   });
+
+  it('honors jwksRefreshCooldownMs during stale-window outages instead of hammering down IdP on every call', async () => {
+    let jwksFetchCount = 0;
+    let idpDown = false;
+    const baseFetch = createMockFetch();
+    const flakyFetch = (async (input: string | URL | Request, init?: RequestInit) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+      if (url === `${issuer}/.well-known/jwks.json`) {
+        jwksFetchCount++;
+        if (idpDown) {
+          return new Response('Service Unavailable', { status: 503 });
+        }
+      }
+      return baseFetch(input, init);
+    }) as typeof fetch;
+
+    const client = new QSystemSsoClient({
+      issuer,
+      clientId: 'qsystem-web',
+      redirectUri: 'https://qsystem.test/auth/sso/callback',
+      fetchImpl: flakyFetch,
+      cacheTtlMs: 50,
+      jwksRefreshCooldownMs: 30_000,
+      staleWindowMs: 30 * 60 * 1000,
+    });
+
+    const now = Math.floor(Date.now() / 1000);
+    const validToken = createSignedJwt(
+      { iss: issuer, sub: 'u1', aud: 'qsystem-web', iat: now, exp: now + 300 },
+      privatePem,
+      'key-1',
+    );
+
+    // 1. Warm JWKS cache
+    await expect(client.verifyAccessToken(validToken, { expectedAudience: 'qsystem-web' })).resolves.toMatchObject({
+      sub: 'u1',
+    });
+    expect(jwksFetchCount).toBe(1);
+
+    // 2. Wait for cacheTtlMs (50ms) to expire while IdP goes down
+    await new Promise((resolve) => setTimeout(resolve, 75));
+    idpDown = true;
+
+    // 3. Call verifyAccessToken 10 times during stale-window outage -> only 1 retry allowed within 30s cooldown
+    for (let i = 0; i < 10; i++) {
+      await expect(client.verifyAccessToken(validToken, { expectedAudience: 'qsystem-web' })).resolves.toMatchObject({
+        sub: 'u1',
+      });
+    }
+    expect(jwksFetchCount).toBe(2);
+  });
 });

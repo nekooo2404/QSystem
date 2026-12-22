@@ -5,8 +5,10 @@ import { Test } from '@nestjs/testing';
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import type { Request as ExpressRequest } from 'express';
 import request from 'supertest';
+import amqplib from 'amqplib';
 import { QSystemSsoClient, base64UrlEncode } from '@qsystem/sso-client';
 import { applyHttpHardening } from '../../common/http-hardening';
+import { CacheService } from '../../infrastructure/cache/cache.service';
 import { IamService } from '../iam.service';
 import { IamController } from '../iam.controller';
 import { LoginRateLimiter } from '../login-rate-limit';
@@ -902,5 +904,211 @@ describe('Enterprise SSO Proposal v2.3 Compliance (H08, H13, H15, H16, H19, H20)
     } finally {
       await app.close();
     }
+  });
+
+  it('loads linked users via PrismaService.withIdentity for RLS compatibility, enforces email_verified on initial linking, sets both user and tenant GUCs, ignores APP_DETACHED for other apps, guards concurrent jti replays atomically, and configures AMQP safely', async () => {
+    const executedSql: string[] = [];
+    const prisma = createInMemoryPrisma({
+      users: [
+        {
+          id: 'u-rls',
+          email: 'rls@cty-b.vn',
+          name: 'RLS User',
+          role: 'MANAGER',
+          status: 'ACTIVE',
+          passwordHash: 'hash',
+          departmentId: null,
+        },
+        {
+          id: 'u-unverified',
+          email: 'unverified@cty-b.vn',
+          name: 'Unverified User',
+          role: 'EMPLOYEE',
+          status: 'ACTIVE',
+          passwordHash: 'hash',
+          departmentId: null,
+        },
+      ],
+      links: [
+        {
+          id: 'link-rls',
+          issuer,
+          subject: 'kc-sub-rls',
+          userId: 'u-rls',
+          tenantSlug: 'cty-b',
+          lastEventVersion: 1n,
+          ssoDisabled: false,
+        },
+      ],
+    });
+    // Add tenantId & $executeRaw spy on base tx to verify setTxUserContext sets BOTH GUCs
+    const baseTx = (prisma as unknown as { user: { findUnique: ReturnType<typeof vi.fn> } });
+    (prisma as unknown as { $executeRaw: ReturnType<typeof vi.fn> }).$executeRaw = vi.fn(
+      async (query: { strings?: readonly string[]; values?: readonly unknown[] }) => {
+        executedSql.push(`${(query?.strings ?? []).join('?')}::${JSON.stringify(query?.values ?? [])}`);
+        return 1;
+      },
+    );
+    const origTransaction = prisma.$transaction;
+    prisma.$transaction = vi.fn(async (fn: (tx: unknown) => Promise<unknown>) =>
+      origTransaction(async (tx: unknown) =>
+        fn({ ...(tx as Record<string, unknown>), $executeRaw: (prisma as unknown as { $executeRaw: unknown }).$executeRaw }),
+      ),
+    );
+    // Ensure ssoIdentityLink.findUnique returns NO embedded user (simulating Postgres RLS hiding users without withIdentity)
+    const origLinkFind = prisma.ssoIdentityLink.findUnique;
+    prisma.ssoIdentityLink.findUnique = vi.fn(
+      async (args: {
+        where: { issuer_subject?: { issuer: string; subject: string } };
+        include?: { user?: unknown };
+      }) => {
+        if (args.include) {
+          // Under real Postgres RLS without SET LOCAL app.current_user_id, joining users fails / returns null user!
+          throw new Error('RLS violation: must not include user before withIdentity');
+        }
+        return origLinkFind(args);
+      },
+    );
+
+    const sessions = new SessionStoreService();
+    const iam = new IamService(prisma as never, sessions);
+    const ssoClient = new QSystemSsoClient({
+      issuer,
+      clientId,
+      redirectUri: 'http://localhost:3000/api/auth/sso/callback',
+      fetchImpl: createMockOidcFetch(),
+    });
+
+    // 1. Returning SSO login loads user via withIdentity (never joins users directly)
+    prisma.withIdentity.mockClear();
+    const returningLogin = await iam.completeSsoLoginByIdentity(
+      { issuer, subject: 'kc-sub-rls', ssoSid: 'sid-rls-1', tenantSlug: 'cty-b' },
+      createMockRes(),
+      true,
+      null,
+    );
+    expect(returningLogin.userId).toBe('u-rls');
+    expect(prisma.withIdentity).toHaveBeenCalledWith('u-rls', expect.any(Function));
+
+    // 2. verifyExternalSsoBearer loads user via withIdentity (never joins users directly)
+    prisma.withIdentity.mockClear();
+    const now = Math.floor(Date.now() / 1000);
+    const bearer = createSignedJwt(
+      { iss: issuer, sub: 'kc-sub-rls', aud: clientId, sid: 'sid-rls-2', typ: 'Bearer', iat: now, exp: now + 300 },
+      privatePem,
+    );
+    const verified = await iam.verifyExternalSsoBearer(bearer, ssoClient);
+    expect(verified.userId).toBe('u-rls');
+    expect(prisma.withIdentity).toHaveBeenCalledWith('u-rls', expect.any(Function));
+
+    // 3. Refuses initial email-based linking when emailVerified === false (403 SSO_EMAIL_UNVERIFIED)
+    await expect(
+      iam.completeSsoLoginByIdentity(
+        {
+          issuer,
+          subject: 'kc-sub-unverified-new',
+          email: 'unverified@cty-b.vn',
+          emailVerified: false,
+          tenantSlug: 'cty-b',
+        },
+        createMockRes(),
+        true,
+        null,
+      ),
+    ).rejects.toMatchObject({
+      status: HttpStatus.FORBIDDEN,
+      response: expect.objectContaining({ code: 'SSO_EMAIL_UNVERIFIED' }),
+    });
+    expect(prisma.links.has(`${issuer}::kc-sub-unverified-new`)).toBe(false);
+
+    // 4. setTxUserContext sets BOTH app.current_user_id AND app.current_tenant_id on lifecycle USER_UPDATED
+    executedSql.length = 0;
+    await iam.applySsoLifecycleEvent({
+      eventId: 'evt-rls-update-2',
+      eventType: 'USER_UPDATED',
+      eventVersion: 2,
+      tenantSlug: 'cty-b',
+      issuer,
+      subject: 'kc-sub-rls',
+      payload: { fullName: 'RLS Updated' },
+    });
+    expect(executedSql.some((s) => s.includes('app.current_user_id'))).toBe(true);
+    expect(executedSql.some((s) => s.includes('app.current_tenant_id'))).toBe(true);
+    expect(baseTx.user.findUnique).toHaveBeenCalled();
+
+    // 5. APP_DETACHED for another app (demo-crm) MUST NOT disable QSystem links or revoke QSystem sessions
+    const otherAppDetach = await iam.applySsoLifecycleEvent({
+      eventId: 'evt-detach-demo-crm',
+      eventType: 'APP_DETACHED',
+      eventVersion: 3,
+      tenantSlug: 'cty-b',
+      subject: 'demo-crm',
+      payload: { clientId: 'demo-crm', applicationId: '99999999-9999-4999-8999-999999999999' },
+    });
+    expect(otherAppDetach).toBe('PROCESSED');
+    expect(prisma.links.get(`${issuer}::kc-sub-rls`)?.ssoDisabled).toBe(false);
+    expect(prisma.refreshTokens.some((rt) => rt.userId === 'u-rls' && rt.revokedAt === null)).toBe(true);
+
+    // APP_DETACHED targeting QSystem DOES disable QSystem links and revoke QSystem sessions
+    const qsystemDetach = await iam.applySsoLifecycleEvent({
+      eventId: 'evt-detach-qsystem',
+      eventType: 'APP_DETACHED',
+      eventVersion: 4,
+      tenantSlug: 'cty-b',
+      subject: clientId,
+      payload: { clientId, applicationId: process.env.SSO_APP_ID },
+    });
+    expect(qsystemDetach).toBe('PROCESSED');
+    expect(prisma.links.get(`${issuer}::kc-sub-rls`)?.ssoDisabled).toBe(true);
+    expect(prisma.refreshTokens.every((rt) => rt.revokedAt !== null)).toBe(true);
+
+    // 6. Concurrent Promise.all tryConsumeLogoutJti allows strictly 1 of 2 calls to succeed (both fallback and CacheService)
+    const [firstAttempt, secondAttempt] = await Promise.all([
+      sessions.tryConsumeLogoutJti('concurrent-jti-1'),
+      sessions.tryConsumeLogoutJti('concurrent-jti-1'),
+    ]);
+    expect([firstAttempt, secondAttempt].filter(Boolean)).toHaveLength(1);
+
+    const cache = new CacheService();
+    const cachedSessions = new SessionStoreService(cache);
+    const [c1, c2] = await Promise.all([
+      cachedSessions.tryConsumeLogoutJti('concurrent-jti-cache-1'),
+      cachedSessions.tryConsumeLogoutJti('concurrent-jti-cache-1'),
+    ]);
+    expect([c1, c2].filter(Boolean)).toHaveLength(1);
+
+    // 7. SsoLifecycleConsumer.onModuleInit attaches error listeners, sets prefetch(10), and does NOT assertQueue(sso.ack.queue)
+    process.env.SSO_RABBITMQ_URL = 'amqp://guest:guest@localhost:5672';
+    const connOn = vi.fn();
+    const chOn = vi.fn();
+    const assertExchange = vi.fn(async () => undefined);
+    const assertQueue = vi.fn(async () => undefined);
+    const bindQueue = vi.fn(async () => undefined);
+    const prefetch = vi.fn(async () => undefined);
+    const consume = vi.fn(async () => undefined);
+    const close = vi.fn(async () => undefined);
+    const fakeChannel = {
+      on: chOn,
+      assertExchange,
+      assertQueue,
+      bindQueue,
+      prefetch,
+      consume,
+      close,
+    };
+    const fakeConn = {
+      on: connOn,
+      createChannel: vi.fn(async () => fakeChannel),
+      close,
+    };
+    vi.spyOn(amqplib, 'connect').mockResolvedValueOnce(fakeConn as never);
+
+    const consumer = new SsoLifecycleConsumer(iam);
+    await consumer.onModuleInit();
+    expect(connOn).toHaveBeenCalledWith('error', expect.any(Function));
+    expect(chOn).toHaveBeenCalledWith('error', expect.any(Function));
+    expect(prefetch).toHaveBeenCalledWith(10);
+    expect(assertQueue).not.toHaveBeenCalledWith(SSO_ACK_QUEUE, expect.anything());
+    await consumer.onModuleDestroy();
   });
 });

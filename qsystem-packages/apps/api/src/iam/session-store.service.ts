@@ -123,7 +123,7 @@ export class SessionStoreService {
   }
 
   /**
-   * Replay guard for OIDC Back-Channel Logout `jti` claims (RFC 8962).
+   * Atomic replay guard for OIDC Back-Channel Logout `jti` claims (RFC 8962).
    * Returns `true` the first time a `jti` is consumed, and `false` on replay.
    */
   async tryConsumeLogoutJti(
@@ -133,9 +133,30 @@ export class SessionStoreService {
     const trimmed = jti?.trim();
     if (!trimmed) return false;
     const key = `${LOGOUT_JTI_PREFIX}${trimmed}`;
-    const existing = await this.getKey<number>(key);
-    if (existing) return false;
-    await this.setKey(key, 1, ttlSeconds);
+    if (this.cache) {
+      return this.cache.setIfNotExists(key, 1, ttlSeconds);
+    }
+    // Synchronous check-and-set before any await to prevent concurrent replay races.
+    const now = Date.now();
+    const existing = this.fallback.get(key);
+    if (existing && existing.expiresAt > now) {
+      return false;
+    }
+    if (this.fallback.size >= MAX_FALLBACK_ENTRIES) {
+      for (const [k, entry] of this.fallback.entries()) {
+        if (entry.expiresAt <= now) {
+          this.fallback.delete(k);
+        }
+      }
+      if (this.fallback.size >= MAX_FALLBACK_ENTRIES) {
+        const oldest = this.fallback.keys().next().value;
+        if (oldest) this.fallback.delete(oldest);
+      }
+    }
+    this.fallback.set(key, {
+      value: 1,
+      expiresAt: now + ttlSeconds * 1000,
+    });
     return true;
   }
 
