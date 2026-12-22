@@ -411,7 +411,7 @@ export class IamController {
         redirectUri: tx.redirectUri,
         expectedNonce: tx.nonce,
       });
-      const needsUserInfo = !claims?.sub || !claims?.email;
+      const needsUserInfo = !claims?.sub || !claims?.email || claims?.email_verified === undefined;
       const userInfo = needsUserInfo ? await client.fetchUserInfo(tokens.access_token) : undefined;
       const issuer = (claims?.iss ?? process.env.OIDC_ISSUER ?? '').trim();
       const subject = claims?.sub ?? userInfo?.sub;

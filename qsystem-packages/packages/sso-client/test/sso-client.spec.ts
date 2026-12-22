@@ -375,4 +375,151 @@ describe('@qsystem/sso-client', () => {
     }
     expect(jwksFetchCount).toBe(2);
   });
+
+  it('rejects valid RS256 RFC 8962 logout_token (typ=logout+jwt or events claim) passed to verifyAccessToken', async () => {
+    const client = new QSystemSsoClient({
+      issuer,
+      clientId: 'qsystem-web',
+      redirectUri: 'https://qsystem.test/auth/sso/callback',
+      fetchImpl: createMockFetch(),
+    });
+    const now = Math.floor(Date.now() / 1000);
+
+    // 1. Standard RFC 8962 logout_token with header typ=logout+jwt + events claim
+    const logoutWithHeaderTyp = createSignedJwt(
+      {
+        iss: issuer,
+        sub: 'sso-user-1',
+        sid: 'sid-logout-1',
+        aud: 'qsystem-web',
+        iat: now,
+        exp: now + 120,
+        jti: 'jti-logout-sub-1',
+        events: { 'http://schemas.openid.net/event/backchannel-logout': {} },
+      },
+      privatePem,
+      'key-1',
+      { typ: 'logout+jwt' },
+    );
+    await expect(
+      client.verifyAccessToken(logoutWithHeaderTyp, { expectedAudience: 'qsystem-web' }),
+    ).rejects.toMatchObject({ code: 'TOKEN_SUBSTITUTION' });
+
+    // 2. Logout token with standard JWT header typ but events claim in body
+    const logoutWithEventsOnly = createSignedJwt(
+      {
+        iss: issuer,
+        sub: 'sso-user-1',
+        sid: 'sid-logout-2',
+        aud: 'qsystem-web',
+        iat: now,
+        exp: now + 120,
+        jti: 'jti-logout-sub-2',
+        events: { 'http://schemas.openid.net/event/backchannel-logout': {} },
+      },
+      privatePem,
+      'key-1',
+    );
+    await expect(
+      client.verifyAccessToken(logoutWithEventsOnly, { expectedAudience: 'qsystem-web' }),
+    ).rejects.toMatchObject({ code: 'TOKEN_SUBSTITUTION' });
+
+    // 3. Payload typ=LOGOUT+JWT (case-insensitive)
+    const logoutWithBodyTyp = createSignedJwt(
+      {
+        iss: issuer,
+        sub: 'sso-user-1',
+        aud: 'qsystem-web',
+        typ: 'LOGOUT+JWT',
+        iat: now,
+        exp: now + 120,
+      },
+      privatePem,
+      'key-1',
+    );
+    await expect(
+      client.verifyAccessToken(logoutWithBodyTyp, { expectedAudience: 'qsystem-web' }),
+    ).rejects.toMatchObject({ code: 'TOKEN_SUBSTITUTION' });
+  });
+
+  it('recovers immediately after jwksRefreshCooldownMs when key rotation occurs inside cooldown (no 60s outage)', async () => {
+    const rotatedPair = generateKeyPairSync('rsa', { modulusLength: 2048 });
+    const rotatedPublicJwk = rotatedPair.publicKey.export({ format: 'jwk' }) as {
+      kty: 'RSA';
+      n: string;
+      e: string;
+    };
+    const rotatedPrivatePem = rotatedPair.privateKey
+      .export({ type: 'pkcs8', format: 'pem' })
+      .toString();
+
+    let rotated = false;
+    let jwksFetchCount = 0;
+    const baseFetch = createMockFetch();
+    const rotatingFetch = (async (input: string | URL | Request, init?: RequestInit) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+      if (url === `${issuer}/.well-known/jwks.json`) {
+        jwksFetchCount++;
+        const keys = rotated
+          ? [
+              { kty: 'RSA', use: 'sig', alg: 'RS256', kid: 'key-1', n: publicJwk.n, e: publicJwk.e },
+              {
+                kty: 'RSA',
+                use: 'sig',
+                alg: 'RS256',
+                kid: 'key-2',
+                n: rotatedPublicJwk.n,
+                e: rotatedPublicJwk.e,
+              },
+            ]
+          : [{ kty: 'RSA', use: 'sig', alg: 'RS256', kid: 'key-1', n: publicJwk.n, e: publicJwk.e }];
+        return new Response(JSON.stringify({ keys }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+      return baseFetch(input, init);
+    }) as typeof fetch;
+
+    const client = new QSystemSsoClient({
+      issuer,
+      clientId: 'qsystem-web',
+      redirectUri: 'https://qsystem.test/auth/sso/callback',
+      fetchImpl: rotatingFetch,
+      jwksRefreshCooldownMs: 80,
+      unknownKidTtlMs: 60_000,
+    });
+
+    const now = Math.floor(Date.now() / 1000);
+    const key1Token = createSignedJwt(
+      { iss: issuer, sub: 'u1', aud: 'qsystem-web', iat: now, exp: now + 300 },
+      privatePem,
+      'key-1',
+    );
+    const key2Token = createSignedJwt(
+      { iss: issuer, sub: 'u1', aud: 'qsystem-web', iat: now, exp: now + 300 },
+      rotatedPrivatePem,
+      'key-2',
+    );
+
+    // 1. Warm JWKS cache with key-1
+    await expect(client.verifyAccessToken(key1Token, { expectedAudience: 'qsystem-web' })).resolves.toMatchObject({
+      sub: 'u1',
+    });
+    expect(jwksFetchCount).toBe(1);
+
+    // 2. Rotate IdP keys to include key-2 while STILL inside 80ms cooldown
+    rotated = true;
+    await expect(client.verifyAccessToken(key2Token, { expectedAudience: 'qsystem-web' })).rejects.toMatchObject({
+      code: 'KEY_NOT_FOUND',
+    });
+    expect(jwksFetchCount).toBe(1);
+
+    // 3. Immediately after 80ms cooldown elapses (well before 60s unknownKidTtlMs), key-2 MUST verify!
+    await new Promise((resolve) => setTimeout(resolve, 110));
+    await expect(client.verifyAccessToken(key2Token, { expectedAudience: 'qsystem-web' })).resolves.toMatchObject({
+      sub: 'u1',
+    });
+    expect(jwksFetchCount).toBe(2);
+  });
 });

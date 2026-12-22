@@ -1,6 +1,6 @@
 import { generateKeyPairSync, sign } from 'node:crypto';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { HttpException, HttpStatus, ValidationPipe } from '@nestjs/common';
+import { HttpException, HttpStatus, ServiceUnavailableException, ValidationPipe } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import type { Request as ExpressRequest } from 'express';
@@ -9,6 +9,7 @@ import amqplib from 'amqplib';
 import { QSystemSsoClient, base64UrlEncode } from '@qsystem/sso-client';
 import { applyHttpHardening } from '../../common/http-hardening';
 import { CacheService } from '../../infrastructure/cache/cache.service';
+import { PrismaService } from '../../prisma/prisma.service';
 import { IamService } from '../iam.service';
 import { IamController } from '../iam.controller';
 import { LoginRateLimiter } from '../login-rate-limit';
@@ -37,6 +38,7 @@ interface MockUserRow {
   status: string;
   passwordHash: string;
   departmentId: string | null;
+  tenantId?: string;
 }
 
 interface MockLinkRow {
@@ -47,6 +49,8 @@ interface MockLinkRow {
   tenantSlug: string;
   lastEventVersion: bigint;
   ssoDisabled: boolean;
+  tenantDisabled?: boolean;
+  appDetached?: boolean;
 }
 
 interface MockRefreshRow {
@@ -133,6 +137,8 @@ function createInMemoryPrisma(seed?: { users?: MockUserRow[]; links?: MockLinkRo
           tenantSlug: data.tenantSlug,
           lastEventVersion: data.lastEventVersion ?? 0n,
           ssoDisabled: data.ssoDisabled ?? false,
+          tenantDisabled: data.tenantDisabled ?? false,
+          appDetached: data.appDetached ?? false,
         };
         links.set(`${row.issuer}::${row.subject}`, row);
         return { ...row };
@@ -353,6 +359,7 @@ describe('Enterprise SSO Proposal v2.3 Compliance (H08, H13, H15, H16, H19, H20)
         issuer,
         subject: 'kc-sub-alice-001',
         email: 'alice.old@cty-b.vn',
+        emailVerified: true,
         name: 'Alice Old',
         ssoSid: 'kc-sid-1',
         tenantSlug: 'cty-b',
@@ -402,6 +409,7 @@ describe('Enterprise SSO Proposal v2.3 Compliance (H08, H13, H15, H16, H19, H20)
           issuer,
           subject: 'kc-sub-stranger-999',
           email: 'stranger@cty-b.vn',
+          emailVerified: true,
           name: 'Stranger',
           tenantSlug: 'cty-b',
         },
@@ -822,13 +830,13 @@ describe('Enterprise SSO Proposal v2.3 Compliance (H08, H13, H15, H16, H19, H20)
       tenantSlug: 'cty-b',
     });
     expect(tenantDisabledRes).toBe('PROCESSED');
-    expect(prisma.links.get(`${issuer}::kc-sub-eve`)?.ssoDisabled).toBe(true);
-    expect(prisma.links.get('http://localhost:8180/realms/cty-c::kc-sub-other')?.ssoDisabled).toBe(false);
+    expect(prisma.links.get(`${issuer}::kc-sub-eve`)?.tenantDisabled).toBe(true);
+    expect(prisma.links.get('http://localhost:8180/realms/cty-c::kc-sub-other')?.tenantDisabled).toBeFalsy();
     expect(prisma.refreshTokens.every((rt) => rt.revokedAt !== null)).toBe(true);
 
     // 3. Real NestJS Express HTTP pipeline with applyHttpHardening + global ValidationPipe
     //    accepts Keycloak application/x-www-form-urlencoded POST /api/v1/auth/sso/backchannel-logout
-    prisma.links.get(`${issuer}::kc-sub-eve`)!.ssoDisabled = false;
+    prisma.links.get(`${issuer}::kc-sub-eve`)!.tenantDisabled = false;
     const moduleRef = await Test.createTestingModule({
       controllers: [IamController],
       providers: [
@@ -1049,7 +1057,7 @@ describe('Enterprise SSO Proposal v2.3 Compliance (H08, H13, H15, H16, H19, H20)
     expect(prisma.links.get(`${issuer}::kc-sub-rls`)?.ssoDisabled).toBe(false);
     expect(prisma.refreshTokens.some((rt) => rt.userId === 'u-rls' && rt.revokedAt === null)).toBe(true);
 
-    // APP_DETACHED targeting QSystem DOES disable QSystem links and revoke QSystem sessions
+    // APP_DETACHED targeting QSystem DOES mark appDetached=true and revoke QSystem sessions
     const qsystemDetach = await iam.applySsoLifecycleEvent({
       eventId: 'evt-detach-qsystem',
       eventType: 'APP_DETACHED',
@@ -1059,7 +1067,7 @@ describe('Enterprise SSO Proposal v2.3 Compliance (H08, H13, H15, H16, H19, H20)
       payload: { clientId, applicationId: process.env.SSO_APP_ID },
     });
     expect(qsystemDetach).toBe('PROCESSED');
-    expect(prisma.links.get(`${issuer}::kc-sub-rls`)?.ssoDisabled).toBe(true);
+    expect(prisma.links.get(`${issuer}::kc-sub-rls`)?.appDetached).toBe(true);
     expect(prisma.refreshTokens.every((rt) => rt.revokedAt !== null)).toBe(true);
 
     // 6. Concurrent Promise.all tryConsumeLogoutJti allows strictly 1 of 2 calls to succeed (both fallback and CacheService)
@@ -1077,7 +1085,7 @@ describe('Enterprise SSO Proposal v2.3 Compliance (H08, H13, H15, H16, H19, H20)
     ]);
     expect([c1, c2].filter(Boolean)).toHaveLength(1);
 
-    // 7. SsoLifecycleConsumer.onModuleInit attaches error listeners, sets prefetch(10), and does NOT assertQueue(sso.ack.queue)
+    // 7. SsoLifecycleConsumer.onModuleInit attaches error/close listeners, uses ConfirmChannel, sets prefetch(10), and does NOT assertQueue(sso.ack.queue)
     process.env.SSO_RABBITMQ_URL = 'amqp://guest:guest@localhost:5672';
     const connOn = vi.fn();
     const chOn = vi.fn();
@@ -1087,6 +1095,7 @@ describe('Enterprise SSO Proposal v2.3 Compliance (H08, H13, H15, H16, H19, H20)
     const prefetch = vi.fn(async () => undefined);
     const consume = vi.fn(async () => undefined);
     const close = vi.fn(async () => undefined);
+    const waitForConfirms = vi.fn(async () => undefined);
     const fakeChannel = {
       on: chOn,
       assertExchange,
@@ -1095,20 +1104,538 @@ describe('Enterprise SSO Proposal v2.3 Compliance (H08, H13, H15, H16, H19, H20)
       prefetch,
       consume,
       close,
+      waitForConfirms,
     };
     const fakeConn = {
       on: connOn,
-      createChannel: vi.fn(async () => fakeChannel),
+      createConfirmChannel: vi.fn(async () => fakeChannel),
       close,
     };
     vi.spyOn(amqplib, 'connect').mockResolvedValueOnce(fakeConn as never);
 
     const consumer = new SsoLifecycleConsumer(iam);
     await consumer.onModuleInit();
+    expect(fakeConn.createConfirmChannel).toHaveBeenCalledTimes(1);
     expect(connOn).toHaveBeenCalledWith('error', expect.any(Function));
+    expect(connOn).toHaveBeenCalledWith('close', expect.any(Function));
     expect(chOn).toHaveBeenCalledWith('error', expect.any(Function));
+    expect(chOn).toHaveBeenCalledWith('close', expect.any(Function));
     expect(prefetch).toHaveBeenCalledWith(10);
     expect(assertQueue).not.toHaveBeenCalledWith(SSO_ACK_QUEUE, expect.anything());
     await consumer.onModuleDestroy();
+  });
+
+  it('prevents USER_ENABLED from reversing TENANT_DISABLED or APP_DETACHED (Important #1)', async () => {
+    const prisma = createInMemoryPrisma({
+      users: [
+        {
+          id: 'u-lock',
+          email: 'lock@cty-b.vn',
+          name: 'Locked User',
+          role: 'EMPLOYEE',
+          status: 'ACTIVE',
+          passwordHash: 'hash',
+          departmentId: null,
+        },
+      ],
+      links: [
+        {
+          id: 'link-lock',
+          issuer,
+          subject: 'kc-sub-lock',
+          userId: 'u-lock',
+          tenantSlug: 'cty-b',
+          lastEventVersion: 1n,
+          ssoDisabled: false,
+          tenantDisabled: false,
+          appDetached: false,
+        },
+      ],
+    });
+    const sessions = new SessionStoreService();
+    const iam = new IamService(prisma as never, sessions);
+    const ssoClient = new QSystemSsoClient({
+      issuer,
+      clientId,
+      redirectUri: 'http://localhost:3000/api/auth/sso/callback',
+      fetchImpl: createMockOidcFetch(),
+    });
+    const futureIat = Math.floor(Date.now() / 1000) + 5;
+    const freshBearer = createSignedJwt(
+      { iss: issuer, sub: 'kc-sub-lock', aud: clientId, sid: 'sid-lock-1', typ: 'Bearer', iat: futureIat, exp: futureIat + 300 },
+      privatePem,
+    );
+
+    // 1. TENANT_DISABLED followed by USER_ENABLED MUST still deny with 403 SSO_TENANT_DISABLED
+    await iam.applySsoLifecycleEvent({
+      eventId: 'evt-td-1',
+      eventType: 'TENANT_DISABLED',
+      eventVersion: 2,
+      tenantSlug: 'cty-b',
+    });
+    await iam.applySsoLifecycleEvent({
+      eventId: 'evt-ue-after-td',
+      eventType: 'USER_ENABLED',
+      eventVersion: 3,
+      tenantSlug: 'cty-b',
+      issuer,
+      subject: 'kc-sub-lock',
+    });
+    await expect(iam.verifyExternalSsoBearer(freshBearer, ssoClient)).rejects.toMatchObject({
+      status: HttpStatus.FORBIDDEN,
+      response: expect.objectContaining({ code: 'SSO_TENANT_DISABLED' }),
+    });
+    await expect(
+      iam.completeSsoLoginByIdentity({ issuer, subject: 'kc-sub-lock', tenantSlug: 'cty-b' }, createMockRes()),
+    ).rejects.toMatchObject({
+      status: HttpStatus.FORBIDDEN,
+      response: expect.objectContaining({ code: 'SSO_TENANT_DISABLED' }),
+    });
+
+    // TENANT_ENABLED clears tenantDisabled
+    await iam.applySsoLifecycleEvent({
+      eventId: 'evt-te-1',
+      eventType: 'TENANT_ENABLED',
+      eventVersion: 4,
+      tenantSlug: 'cty-b',
+    });
+    await expect(iam.verifyExternalSsoBearer(freshBearer, ssoClient)).resolves.toMatchObject({ userId: 'u-lock' });
+
+    // 2. APP_DETACHED followed by USER_ENABLED MUST still deny with 403 SSO_APP_DETACHED
+    await iam.applySsoLifecycleEvent({
+      eventId: 'evt-ad-1',
+      eventType: 'APP_DETACHED',
+      eventVersion: 5,
+      tenantSlug: 'cty-b',
+      subject: clientId,
+      payload: { clientId, applicationId: process.env.SSO_APP_ID },
+    });
+    await iam.applySsoLifecycleEvent({
+      eventId: 'evt-ue-after-ad',
+      eventType: 'USER_ENABLED',
+      eventVersion: 6,
+      tenantSlug: 'cty-b',
+      issuer,
+      subject: 'kc-sub-lock',
+    });
+    await expect(iam.verifyExternalSsoBearer(freshBearer, ssoClient)).rejects.toMatchObject({
+      status: HttpStatus.FORBIDDEN,
+      response: expect.objectContaining({ code: 'SSO_APP_DETACHED' }),
+    });
+    await expect(
+      iam.completeSsoLoginByIdentity({ issuer, subject: 'kc-sub-lock', tenantSlug: 'cty-b' }, createMockRes()),
+    ).rejects.toMatchObject({
+      status: HttpStatus.FORBIDDEN,
+      response: expect.objectContaining({ code: 'SSO_APP_DETACHED' }),
+    });
+  });
+
+  it('rejects logout_token as Bearer (Important #3), resolves multi-tenant RLS via auth_user_tenant_lookup and blocks JIT auto-grant (Important #4), requires emailVerified===true and transactional ACTIVE USER_CREATED lookup (Important #5)', async () => {
+    const queryRawCalls: Array<{ sql: string; values: unknown[] }> = [];
+    const executeRawCalls: Array<{ sql: string; values: unknown[] }> = [];
+
+    const prisma = createInMemoryPrisma({
+      users: [
+        {
+          id: 'u-tenant-b',
+          email: 'tb@cty-b.vn',
+          name: 'Tenant B User',
+          role: 'EMPLOYEE',
+          status: 'ACTIVE',
+          passwordHash: 'hash',
+          departmentId: null,
+          tenantId: 'tenant-b',
+        },
+        {
+          id: 'u-tenant-c',
+          email: 'tc@cty-b.vn',
+          name: 'Tenant C User',
+          role: 'MANAGER',
+          status: 'ACTIVE',
+          passwordHash: 'hash',
+          departmentId: null,
+          tenantId: 'tenant-c',
+        },
+        {
+          id: 'u-suspended',
+          email: 'suspended@cty-b.vn',
+          name: 'Suspended User',
+          role: 'EMPLOYEE',
+          status: 'SUSPENDED',
+          passwordHash: 'hash',
+          departmentId: null,
+          tenantId: 'tenant-b',
+        },
+        {
+          id: 'u-omit-ev',
+          email: 'omitted@cty-b.vn',
+          name: 'Omitted EV',
+          role: 'EMPLOYEE',
+          status: 'ACTIVE',
+          passwordHash: 'hash',
+          departmentId: null,
+          tenantId: 'tenant-b',
+        },
+      ],
+      links: [
+        {
+          id: 'link-tb',
+          issuer,
+          subject: 'kc-sub-tb',
+          userId: 'u-tenant-b',
+          tenantSlug: 'cty-b',
+          lastEventVersion: 1n,
+          ssoDisabled: false,
+        },
+        {
+          id: 'link-tc',
+          issuer,
+          subject: 'kc-sub-tc',
+          userId: 'u-tenant-c',
+          tenantSlug: 'cty-b',
+          lastEventVersion: 1n,
+          ssoDisabled: false,
+        },
+      ],
+    });
+
+    const mockQueryRaw = vi.fn(async (strings: TemplateStringsArray, ...values: unknown[]) => {
+      const sql = strings.join('?');
+      queryRawCalls.push({ sql, values });
+      if (sql.includes('auth_user_tenant_lookup')) {
+        const uid = String(values[0]);
+        const u = prisma.users.get(uid);
+        return u ? [{ tenant_id: u.tenantId ?? 'qsystem-default' }] : [];
+      }
+      if (sql.includes('auth_user_lookup')) {
+        const email = String(values[0]).toLowerCase();
+        for (const u of prisma.users.values()) {
+          if (u.email.toLowerCase() === email) {
+            return [{ id: u.id, password_hash: u.passwordHash, role: u.role, department_id: u.departmentId, status: u.status }];
+          }
+        }
+        return [];
+      }
+      return [];
+    });
+
+    const mockExecuteRaw = vi.fn(async (query: { strings?: readonly string[]; values?: readonly unknown[] }) => {
+      executeRawCalls.push({
+        sql: (query?.strings ?? []).join('?'),
+        values: [...(query?.values ?? [])],
+      });
+      return 1;
+    });
+
+    const origTx = prisma.$transaction;
+    prisma.$transaction = vi.fn(async (fn: (tx: unknown) => Promise<unknown>) =>
+      origTx(async (tx: unknown) =>
+        fn({
+          ...(tx as Record<string, unknown>),
+          $queryRaw: mockQueryRaw,
+          $executeRaw: mockExecuteRaw,
+        }),
+      ),
+    );
+
+    const sessions = new SessionStoreService();
+    const iam = new IamService(prisma as never, sessions);
+    const ssoClient = new QSystemSsoClient({
+      issuer,
+      clientId,
+      redirectUri: 'http://localhost:3000/api/auth/sso/callback',
+      fetchImpl: createMockOidcFetch(),
+    });
+
+    // 1. Important #3: valid RS256 RFC 8962 logout_token rejected as Bearer with 401
+    const now = Math.floor(Date.now() / 1000);
+    const logoutToken = createSignedJwt(
+      {
+        iss: issuer,
+        sub: 'kc-sub-tb',
+        sid: 'sid-logout-bearer',
+        aud: clientId,
+        iat: now,
+        exp: now + 120,
+        jti: 'jti-bcl-bearer-1',
+        events: { 'http://schemas.openid.net/event/backchannel-logout': {} },
+      },
+      privatePem,
+      'kc-key-1',
+      { typ: 'logout+jwt' },
+    );
+    await expect(iam.verifyExternalSsoBearer(logoutToken, ssoClient)).rejects.toMatchObject({
+      status: HttpStatus.UNAUTHORIZED,
+      response: expect.objectContaining({ code: 'TOKEN_SUBSTITUTION' }),
+    });
+
+    // 2. Important #4: multi-tenant TENANT_DISABLED resolves each user's real tenant_id via auth_user_tenant_lookup BEFORE setting app.current_tenant_id
+    queryRawCalls.length = 0;
+    executeRawCalls.length = 0;
+    await iam.applySsoLifecycleEvent({
+      eventId: 'evt-multi-tenant-disable',
+      eventType: 'TENANT_DISABLED',
+      eventVersion: 10,
+      tenantSlug: 'cty-b',
+    });
+    expect(queryRawCalls.some((q) => q.sql.includes('auth_user_tenant_lookup') && q.values[0] === 'u-tenant-b')).toBe(true);
+    expect(queryRawCalls.some((q) => q.sql.includes('auth_user_tenant_lookup') && q.values[0] === 'u-tenant-c')).toBe(true);
+    expect(executeRawCalls.some((q) => q.sql.includes('app.current_tenant_id') && q.values.includes('tenant-b'))).toBe(true);
+    expect(executeRawCalls.some((q) => q.sql.includes('app.current_tenant_id') && q.values.includes('tenant-c'))).toBe(true);
+
+    // 3. Important #4: PrismaService.withIdentity(bareId) resolves non-default tenant_id via auth_user_tenant_lookup BEFORE tx.user.findUnique
+    const prismaSvc = new PrismaService();
+    const withIdCalls: string[] = [];
+    const fakeWithIdTx = {
+      $queryRaw: vi.fn(async () => {
+        withIdCalls.push('queryRaw:auth_user_tenant_lookup');
+        return [{ tenant_id: 'tenant-non-default' }];
+      }),
+      $executeRaw: vi.fn(async (q: { values?: readonly unknown[] }) => {
+        withIdCalls.push(`executeRaw:${JSON.stringify(q?.values ?? [])}`);
+        return 1;
+      }),
+      user: {
+        findUnique: vi.fn(async () => {
+          withIdCalls.push('user.findUnique');
+          return { role: 'MANAGER', departmentId: null, tenantId: 'tenant-non-default', managedDepartments: [] };
+        }),
+      },
+    };
+    (prismaSvc as unknown as { $transaction: unknown }).$transaction = vi.fn(
+      async (fn: (tx: unknown) => Promise<unknown>) => fn(fakeWithIdTx),
+    );
+    await prismaSvc.withIdentity('u-non-default', async () => 'ok');
+    expect(withIdCalls[0]).toBe('queryRaw:auth_user_tenant_lookup');
+    expect(withIdCalls[1]).toContain('tenant-non-default');
+    expect(withIdCalls[2]).toBe('user.findUnique');
+
+    // 4. Important #4: completeSsoLoginByIdentity never creates ACTIVE EMPLOYEE even if SSO_JIT_PROVISIONING=true
+    process.env.SSO_JIT_PROVISIONING = 'true';
+    await expect(
+      iam.completeSsoLoginByIdentity(
+        {
+          issuer,
+          subject: 'kc-sub-jit-attempt',
+          email: 'nobody@cty-b.vn',
+          emailVerified: true,
+          tenantSlug: 'cty-b',
+        },
+        createMockRes(),
+      ),
+    ).rejects.toMatchObject({
+      status: HttpStatus.FORBIDDEN,
+      response: expect.objectContaining({ code: 'SSO_USER_NOT_GRANTED' }),
+    });
+
+    // 5. Important #5: omitted/undefined emailVerified MUST reject initial email linking with 403 SSO_EMAIL_UNVERIFIED
+    await expect(
+      iam.completeSsoLoginByIdentity(
+        {
+          issuer,
+          subject: 'kc-sub-omitted-ev',
+          email: 'omitted@cty-b.vn',
+          tenantSlug: 'cty-b',
+        },
+        createMockRes(),
+      ),
+    ).rejects.toMatchObject({
+      status: HttpStatus.FORBIDDEN,
+      response: expect.objectContaining({ code: 'SSO_EMAIL_UNVERIFIED' }),
+    });
+    expect(prisma.links.has(`${issuer}::kc-sub-omitted-ev`)).toBe(false);
+
+    // 6. Important #5: USER_CREATED queries auth_user_lookup INSIDE tx.$queryRaw and honors user status
+    prisma.lookupIdentity.mockClear();
+    queryRawCalls.length = 0;
+    await iam.applySsoLifecycleEvent({
+      eventId: 'evt-uc-active',
+      eventType: 'USER_CREATED',
+      eventVersion: 1,
+      tenantSlug: 'cty-b',
+      issuer,
+      subject: 'kc-sub-uc-active',
+      payload: { email: 'omitted@cty-b.vn' },
+    });
+    expect(prisma.lookupIdentity).not.toHaveBeenCalled();
+    expect(queryRawCalls.some((q) => q.sql.includes('auth_user_lookup') && q.values[0] === 'omitted@cty-b.vn')).toBe(true);
+    expect(prisma.links.get(`${issuer}::kc-sub-uc-active`)?.ssoDisabled).toBe(false);
+
+    await iam.applySsoLifecycleEvent({
+      eventId: 'evt-uc-suspended',
+      eventType: 'USER_CREATED',
+      eventVersion: 1,
+      tenantSlug: 'cty-b',
+      issuer,
+      subject: 'kc-sub-uc-suspended',
+      payload: { email: 'suspended@cty-b.vn' },
+    });
+    expect(prisma.links.get(`${issuer}::kc-sub-uc-suspended`)?.ssoDisabled).toBe(true);
+  });
+
+  it('handles concurrent P2002 duplicate events cleanly, confirms ACK before inbound ack, handles reconnect timer cleanup (Important #7), and fails closed on Redis outage for SSO security keys (Important #8)', async () => {
+    const prisma = createInMemoryPrisma();
+    const sessions = new SessionStoreService();
+    const iam = new IamService(prisma as never, sessions);
+
+    // 1. Concurrent P2002 on ssoProcessedEvent.create returns IGNORED_DUPLICATE instead of throwing
+    prisma.ssoProcessedEvent.create.mockRejectedValueOnce(
+      Object.assign(new Error('Unique constraint failed on event_id'), { code: 'P2002' }),
+    );
+    const p2002Outcome = await iam.applySsoLifecycleEvent({
+      eventId: 'evt-concurrent-dup-1',
+      eventType: 'USER_CREATED',
+      eventVersion: 1,
+      tenantSlug: 'cty-b',
+      issuer,
+      subject: 'kc-sub-dup',
+      payload: {},
+    });
+    expect(p2002Outcome).toBe('IGNORED_DUPLICATE');
+
+    // 2. SsoLifecycleConsumer awaits broker confirm callback strictly BEFORE calling channel.ack(msg)
+    const consumer = new SsoLifecycleConsumer(iam);
+    const order: string[] = [];
+    const confirmChannel = {
+      waitForConfirms: vi.fn(async () => undefined),
+      sendToQueue: vi.fn((_q: string, _buf: Buffer, _opts: unknown, cb?: (err: unknown) => void) => {
+        order.push('sendToQueue');
+        setTimeout(() => {
+          order.push('brokerConfirm');
+          cb?.(null);
+        }, 10);
+        return true;
+      }),
+      ack: vi.fn(() => {
+        order.push('inboundAck');
+      }),
+      nack: vi.fn(),
+    };
+    const msg1 = {
+      content: Buffer.from('{}', 'utf8'),
+      properties: {
+        messageId: 'evt-confirm-1',
+        headers: { eventId: 'evt-confirm-1', tenantSlug: 'cty-b', issuer, eventType: 'USER_CREATED', eventVersion: 1, subject: 'sub-1' },
+      },
+    };
+    await consumer.handleMessage(confirmChannel as never, msg1 as never);
+    expect(order).toEqual(['sendToQueue', 'brokerConfirm', 'inboundAck']);
+    expect(confirmChannel.nack).not.toHaveBeenCalled();
+
+    // If broker rejects ACK publish confirm, consumer MUST NACK and NOT inbound ack
+    const failingConfirmChannel = {
+      waitForConfirms: vi.fn(async () => undefined),
+      sendToQueue: vi.fn((_q: string, _buf: Buffer, _opts: unknown, cb?: (err: unknown) => void) => {
+        cb?.(new Error('broker nacked ack publish'));
+        return true;
+      }),
+      ack: vi.fn(),
+      nack: vi.fn(),
+    };
+    const msg2 = {
+      content: Buffer.from('{}', 'utf8'),
+      properties: {
+        messageId: 'evt-confirm-fail',
+        headers: { eventId: 'evt-confirm-fail', tenantSlug: 'cty-b', issuer, eventType: 'USER_CREATED', eventVersion: 1, subject: 'sub-2' },
+      },
+    };
+    await consumer.handleMessage(failingConfirmChannel as never, msg2 as never);
+    expect(failingConfirmChannel.ack).not.toHaveBeenCalled();
+    expect(failingConfirmChannel.nack).toHaveBeenCalledWith(msg2, false, false);
+
+    // If SSO_APP_ID is unset, skip publishing broken null-applicationId ACK and still ACK inbound msg cleanly
+    const prevAppId = process.env.SSO_APP_ID;
+    delete process.env.SSO_APP_ID;
+    const noAppIdChannel = {
+      waitForConfirms: vi.fn(async () => undefined),
+      sendToQueue: vi.fn(),
+      ack: vi.fn(),
+      nack: vi.fn(),
+    };
+    await consumer.handleMessage(noAppIdChannel as never, {
+      content: Buffer.from('{}', 'utf8'),
+      properties: {
+        messageId: 'evt-no-appid',
+        headers: { eventId: 'evt-no-appid', tenantSlug: 'cty-b', issuer, eventType: 'USER_CREATED', eventVersion: 1, subject: 'sub-3' },
+      },
+    } as never);
+    expect(noAppIdChannel.sendToQueue).not.toHaveBeenCalled();
+    expect(noAppIdChannel.ack).toHaveBeenCalledTimes(1);
+    process.env.SSO_APP_ID = prevAppId;
+
+    // Reconnect scheduling on connection close + clean timer cancellation on onModuleDestroy
+    process.env.SSO_RABBITMQ_URL = 'amqp://guest:guest@localhost:5672';
+    let onCloseHandler: (() => void) | undefined;
+    const fakeCh = {
+      on: vi.fn(),
+      assertExchange: vi.fn(async () => undefined),
+      assertQueue: vi.fn(async () => undefined),
+      bindQueue: vi.fn(async () => undefined),
+      prefetch: vi.fn(async () => undefined),
+      consume: vi.fn(async () => undefined),
+      close: vi.fn(async () => undefined),
+      waitForConfirms: vi.fn(async () => undefined),
+    };
+    const fakeConn = {
+      on: vi.fn((ev: string, fn: () => void) => {
+        if (ev === 'close') onCloseHandler = fn;
+      }),
+      createConfirmChannel: vi.fn(async () => fakeCh),
+      close: vi.fn(async () => undefined),
+    };
+    vi.spyOn(amqplib, 'connect').mockResolvedValueOnce(fakeConn as never);
+    await consumer.onModuleInit();
+    expect(onCloseHandler).toBeTypeOf('function');
+    onCloseHandler!(); // triggers scheduleReconnect timer
+    await consumer.onModuleDestroy(); // must clear timer cleanly without throwing
+
+    // 3. Important #8: When Redis is configured and fails, security-critical SSO keys MUST fail closed with 503
+    const cache = new CacheService();
+    const brokenRedis = {
+      get: vi.fn(async () => {
+        throw new Error('ECONNREFUSED Redis down');
+      }),
+      set: vi.fn(async () => {
+        throw new Error('ECONNREFUSED Redis down');
+      }),
+      del: vi.fn(async () => 0),
+      quit: vi.fn(async () => 'OK'),
+    };
+    (cache as unknown as { redis: unknown }).redis = brokenRedis;
+    const failClosedSessions = new SessionStoreService(cache);
+
+    await expect(failClosedSessions.tryConsumeLogoutJti('jti-redis-down')).rejects.toBeInstanceOf(
+      ServiceUnavailableException,
+    );
+    await expect(failClosedSessions.isSsoSidRevoked('sid-redis-down')).rejects.toBeInstanceOf(
+      ServiceUnavailableException,
+    );
+    await expect(failClosedSessions.isUserRevokedBefore('u-redis-down', Date.now())).rejects.toBeInstanceOf(
+      ServiceUnavailableException,
+    );
+    await expect(failClosedSessions.isSessionRevoked('sid-redis-down', 'u-redis-down', Date.now())).rejects.toBeInstanceOf(
+      ServiceUnavailableException,
+    );
+    await expect(failClosedSessions.revokeSsoSid('sid-redis-down')).rejects.toBeInstanceOf(
+      ServiceUnavailableException,
+    );
+
+    // Lazy-connected Redis (status === 'wait') connects cleanly on first failClosed call instead of spurious 503
+    const lazyCache = new CacheService();
+    const lazyRedis = {
+      status: 'wait',
+      connect: vi.fn(async () => {
+        lazyRedis.status = 'ready';
+      }),
+      get: vi.fn(async () => null),
+      set: vi.fn(async () => 'OK'),
+      del: vi.fn(async () => 0),
+      quit: vi.fn(async () => 'OK'),
+    };
+    (lazyCache as unknown as { redis: unknown }).redis = lazyRedis;
+    const lazySessions = new SessionStoreService(lazyCache);
+    expect(await lazySessions.isSsoSidRevoked('sid-lazy-ok')).toBe(false);
+    expect(lazyRedis.connect).toHaveBeenCalledTimes(1);
+    expect(await lazySessions.tryConsumeLogoutJti('jti-lazy-ok')).toBe(true);
   });
 });

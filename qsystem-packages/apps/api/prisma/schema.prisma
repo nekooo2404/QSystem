@@ -2502,6 +2502,8 @@ model SsoIdentityLink {
   tenantSlug       String   @map("tenant_slug")
   lastEventVersion BigInt   @default(0) @map("last_event_version")
   ssoDisabled      Boolean  @default(false) @map("sso_disabled")
+  tenantDisabled   Boolean  @default(false) @map("tenant_disabled")
+  appDetached      Boolean  @default(false) @map("app_detached")
   createdAt        DateTime @default(now()) @map("created_at")
   updatedAt        DateTime @updatedAt @map("updated_at")
 

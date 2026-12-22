@@ -170,8 +170,10 @@ export class QSystemSsoClient {
     }
   }
 
-  private markUnknownKid(kid: string): void {
+  private markUnknownKid(kid: string, ttlMs = this.unknownKidTtlMs): void {
     const now = Date.now();
+    const boundedTtl = Math.max(0, ttlMs);
+    if (boundedTtl === 0) return;
     if (this.unknownKids.size >= QSystemSsoClient.MAX_UNKNOWN_KIDS) {
       for (const [k, exp] of this.unknownKids.entries()) {
         if (exp <= now) this.unknownKids.delete(k);
@@ -181,7 +183,7 @@ export class QSystemSsoClient {
         if (oldest) this.unknownKids.delete(oldest);
       }
     }
-    this.unknownKids.set(kid, now + this.unknownKidTtlMs);
+    this.unknownKids.set(kid, now + boundedTtl);
   }
 
   private async findSigningKey(kid?: string): Promise<RsaJwk> {
@@ -197,18 +199,32 @@ export class QSystemSsoClient {
 
     let jwks = await this.getJwks(false);
     let key = kid ? jwks.keys.find((k) => k.kid === kid) : jwks.keys[0];
+    let refreshedForUnknownKid = false;
     if (!key) {
       const cooldownElapsed =
         this.lastJwksRefreshAttemptMs === 0 ||
         Date.now() - this.lastJwksRefreshAttemptMs >= this.jwksRefreshCooldownMs;
       if (cooldownElapsed) {
+        refreshedForUnknownKid = true;
         jwks = await this.getJwks(true);
         key = kid ? jwks.keys.find((k) => k.kid === kid) : jwks.keys[0];
       }
     }
     if (!key) {
       if (kid) {
-        this.markUnknownKid(kid);
+        if (refreshedForUnknownKid) {
+          this.markUnknownKid(kid, this.unknownKidTtlMs);
+        } else {
+          // Refresh was skipped due to cooldown: cap negative-cache strictly to remaining cooldown
+          // so a newly rotated key recovers immediately once cooldown elapses.
+          const remainingCooldownMs = Math.max(
+            0,
+            this.lastJwksRefreshAttemptMs + this.jwksRefreshCooldownMs - Date.now(),
+          );
+          if (remainingCooldownMs > 0) {
+            this.markUnknownKid(kid, Math.min(this.unknownKidTtlMs, remainingCooldownMs));
+          }
+        }
       }
       throw new SsoClientError('KEY_NOT_FOUND', `No matching signing key found for kid=${kid ?? '<none>'}`);
     }
@@ -397,6 +413,16 @@ export class QSystemSsoClient {
     const rawPayload = decoded.payload as Record<string, unknown>;
     const headerTyp = typeof decoded.header.typ === 'string' ? decoded.header.typ.toUpperCase() : '';
     const payloadTyp = typeof rawPayload.typ === 'string' ? rawPayload.typ.toUpperCase() : '';
+    if (
+      headerTyp === 'LOGOUT+JWT' ||
+      payloadTyp === 'LOGOUT+JWT' ||
+      'events' in rawPayload
+    ) {
+      throw new SsoClientError(
+        'TOKEN_SUBSTITUTION',
+        'Logout token cannot be used as an API access token',
+      );
+    }
     if (
       rawPayload.token_use === 'id' ||
       headerTyp === 'ID' ||

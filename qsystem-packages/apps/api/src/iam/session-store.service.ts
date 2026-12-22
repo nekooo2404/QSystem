@@ -43,9 +43,9 @@ export class SessionStoreService {
     @Optional() @Inject(CacheService) private readonly cache?: CacheService,
   ) {}
 
-  private async getKey<T>(key: string): Promise<T | null> {
+  private async getKey<T>(key: string, failClosed = false): Promise<T | null> {
     if (this.cache) {
-      return this.cache.get<T>(key);
+      return failClosed ? this.cache.get<T>(key, { failClosed: true }) : this.cache.get<T>(key);
     }
     const entry = this.fallback.get(key);
     if (!entry) return null;
@@ -56,9 +56,18 @@ export class SessionStoreService {
     return entry.value as T;
   }
 
-  private async setKey(key: string, value: unknown, ttlSeconds: number): Promise<void> {
+  private async setKey(
+    key: string,
+    value: unknown,
+    ttlSeconds: number,
+    failClosed = false,
+  ): Promise<void> {
     if (this.cache) {
-      await this.cache.set(key, value, ttlSeconds);
+      if (failClosed) {
+        await this.cache.set(key, value, ttlSeconds, { failClosed: true });
+      } else {
+        await this.cache.set(key, value, ttlSeconds);
+      }
       return;
     }
     const now = Date.now();
@@ -94,26 +103,22 @@ export class SessionStoreService {
   async revokeSession(sid: string): Promise<void> {
     if (!sid) return;
     await this.delKey(`${SESSION_PREFIX}${sid}`);
-    await this.setKey(`${SESSION_REVOKED_PREFIX}${sid}`, 1, REVOCATION_TTL_SECONDS);
+    await this.setKey(`${SESSION_REVOKED_PREFIX}${sid}`, 1, REVOCATION_TTL_SECONDS, true);
   }
 
   async revokeUserSessionsBefore(userId: string, timestampMs = Date.now()): Promise<void> {
     if (!userId) return;
-    await this.setKey(`${USER_REVOKED_BEFORE_PREFIX}${userId}`, timestampMs, REVOCATION_TTL_SECONDS);
+    await this.setKey(
+      `${USER_REVOKED_BEFORE_PREFIX}${userId}`,
+      timestampMs,
+      REVOCATION_TTL_SECONDS,
+      true,
+    );
   }
 
-  async isSessionRevoked(
-    sid: string | undefined,
-    userId: string,
-    issuedAtMs?: number,
-  ): Promise<boolean> {
-    if (sid) {
-      const revoked = await this.getKey<number>(`${SESSION_REVOKED_PREFIX}${sid}`);
-      if (revoked) return true;
-      const ssoRevoked = await this.getKey<number>(`${SSO_SID_REVOKED_PREFIX}${sid}`);
-      if (ssoRevoked) return true;
-    }
-    const revokedBefore = await this.getKey<number>(`${USER_REVOKED_BEFORE_PREFIX}${userId}`);
+  async isUserRevokedBefore(userId: string, issuedAtMs?: number): Promise<boolean> {
+    if (!userId) return false;
+    const revokedBefore = await this.getKey<number>(`${USER_REVOKED_BEFORE_PREFIX}${userId}`, true);
     if (typeof revokedBefore === 'number') {
       if (issuedAtMs === undefined || issuedAtMs <= revokedBefore) {
         return true;
@@ -122,9 +127,24 @@ export class SessionStoreService {
     return false;
   }
 
+  async isSessionRevoked(
+    sid: string | undefined,
+    userId: string,
+    issuedAtMs?: number,
+  ): Promise<boolean> {
+    if (sid) {
+      const revoked = await this.getKey<number>(`${SESSION_REVOKED_PREFIX}${sid}`, true);
+      if (revoked) return true;
+      const ssoRevoked = await this.getKey<number>(`${SSO_SID_REVOKED_PREFIX}${sid}`, true);
+      if (ssoRevoked) return true;
+    }
+    return this.isUserRevokedBefore(userId, issuedAtMs);
+  }
+
   /**
    * Atomic replay guard for OIDC Back-Channel Logout `jti` claims (RFC 8962).
    * Returns `true` the first time a `jti` is consumed, and `false` on replay.
+   * Fails closed (503) when Redis is configured and unreachable.
    */
   async tryConsumeLogoutJti(
     jti: string,
@@ -134,7 +154,7 @@ export class SessionStoreService {
     if (!trimmed) return false;
     const key = `${LOGOUT_JTI_PREFIX}${trimmed}`;
     if (this.cache) {
-      return this.cache.setIfNotExists(key, 1, ttlSeconds);
+      return this.cache.setIfNotExists(key, 1, ttlSeconds, { failClosed: true });
     }
     // Synchronous check-and-set before any await to prevent concurrent replay races.
     const now = Date.now();
@@ -163,13 +183,13 @@ export class SessionStoreService {
   async revokeSsoSid(sid: string, ttlSeconds = REVOCATION_TTL_SECONDS): Promise<void> {
     const trimmed = sid?.trim();
     if (!trimmed) return;
-    await this.setKey(`${SSO_SID_REVOKED_PREFIX}${trimmed}`, 1, ttlSeconds);
+    await this.setKey(`${SSO_SID_REVOKED_PREFIX}${trimmed}`, 1, ttlSeconds, true);
   }
 
   async isSsoSidRevoked(sid: string | undefined): Promise<boolean> {
     const trimmed = sid?.trim();
     if (!trimmed) return false;
-    const revoked = await this.getKey<number>(`${SSO_SID_REVOKED_PREFIX}${trimmed}`);
+    const revoked = await this.getKey<number>(`${SSO_SID_REVOKED_PREFIX}${trimmed}`, true);
     return Boolean(revoked);
   }
 }

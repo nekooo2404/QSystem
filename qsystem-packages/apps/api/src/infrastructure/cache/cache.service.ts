@@ -1,6 +1,22 @@
-import { Inject, Injectable, OnModuleDestroy, Optional } from '@nestjs/common';
+import {
+  Inject,
+  Injectable,
+  OnModuleDestroy,
+  OnModuleInit,
+  Optional,
+  ServiceUnavailableException,
+} from '@nestjs/common';
 import Redis from 'ioredis';
 import { MetricsService } from '../observability/metrics.service';
+
+export interface CacheOpOptions {
+  /**
+   * When true and Redis is configured (`REDIS_URL` active), Redis errors throw
+   * HTTP 503 instead of silently falling back to the per-process in-memory map.
+   * Required for security-critical SSO replay protection and revocation keys.
+   */
+  failClosed?: boolean;
+}
 
 interface MemoryEntry {
   value: string;
@@ -13,7 +29,7 @@ interface MemoryEntry {
  * Reports hit/miss telemetry to MetricsService when available.
  */
 @Injectable()
-export class CacheService implements OnModuleDestroy {
+export class CacheService implements OnModuleInit, OnModuleDestroy {
   private static readonly MEMORY_MAX_ENTRIES = 2_000;
   private readonly memory = new Map<string, MemoryEntry>();
   private redis: Redis | null = null;
@@ -41,16 +57,39 @@ export class CacheService implements OnModuleDestroy {
     }
   }
 
-  async get<T>(key: string): Promise<T | null> {
+  async onModuleInit(): Promise<void> {
+    if (this.redis && this.redis.status === 'wait') {
+      await this.redis.connect().catch(() => undefined);
+    }
+  }
+
+  private async ensureRedisConnected(): Promise<void> {
+    if (this.redis && this.redis.status === 'wait') {
+      await this.redis.connect();
+    }
+  }
+
+  async get<T>(key: string, options?: CacheOpOptions): Promise<T | null> {
     if (this.redis) {
       try {
+        await this.ensureRedisConnected();
         const raw = await this.redis.get(key);
         if (raw !== null) {
           this.metrics?.recordCacheHit();
           return JSON.parse(raw) as T;
         }
+        if (options?.failClosed) {
+          this.metrics?.recordCacheMiss();
+          return null;
+        }
       } catch {
-        // Fallback to memory cache
+        if (options?.failClosed) {
+          throw new ServiceUnavailableException({
+            code: 'SSO_SECURITY_CACHE_UNAVAILABLE',
+            message: 'SSO security cache is unavailable',
+          });
+        }
+        // Fallback to memory cache for non-security-critical keys
       }
     }
     const entry = this.memory.get(key);
@@ -67,13 +106,20 @@ export class CacheService implements OnModuleDestroy {
     return JSON.parse(entry.value) as T;
   }
 
-  async set(key: string, value: unknown, ttlSeconds = 60): Promise<void> {
+  async set(key: string, value: unknown, ttlSeconds = 60, options?: CacheOpOptions): Promise<void> {
     const serialized = JSON.stringify(value);
     if (this.redis) {
       try {
+        await this.ensureRedisConnected();
         await this.redis.set(key, serialized, 'EX', Math.max(1, Math.floor(ttlSeconds)));
       } catch {
-        // Fallback to memory
+        if (options?.failClosed) {
+          throw new ServiceUnavailableException({
+            code: 'SSO_SECURITY_CACHE_UNAVAILABLE',
+            message: 'SSO security cache is unavailable',
+          });
+        }
+        // Fallback to memory for non-security-critical keys
       }
     }
     if (this.memory.size >= CacheService.MEMORY_MAX_ENTRIES) {
@@ -87,11 +133,17 @@ export class CacheService implements OnModuleDestroy {
    * Atomic set-if-not-exists (Redis `SET key value EX ttl NX`, or synchronous
    * check-and-set in the in-memory fallback when Redis is not active).
    */
-  async setIfNotExists(key: string, value: unknown, ttlSeconds = 60): Promise<boolean> {
+  async setIfNotExists(
+    key: string,
+    value: unknown,
+    ttlSeconds = 60,
+    options?: CacheOpOptions,
+  ): Promise<boolean> {
     const serialized = JSON.stringify(value);
     const ttl = Math.max(1, Math.floor(ttlSeconds));
     if (this.redis) {
       try {
+        await this.ensureRedisConnected();
         const res = await this.redis.set(key, serialized, 'EX', ttl, 'NX');
         if (res === 'OK') {
           if (this.memory.size >= CacheService.MEMORY_MAX_ENTRIES) {
@@ -103,6 +155,12 @@ export class CacheService implements OnModuleDestroy {
         }
         return false;
       } catch {
+        if (options?.failClosed) {
+          throw new ServiceUnavailableException({
+            code: 'SSO_SECURITY_CACHE_UNAVAILABLE',
+            message: 'SSO security cache is unavailable',
+          });
+        }
         // Fallback to synchronous in-memory check-and-set
       }
     }
