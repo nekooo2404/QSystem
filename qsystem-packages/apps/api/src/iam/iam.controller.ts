@@ -170,12 +170,41 @@ export class IamController {
   async logout(
     @Req() req: ExpressRequest,
     @Res({ passthrough: true }) res: ExpressResponse,
-  ): Promise<{ ok: true }> {
+  ): Promise<{ ok: true; ssoLogoutUrl?: string }> {
     assertSameOriginCsrf(req);
     const cookies = (req.cookies as Record<string, string> | undefined) ?? {};
     const raw = cookies[REFRESH_COOKIE];
     const accessToken = cookies[ACCESS_COOKIE] ?? this.extractBearerToken(req);
+    const idTokenHint = cookies['qsystem_sso_id_token'];
     await this.iam.logout(raw, res, accessToken);
+    const cookieSecure = isProductionLike() && process.env.COOKIE_SECURE !== 'false';
+    res.clearCookie('qsystem_sso_id_token', {
+      httpOnly: true,
+      secure: cookieSecure,
+      sameSite: 'lax',
+      path: '/',
+    });
+    res.clearCookie('qsystem_sso_tx', {
+      httpOnly: true,
+      secure: cookieSecure,
+      sameSite: 'lax',
+      path: '/',
+    });
+
+    const client = getSsoClientFromEnv();
+    if (client) {
+      try {
+        const appOrigin = this.resolvePublicAppOrigin(req);
+        const postLogoutRedirectUri = `${appOrigin}/login?logged_out=1`;
+        const rawLogoutUrl = await client.buildLogoutUrl({
+          idTokenHint: idTokenHint?.trim() || undefined,
+          postLogoutRedirectUri,
+        });
+        return { ok: true, ssoLogoutUrl: this.rewriteToPublicSsoUrl(rawLogoutUrl) };
+      } catch {
+        // Local session is already revoked; fall back cleanly if IdP discovery is unavailable.
+      }
+    }
     return { ok: true };
   }
 
@@ -301,6 +330,19 @@ export class IamController {
     return (process.env.APP_ORIGIN?.trim() || 'http://localhost:3000').replace(/\/+$/, '');
   }
 
+  private rewriteToPublicSsoUrl(rawUrl: string): string {
+    const publicSsoRaw = process.env.OIDC_PUBLIC_URL?.trim().replace(/\/+$/, '');
+    if (publicSsoRaw === 'same-origin') {
+      const parsed = new URL(rawUrl);
+      return `${parsed.pathname}${parsed.search}`;
+    }
+    if (publicSsoRaw) {
+      const parsed = new URL(rawUrl);
+      return `${publicSsoRaw}${parsed.pathname}${parsed.search}`;
+    }
+    return rawUrl;
+  }
+
   /** Initiate OIDC Authorization Code + PKCE S256 login against QSystem SSO. */
   @Public()
   @Get(['api/v1/auth/sso/login', 'auth/sso/login'])
@@ -341,18 +383,10 @@ export class IamController {
       secure: isProductionLike() && process.env.COOKIE_SECURE !== 'false',
       sameSite: 'lax',
       path: '/',
-      maxAge: 10 * 60 * 1000,
+      maxAge: 20 * 60 * 1000,
     });
 
-    let redirectUrl = authReq.url;
-    const publicSsoRaw = process.env.OIDC_PUBLIC_URL?.trim().replace(/\/+$/, '');
-    if (publicSsoRaw === 'same-origin') {
-      const parsed = new URL(authReq.url);
-      redirectUrl = `${parsed.pathname}${parsed.search}`;
-    } else if (publicSsoRaw) {
-      const parsed = new URL(authReq.url);
-      redirectUrl = `${publicSsoRaw}${parsed.pathname}${parsed.search}`;
-    }
+    const redirectUrl = this.rewriteToPublicSsoUrl(authReq.url);
     return res.redirect(302, redirectUrl);
   }
 
@@ -368,7 +402,14 @@ export class IamController {
   ) {
     const fallbackOrigin =
       process.env.OIDC_PUBLIC_URL?.trim() === 'same-origin' ? '' : this.resolvePublicAppOrigin(req);
-    const clearTx = () => res.clearCookie('qsystem_sso_tx', { path: '/' });
+    const cookieSecure = isProductionLike() && process.env.COOKIE_SECURE !== 'false';
+    const clearTx = () =>
+      res.clearCookie('qsystem_sso_tx', {
+        httpOnly: true,
+        secure: cookieSecure,
+        sameSite: 'lax',
+        path: '/',
+      });
 
     if (oidcError) {
       clearTx();
@@ -377,9 +418,13 @@ export class IamController {
 
     const client = getSsoClientFromEnv();
     const rawTx = (req.cookies as Record<string, string | undefined> | undefined)?.qsystem_sso_tx;
-    if (!client || !code || !state || !rawTx) {
+    if (!client || !code || !state) {
       clearTx();
       return res.redirect(302, `${fallbackOrigin}/login?sso_error=invalid_sso_callback`);
+    }
+    if (!rawTx) {
+      clearTx();
+      return res.redirect(302, `${fallbackOrigin}/login?sso_error=sso_session_expired`);
     }
 
     let tx: {
@@ -445,6 +490,15 @@ export class IamController {
         true,
         extractDeviceInfo(req),
       );
+      if (tokens.id_token) {
+        res.cookie('qsystem_sso_id_token', tokens.id_token, {
+          httpOnly: true,
+          secure: cookieSecure,
+          sameSite: 'lax',
+          path: '/',
+          maxAge: 8 * 60 * 60 * 1000,
+        });
+      }
       clearTx();
       const safeNext =
         tx.next && tx.next.startsWith('/') && !tx.next.startsWith('//') && !tx.next.startsWith('/\\')

@@ -264,8 +264,14 @@ export function AppWorkspaceShell({ children, me: propMe, allowedModuleIds }: Ap
   }
 
   async function handleLogout() {
+    let ssoLogoutUrl: string | undefined;
     try {
-      await apiFetch('/api/auth/logout', { method: 'POST' });
+      const res = await apiFetch<{ ok?: boolean; ssoLogoutUrl?: string }>('/api/auth/logout', {
+        method: 'POST',
+      });
+      if (typeof res?.ssoLogoutUrl === 'string' && res.ssoLogoutUrl.trim()) {
+        ssoLogoutUrl = res.ssoLogoutUrl.trim();
+      }
     } catch {
       // Redirect cleanly to login even if API is offline in preview.
     } finally {
@@ -277,6 +283,7 @@ export function AppWorkspaceShell({ children, me: propMe, allowedModuleIds }: Ap
               window.localStorage.removeItem(key);
             }
           }
+          window.sessionStorage.removeItem('qsystem_sso_auto_retry');
         } catch {
           // Ignore storage errors in restricted contexts.
         }
@@ -290,7 +297,7 @@ export function AppWorkspaceShell({ children, me: propMe, allowedModuleIds }: Ap
         }
         document.cookie = `qsystem_logged_out=1; path=/; max-age=86400; SameSite=Lax${secureFlag}`;
       }
-      window.location.assign('/login');
+      window.location.assign(ssoLogoutUrl ?? '/login?logged_out=1');
     }
   }
 

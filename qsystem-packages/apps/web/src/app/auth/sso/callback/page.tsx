@@ -23,6 +23,11 @@ export default function SsoCallbackPage() {
       .then(({ accessToken }) => {
         const secureFlag = window.location.protocol === 'https:' ? '; Secure' : '';
         document.cookie = `qsystem_logged_out=; path=/; max-age=0; SameSite=Lax${secureFlag}`;
+        try {
+          window.sessionStorage.removeItem('qsystem_sso_auto_retry');
+        } catch {
+          // ignore storage errors
+        }
         setAccessToken(accessToken);
         window.location.replace(safeNext);
       })

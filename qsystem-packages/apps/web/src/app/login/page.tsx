@@ -33,11 +33,31 @@ function isSsoConfigured(): boolean {
   return process.env.NEXT_PUBLIC_SSO_ENABLED === 'true';
 }
 
+function mapSsoErrorMessage(code: string): string {
+  switch (code) {
+    case 'sso_session_expired':
+    case 'state_mismatch':
+    case 'invalid_sso_state':
+      return 'Phiên đăng nhập SSO đã hết hạn hoặc bị gián đoạn (mở quá lâu hoặc mở nhiều tab). Vui lòng bấm Đăng nhập SSO để thử lại.';
+    case 'user_disabled':
+      return 'Tài khoản của bạn đã bị vô hiệu hóa trên hệ thống SSO. Vui lòng liên hệ Quản trị viên.';
+    case 'user_not_granted':
+      return 'Tài khoản SSO của bạn chưa được cấp quyền truy cập QSystem. Vui lòng liên hệ Quản trị viên.';
+    case 'email_unverified':
+      return 'Email của tài khoản SSO chưa được xác minh. Vui lòng xác minh email trước khi đăng nhập.';
+    case 'refresh_failed':
+      return 'Không thể khởi tạo phiên QSystem sau khi xác thực SSO. Vui lòng thử đăng nhập lại.';
+    default:
+      return 'Đăng nhập qua QSystem SSO tạm thời không thành công. Vui lòng thử lại hoặc dùng tài khoản khẩn cấp (nếu bạn là Quản trị viên).';
+  }
+}
+
 export default function LoginPage() {
   const [email, setEmail] = React.useState('');
   const [password, setPassword] = React.useState('');
   const [remember, setRemember] = React.useState(true);
   const [error, setError] = React.useState<string | null>(null);
+  const [notice, setNotice] = React.useState<string | null>(null);
   const [fieldErrors, setFieldErrors] = React.useState<{ email?: string; password?: string }>({});
   const [pending, setPending] = React.useState(false);
   const [ssoProviders, setSsoProviders] = React.useState<
@@ -53,11 +73,13 @@ export default function LoginPage() {
     const params = new URLSearchParams(window.location.search);
     const ssoError = params.get('sso_error');
     const isEmergency = params.get('emergency') === '1' || params.get('local') === '1';
+    const isLoggedOut = params.get('logged_out') === '1';
     setEmergencyMode(isEmergency);
+    if (isLoggedOut && !ssoError) {
+      setNotice('Bạn đã đăng xuất khỏi QSystem và hệ thống SSO.');
+    }
     if (ssoError) {
-      setError(
-        'Đăng nhập qua QSystem SSO tạm thời không thành công. Vui lòng thử lại hoặc dùng tài khoản khẩn cấp (nếu bạn là Quản trị viên).',
-      );
+      setError(mapSsoErrorMessage(ssoError));
     }
 
     let cancelled = false;
@@ -71,7 +93,26 @@ export default function LoginPage() {
         const enforced = Boolean(res?.ssoEnforced && list.length > 0);
         setSsoProviders(list);
         setSsoEnforced(enforced);
-        if (enforced && !isEmergency && !ssoError) {
+
+        const isRecoverableTxError =
+          ssoError === 'sso_session_expired' ||
+          ssoError === 'state_mismatch' ||
+          ssoError === 'invalid_sso_callback';
+
+        let shouldAutoRetry = false;
+        if (enforced && !isEmergency && !isLoggedOut && isRecoverableTxError) {
+          try {
+            const lastRetry = Number(window.sessionStorage.getItem('qsystem_sso_auto_retry') ?? '0');
+            if (!lastRetry || Date.now() - lastRetry > 60_000) {
+              window.sessionStorage.setItem('qsystem_sso_auto_retry', String(Date.now()));
+              shouldAutoRetry = true;
+            }
+          } catch {
+            shouldAutoRetry = false;
+          }
+        }
+
+        if (enforced && !isEmergency && !isLoggedOut && (!ssoError || shouldAutoRetry)) {
           const next = params.get('next');
           const safeNext =
             next && next.startsWith('/') && !next.startsWith('//') && !next.startsWith('/\\')
@@ -203,6 +244,7 @@ export default function LoginPage() {
 
               {ssoEnforced && !emergencyMode ? (
                 <VStack gap={4} width="100%">
+                  {notice ? <Banner status="info" role="status" title={notice} /> : null}
                   {error ? <Banner status="error" role="alert" title={error} /> : null}
                   <Button
                     type="button"
