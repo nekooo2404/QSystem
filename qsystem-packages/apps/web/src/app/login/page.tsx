@@ -73,7 +73,10 @@ export default function LoginPage() {
     const params = new URLSearchParams(window.location.search);
     const ssoError = params.get('sso_error');
     const isEmergency = params.get('emergency') === '1' || params.get('local') === '1';
-    const isLoggedOut = params.get('logged_out') === '1';
+    const hasLoggedOutCookie = document.cookie
+      .split(';')
+      .some((entry) => entry.trim() === 'qsystem_logged_out=1');
+    const isLoggedOut = params.get('logged_out') === '1' || hasLoggedOutCookie;
     setEmergencyMode(isEmergency);
     if (isLoggedOut && !ssoError) {
       setNotice('Bạn đã đăng xuất khỏi QSystem và hệ thống SSO.');
@@ -132,6 +135,7 @@ export default function LoginPage() {
   }, []);
 
   function startSsoLogin(loginUrl = '/api/auth/sso/login') {
+    clearLoggedOutCookie();
     const next = new URLSearchParams(window.location.search).get('next');
     const safeNext =
       next && next.startsWith('/') && !next.startsWith('//') && !next.startsWith('/\\')

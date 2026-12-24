@@ -96,11 +96,16 @@ export function middleware(request: NextRequest) {
 
   const loggedOut = request.cookies.get('qsystem_logged_out')?.value === '1';
   if (loggedOut) {
-    return redirectToLogin(
-      request,
-      request.cookies.has('refresh_token') || request.cookies.has('access_token'),
-      csp,
-    );
+    const url = request.nextUrl.clone();
+    url.pathname = '/login';
+    url.search = '?logged_out=1';
+    const res = NextResponse.redirect(url);
+    res.headers.set('Content-Security-Policy', csp);
+    if (request.cookies.has('refresh_token') || request.cookies.has('access_token')) {
+      res.cookies.delete('refresh_token');
+      res.cookies.delete('access_token');
+    }
+    return res;
   }
 
   const rawAccess = request.cookies.get('access_token')?.value;

@@ -190,6 +190,13 @@ export class IamController {
       sameSite: 'lax',
       path: '/',
     });
+    res.cookie('qsystem_logged_out', '1', {
+      httpOnly: false,
+      secure: cookieSecure,
+      sameSite: 'lax',
+      path: '/',
+      maxAge: 24 * 60 * 60 * 1000,
+    });
 
     const client = getSsoClientFromEnv();
     if (client) {
@@ -499,6 +506,12 @@ export class IamController {
           maxAge: 8 * 60 * 60 * 1000,
         });
       }
+      res.clearCookie('qsystem_logged_out', {
+        httpOnly: false,
+        secure: cookieSecure,
+        sameSite: 'lax',
+        path: '/',
+      });
       clearTx();
       const safeNext =
         tx.next && tx.next.startsWith('/') && !tx.next.startsWith('//') && !tx.next.startsWith('/\\')
