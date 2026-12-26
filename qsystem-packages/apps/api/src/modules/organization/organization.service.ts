@@ -1,10 +1,11 @@
-import { HttpException, HttpStatus, Inject, Injectable } from '@nestjs/common';
+import { HttpException, HttpStatus, Inject, Injectable, Optional } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import * as argon2 from 'argon2';
 import { CreateUserSchema } from '@qsystem/contracts';
 import { AuditService } from '../../common/audit.service';
 import { AbilitiesFactory } from '../../common/abilities.factory';
 import { PrismaService, type ScopeViewer } from '../../prisma/prisma.service';
+import { SsoHrmSyncService } from '../../iam/sso-hrm-sync.service';
 
 function error(code: string, message: string, status: HttpStatus): HttpException {
   return new HttpException({ code, message }, status);
@@ -16,6 +17,7 @@ export class OrganizationService {
     @Inject(PrismaService) private readonly prisma: PrismaService,
     @Inject(AuditService) private readonly audit: AuditService,
     @Inject(AbilitiesFactory) private readonly abilities: AbilitiesFactory,
+    @Optional() @Inject(SsoHrmSyncService) private readonly ssoHrmSync?: SsoHrmSyncService,
   ) {}
 
   private client(viewer: ScopeViewer) {
@@ -280,6 +282,12 @@ export class OrganizationService {
           }),
         );
       }
+      if (body.status !== undefined && body.status !== existing.status) {
+        this.ssoHrmSync?.pushUserEventAsync(
+          id,
+          updated.status === 'ACTIVE' ? 'USER_ENABLED' : 'USER_DISABLED',
+        );
+      }
       return updated;
     } catch (err) {
       if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2003') {
@@ -352,6 +360,7 @@ export class OrganizationService {
         });
         return user;
       });
+      this.ssoHrmSync?.pushUserEventAsync(created.id, 'USER_CREATED');
       return {
         ...created,
         ...(created.jobTitle ? { jobTitle: created.jobTitle } : {}),

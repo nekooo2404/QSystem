@@ -32,6 +32,7 @@ import {
   Search,
   Settings,
   SquareCheck,
+  Sun,
   Target,
   User,
   UserRound,
@@ -76,6 +77,14 @@ import {
 import { apiFetch, clearApiCache } from '../../lib/api/client';
 import { useSession } from '../../lib/auth/session-context';
 import { shellStyles } from './shell.styles';
+import {
+  CommercialStatusBanner,
+  GuidedAccessGate,
+  isSafeLogoUrl,
+  MyDayDrawer,
+  OwnerOnboardingChecklist,
+  type MyEntitlementsResponse,
+} from './WorkspaceEnhancements';
 
 import {
   ACCOUNT_NAV,
@@ -110,7 +119,7 @@ export interface AppWorkspaceShellProps {
   allowedModuleIds?: readonly string[];
 }
 
-export function AppWorkspaceShell({ children, me: propMe, allowedModuleIds }: AppWorkspaceShellProps) {
+export function AppWorkspaceShell({ children, me: propMe, allowedModuleIds: propAllowedModuleIds }: AppWorkspaceShellProps) {
   const { me: sessionMe } = useSession();
   const me = sessionMe ?? propMe;
   const pathname = usePathname();
@@ -127,6 +136,49 @@ export function AppWorkspaceShell({ children, me: propMe, allowedModuleIds }: Ap
   const [markingAllNotifs, setMarkingAllNotifs] = React.useState(false);
   const [navOpen, setNavOpen] = React.useState(false);
   const [logoError, setLogoError] = React.useState(false);
+  const [entitlements, setEntitlements] = React.useState<MyEntitlementsResponse | null>(null);
+  const [myDayOpen, setMyDayOpen] = React.useState(false);
+
+  React.useEffect(() => {
+    let active = true;
+    const loadEntitlements = async () => {
+      try {
+        const data = await apiFetch<MyEntitlementsResponse>('/api/registry/my-entitlements');
+        if (active && data) setEntitlements(data);
+      } catch {
+        try {
+          const pub = await apiFetch<MyEntitlementsResponse>('/api/registry/entitlements');
+          if (active && pub) setEntitlements(pub);
+        } catch {
+          // Best-effort: preserve defaults if registry is temporarily unreachable
+        }
+      }
+    };
+    void loadEntitlements();
+    const timer = window.setInterval(() => void loadEntitlements(), 120_000);
+    return () => {
+      active = false;
+      window.clearInterval(timer);
+    };
+  }, [me?.id]);
+
+  const allowedModuleIds = React.useMemo<readonly string[] | undefined>(() => {
+    if (propAllowedModuleIds) return propAllowedModuleIds;
+    if (!entitlements || !entitlements.enforced) return undefined;
+    const userMods = entitlements.viewer?.effectiveModules;
+    if (Array.isArray(userMods)) return userMods;
+    return entitlements.enabledModules;
+  }, [propAllowedModuleIds, entitlements]);
+
+  const isEntitlementAdmin = Boolean(
+    entitlements?.viewer?.companyOwner || entitlements?.viewer?.appAdmin || me?.role === 'DIRECTOR',
+  );
+  const brandLogoSrc = isSafeLogoUrl(entitlements?.commercial?.logoUrl)
+    ? entitlements!.commercial!.logoUrl!
+    : '/qts-logo.png';
+  React.useEffect(() => {
+    setLogoError(false);
+  }, [brandLogoSrc]);
 
   const cleanPathname = normalizePathname(pathname);
   const module = activeModule(cleanPathname);
@@ -375,7 +427,7 @@ export function AppWorkspaceShell({ children, me: propMe, allowedModuleIds }: Ap
           'Q'
         ) : (
           <img
-            src="/qts-logo.png"
+            src={brandLogoSrc}
             alt=""
             width={32}
             height={32}
@@ -544,6 +596,17 @@ export function AppWorkspaceShell({ children, me: propMe, allowedModuleIds }: Ap
           >
             <span {...stylex.props(shellStyles.searchTriggerLabel)}>Tìm nhanh</span>
           </Button>
+          <Button
+            variant="secondary"
+            size="sm"
+            isIconOnly={isCompactTopBar}
+            label="Hôm nay của tôi"
+            icon={<Sun size={16} strokeWidth={1.6} aria-hidden="true" />}
+            xstyle={shellStyles.coarseTouchTarget}
+            onClick={() => setMyDayOpen(true)}
+          >
+            {isCompactTopBar ? null : 'Hôm nay'}
+          </Button>
           <MessengerHeaderPopover />
           <NotificationPopover
             items={items}
@@ -652,7 +715,28 @@ export function AppWorkspaceShell({ children, me: propMe, allowedModuleIds }: Ap
           sideNav={sideNavNode}
         >
           <div id="qs-main-content" tabIndex={-1} {...stylex.props(shellStyles.mainTarget)}>
-            {children}
+            <CommercialStatusBanner commercial={entitlements?.commercial} isAdmin={isEntitlementAdmin} />
+            {entitlements?.enforced &&
+            module &&
+            allowedModuleIds &&
+            !allowedModuleIds.includes(module.id) ? (
+              <GuidedAccessGate
+                moduleId={module.id}
+                entitlements={entitlements}
+                fallbackHref={
+                  APP_MODULES.find((m) => allowedModuleIds.includes(m.id))?.home ?? '/account'
+                }
+              />
+            ) : (
+              <>
+                <OwnerOnboardingChecklist
+                  entitlements={entitlements}
+                  isAdmin={isEntitlementAdmin}
+                  isHomeRoute={cleanPathname === '/' || cleanPathname === '/tasks'}
+                />
+                {children}
+              </>
+            )}
           </div>
         </AppShell>
 
@@ -661,6 +745,22 @@ export function AppWorkspaceShell({ children, me: propMe, allowedModuleIds }: Ap
           onOpenChange={setPaletteOpen}
           role={me?.role}
           allowedModuleIds={allowedModuleIds}
+        />
+
+        <MyDayDrawer
+          open={myDayOpen}
+          onClose={() => setMyDayOpen(false)}
+          userId={me?.id}
+          userName={userName}
+          notifications={items}
+          onRefreshEntitlements={async () => {
+            try {
+              const data = await apiFetch<MyEntitlementsResponse>('/api/registry/my-entitlements');
+              if (data) setEntitlements(data);
+            } catch {
+              // ignore
+            }
+          }}
         />
       </MessengerProvider>
     </LinkProvider>

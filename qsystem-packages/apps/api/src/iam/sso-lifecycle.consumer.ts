@@ -1,15 +1,23 @@
-import { Inject, Injectable, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
+import { Inject, Injectable, OnModuleDestroy, OnModuleInit, Optional } from '@nestjs/common';
 import amqplib, {
   type ChannelModel,
   type ConfirmChannel,
   type ConsumeMessage,
 } from 'amqplib';
 import { IamService, type SsoLifecycleEvent } from './iam.service';
+import { SsoEntitlementService } from './sso-entitlement.service';
 import { getSsoAppId, getSsoRabbitMqUrl, getSsoTenantSlug } from './sso-oidc';
 
 export const SSO_LIFECYCLE_EXCHANGE = 'sso.lifecycle.exchange';
 export const SSO_LIFECYCLE_DLX = 'sso.lifecycle.dlx';
 export const SSO_QSYSTEM_QUEUE = 'sso.app.qsystem.events';
+
+export function resolveQSystemQueueName(tenantSlug: string): string {
+  const override = process.env.SSO_QSYSTEM_QUEUE?.trim();
+  if (override) return override;
+  const slug = (tenantSlug || '').trim();
+  return slug ? `sso.app.qsystem.${slug}.events` : SSO_QSYSTEM_QUEUE;
+}
 export const SSO_ACK_QUEUE = 'sso.ack.queue';
 const BASE_RECONNECT_DELAY_MS = 1_000;
 const MAX_RECONNECT_DELAY_MS = 30_000;
@@ -54,7 +62,10 @@ export class SsoLifecycleConsumer implements OnModuleInit, OnModuleDestroy {
   private reconnectAttempt = 0;
   private reconnectTimer: ReturnType<typeof setTimeout> | null = null;
 
-  constructor(@Inject(IamService) private readonly iam: IamService) {}
+  constructor(
+    @Inject(IamService) private readonly iam: IamService,
+    @Optional() @Inject(SsoEntitlementService) private readonly entitlements?: SsoEntitlementService,
+  ) {}
 
   async onModuleInit(): Promise<void> {
     const rabbitUrl = getSsoRabbitMqUrl();
@@ -72,6 +83,7 @@ export class SsoLifecycleConsumer implements OnModuleInit, OnModuleDestroy {
     this.connecting = true;
     try {
       const tenantSlug = getSsoTenantSlug();
+      const queueName = resolveQSystemQueueName(tenantSlug);
       const bindingKey = `${tenantSlug}.#`;
 
       const conn = await amqplib.connect(rabbitUrl);
@@ -117,19 +129,19 @@ export class SsoLifecycleConsumer implements OnModuleInit, OnModuleDestroy {
 
       await ch.assertExchange(SSO_LIFECYCLE_EXCHANGE, 'topic', { durable: true });
       await ch.assertExchange(SSO_LIFECYCLE_DLX, 'topic', { durable: true });
-      await ch.assertQueue(SSO_QSYSTEM_QUEUE, {
+      await ch.assertQueue(queueName, {
         durable: true,
         arguments: {
           'x-dead-letter-exchange': SSO_LIFECYCLE_DLX,
         },
       });
-      await ch.bindQueue(SSO_QSYSTEM_QUEUE, SSO_LIFECYCLE_EXCHANGE, bindingKey);
+      await ch.bindQueue(queueName, SSO_LIFECYCLE_EXCHANGE, bindingKey);
       // Do NOT re-declare `sso.ack.queue`: sso-worker owns its declaration & DLX arguments;
       // publish directly via sendToQueue(SSO_ACK_QUEUE, ...) to avoid 406 PRECONDITION_FAILED.
       await ch.prefetch(10);
 
       await ch.consume(
-        SSO_QSYSTEM_QUEUE,
+        queueName,
         (msg) => {
           void this.handleMessage(ch, msg);
         },
@@ -247,7 +259,11 @@ export class SsoLifecycleConsumer implements OnModuleInit, OnModuleDestroy {
     if (!msg) return;
     try {
       const event = this.parseLifecycleMessage(msg);
-      await this.iam.applySsoLifecycleEvent(event);
+      if (event.eventType === 'TENANT_ENTITLEMENT_UPDATED' || event.eventType === 'APP_ADMIN_UPDATED' || event.eventType === 'USER_ACCESS_UPDATED') {
+        await this.entitlements?.applySnapshot(event.payload ?? {});
+      } else {
+        await this.iam.applySsoLifecycleEvent(event);
+      }
 
       const appId = getSsoAppId();
       if (!appId) {

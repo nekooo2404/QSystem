@@ -10,6 +10,7 @@ import { CSRF_COOKIE } from './csrf.util';
 import { listRolePermissions } from './policy-engine';
 import { SessionStoreService } from './session-store.service';
 import { getSsoClientFromEnv, getSsoTenantSlug } from './sso-oidc';
+import { SsoHrmSyncService } from './sso-hrm-sync.service';
 
 export interface SsoIdentityLoginInput {
   issuer: string;
@@ -125,6 +126,7 @@ export class IamService {
   constructor(
     @Inject(PrismaService) private readonly prisma: PrismaService,
     @Optional() @Inject(SessionStoreService) sessions?: SessionStoreService,
+    @Optional() @Inject(SsoHrmSyncService) private readonly ssoHrmSync?: SsoHrmSyncService,
   ) {
     this.jwtSecret = failFastJwtSecret();
     this.sessions = sessions ?? new SessionStoreService();
@@ -520,7 +522,7 @@ export class IamService {
       );
     }
     const viewerId = viewer.id;
-    return this.prisma.withIdentity(viewerId, async (tx) => {
+    const result = await this.prisma.withIdentity(viewerId, async (tx) => {
       const updated = await tx.user.update({
         where: { id: viewerId },
         data: { name: trimmed },
@@ -528,6 +530,8 @@ export class IamService {
       });
       return { name: updated.name };
     });
+    this.ssoHrmSync?.pushUserEventAsync(viewerId, 'USER_UPDATED');
+    return result;
   }
 
   async updateAvatar(

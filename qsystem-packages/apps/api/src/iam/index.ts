@@ -34,3 +34,8 @@ export {
   SsoLifecycleConsumer,
 } from './sso-lifecycle.consumer';
 export * from './sso-oidc';
+export { SsoHrmSyncController } from './sso-hrm-sync.controller';
+export { SsoHrmSyncService, type HrmSyncEventType, type QSystemAuthoritativeEmployee } from './sso-hrm-sync.service';
+
+export { SsoEntitlementGuard } from './sso-entitlement.guard';
+export { SsoEntitlementService, type SiloEntitlementSnapshot, type SiloUserEntitlement } from './sso-entitlement.service';

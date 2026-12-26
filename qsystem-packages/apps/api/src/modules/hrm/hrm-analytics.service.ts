@@ -1,8 +1,9 @@
-import { HttpException, HttpStatus, Inject, Injectable } from '@nestjs/common';
+import { HttpException, HttpStatus, Inject, Injectable, Optional } from '@nestjs/common';
 import type { HrmCandidateStage, HrmContractType } from '@prisma/client';
 import { RequestAccountDeletionSchema, UpdateLegalHoldSchema } from '@qsystem/contracts';
 import { AuditService } from '../../common/audit.service';
 import { PrismaService, type ScopeViewer } from '../../prisma/prisma.service';
+import { SsoHrmSyncService } from '../../iam/sso-hrm-sync.service';
 import { getVnCurrentMonth, getVnTodayUtcStart } from './vn-time';
 import { serializePayrollValue } from './hrm-payroll.service';
 
@@ -56,6 +57,7 @@ export class HrmAnalyticsService {
   constructor(
     @Inject(PrismaService) private readonly prisma: PrismaService,
     @Inject(AuditService) private readonly audit: AuditService,
+    @Optional() @Inject(SsoHrmSyncService) private readonly ssoHrmSync?: SsoHrmSyncService,
   ) {}
 
   private dashboardTtlMs(): number {
@@ -888,6 +890,9 @@ export class HrmAnalyticsService {
         await tx.refreshToken.deleteMany({ where: { userId: { in: eligibleAccountIds } } });
       }
 
+      for (const uid of eligibleAccountIds) {
+        this.ssoHrmSync?.pushUserEventAsync(uid, 'USER_DISABLED');
+      }
       return {
         executedAt: now.toISOString(),
         purgedPosts: eligiblePostIds.length,

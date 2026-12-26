@@ -1,4 +1,4 @@
-import { HttpException, HttpStatus, Inject, Injectable } from '@nestjs/common';
+import { HttpException, HttpStatus, Inject, Injectable, Optional } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
 import { presignUrl, s3ConfigFromEnv } from '../../storage';
 import type { HrmContractStatus, HrmContractType, Role } from '@prisma/client';
@@ -10,6 +10,7 @@ import {
 } from '@qsystem/contracts';
 import { AuditService } from '../../common/audit.service';
 import { DEFAULT_TENANT_ID, PrismaService, type ScopeViewer } from '../../prisma/prisma.service';
+import { SsoHrmSyncService } from '../../iam/sso-hrm-sync.service';
 
 interface SafeParseSchema<T> {
   safeParse(
@@ -123,6 +124,7 @@ export class HrmProfilesService {
   constructor(
     @Inject(PrismaService) private readonly prisma: PrismaService,
     @Inject(AuditService) private readonly audit: AuditService,
+    @Optional() @Inject(SsoHrmSyncService) private readonly ssoHrmSync?: SsoHrmSyncService,
   ) {}
 
   private async assertCanReadEmployee(
@@ -327,6 +329,7 @@ export class HrmProfilesService {
       await this.audit.writeAuditInTx(tx,{actorId:viewer.id,action:'HRM_PROFILE_UPDATE',entity:'HrmEmployeeProfile',entityId:userId,newData:{fields:Object.keys(data)}});
     });
 
+    this.ssoHrmSync?.pushUserEventAsync(userId, 'USER_UPDATED');
     return this.getEmployeeDetail(viewer, userId);
   }
 
