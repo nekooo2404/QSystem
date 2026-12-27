@@ -86,6 +86,7 @@ import {
   OwnerOnboardingChecklist,
   type MyEntitlementsResponse,
 } from './WorkspaceEnhancements';
+import { PwaSupport } from './PwaSupport';
 
 import {
   ACCOUNT_NAV,
@@ -821,6 +822,7 @@ export function AppWorkspaceShell({ children, me: propMe, allowedModuleIds: prop
             setNavOpen((prev) => !prev);
           }}
         />
+        <PwaSupport />
       </MessengerProvider>
     </LinkProvider>
   );
