@@ -13,9 +13,9 @@ RUN pnpm install --frozen-lockfile --filter @qsystem/contracts... --filter web..
 COPY packages/contracts ./packages/contracts
 COPY apps/web ./apps/web
 
-ARG QSYSTEM_API_URL
-ARG QSYSTEM_SSO_API_URL
-ARG QSYSTEM_SSO_WEB_URL
+ARG QSYSTEM_API_URL=http://api:3001
+ARG QSYSTEM_SSO_API_URL=http://sso-api:4100
+ARG QSYSTEM_SSO_WEB_URL=http://sso-web:3100
 ENV QSYSTEM_API_URL=${QSYSTEM_API_URL}
 ENV QSYSTEM_SSO_API_URL=${QSYSTEM_SSO_API_URL}
 ENV QSYSTEM_SSO_WEB_URL=${QSYSTEM_SSO_WEB_URL}
