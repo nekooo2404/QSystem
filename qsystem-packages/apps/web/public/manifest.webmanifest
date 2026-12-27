@@ -1,0 +1,24 @@
+{
+  "name": "QSystem Enterprise Workspace",
+  "short_name": "QSystem",
+  "description": "Không gian làm việc hợp nhất doanh nghiệp QSystem (QTask, QHRM, QCRM, QSocial, QFlow).",
+  "start_url": "/",
+  "display": "standalone",
+  "orientation": "portrait-primary",
+  "background_color": "#f7f6f3",
+  "theme_color": "#2563eb",
+  "icons": [
+    {
+      "src": "/qts-logo.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/qts-logo.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}

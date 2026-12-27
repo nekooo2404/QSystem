@@ -24,7 +24,7 @@ export const shellStyles = stylex.create({
     containerType: 'inline-size',
     containerName: 'workspace-main',
     paddingTop: spacingVars['--spacing-3'],
-    paddingBottom: 'max(76px, calc(64px + env(safe-area-inset-bottom, 0px)))',
+    paddingBottom: 'calc(88px + env(safe-area-inset-bottom, 0px))',
     paddingInline: spacingVars['--spacing-3'],
     outlineStyle: 'none',
     '@media (min-width: 480px)': {
@@ -33,7 +33,7 @@ export const shellStyles = stylex.create({
     },
     '@media (min-width: 640px)': {
       paddingTop: spacingVars['--spacing-5'],
-      paddingBottom: 'max(80px, calc(68px + env(safe-area-inset-bottom, 0px)))',
+      paddingBottom: 'calc(92px + env(safe-area-inset-bottom, 0px))',
       paddingInline: spacingVars['--spacing-4'],
     },
     '@media (min-width: 1024px)': {

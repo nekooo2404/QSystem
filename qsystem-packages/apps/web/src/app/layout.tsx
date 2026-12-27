@@ -55,12 +55,25 @@ export const metadata: Metadata = {
     default: 'QSystem',
   },
   description: 'Không gian làm việc của QSystem.',
+  manifest: '/manifest.webmanifest',
+  appleWebApp: {
+    capable: true,
+    statusBarStyle: 'black-translucent',
+    title: 'QSystem',
+  },
+  icons: {
+    apple: '/qts-logo.png',
+  },
 };
 
 export const viewport: Viewport = {
   width: 'device-width',
   initialScale: 1,
   viewportFit: 'cover',
+  themeColor: [
+    { media: '(prefers-color-scheme: light)', color: '#f7f6f3' },
+    { media: '(prefers-color-scheme: dark)', color: '#111110' },
+  ],
 };
 
 // Runs before first paint so an existing light, system, preset, or text-scale preference never flashes.

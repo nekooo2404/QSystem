@@ -54,7 +54,6 @@ import { useMediaQuery } from '@astryxdesign/core/hooks';
 import { IconButton } from '@astryxdesign/core/IconButton';
 import { Kbd } from '@astryxdesign/core/Kbd';
 import { LinkProvider } from '@astryxdesign/core/Link';
-import { MobileNavToggle } from '@astryxdesign/core/MobileNav';
 import { SideNav, SideNavItem, SideNavSection } from '@astryxdesign/core/SideNav';
 import { TopNav } from '@astryxdesign/core/TopNav';
 import * as stylex from '@stylexjs/stylex';
@@ -81,6 +80,7 @@ import {
   CommercialStatusBanner,
   GuidedAccessGate,
   isSafeLogoUrl,
+  MobileBottomNav,
   MyDayDrawer,
   OwnerOnboardingChecklist,
   type MyEntitlementsResponse,
@@ -411,7 +411,7 @@ export function AppWorkspaceShell({ children, me: propMe, allowedModuleIds: prop
       <span aria-hidden="true" {...stylex.props(shellStyles.mobileBrandIcon)}>
         Q
       </span>
-      <span {...stylex.props(shellStyles.mobileBrandName)}>QSystem</span>
+      <span {...stylex.props(shellStyles.mobileBrandName)}>{crumb[1] || 'QSystem'}</span>
     </div>
   );
 
@@ -596,17 +596,19 @@ export function AppWorkspaceShell({ children, me: propMe, allowedModuleIds: prop
           >
             <span {...stylex.props(shellStyles.searchTriggerLabel)}>Tìm nhanh</span>
           </Button>
-          <Button
-            variant="secondary"
-            size="sm"
-            isIconOnly={isCompactTopBar}
-            label="Hôm nay của tôi"
-            icon={<Sun size={16} strokeWidth={1.6} aria-hidden="true" />}
-            xstyle={shellStyles.coarseTouchTarget}
-            onClick={() => setMyDayOpen(true)}
-          >
-            {isCompactTopBar ? null : 'Hôm nay'}
-          </Button>
+          {!isBelowLg ? (
+            <Button
+              variant="secondary"
+              size="sm"
+              isIconOnly={isCompactTopBar}
+              label="Hôm nay của tôi"
+              icon={<Sun size={16} strokeWidth={1.6} aria-hidden="true" />}
+              xstyle={shellStyles.coarseTouchTarget}
+              onClick={() => setMyDayOpen(true)}
+            >
+              {isCompactTopBar ? null : 'Hôm nay'}
+            </Button>
+          ) : null}
           <MessengerHeaderPopover />
           <NotificationPopover
             items={items}
@@ -651,7 +653,6 @@ export function AppWorkspaceShell({ children, me: propMe, allowedModuleIds: prop
               />
             </DropdownMenuGroup>
           </DropdownMenu>
-          <MobileNavToggle xstyle={shellStyles.coarseTouchTarget} />
         </div>
       }
     />
@@ -760,6 +761,24 @@ export function AppWorkspaceShell({ children, me: propMe, allowedModuleIds: prop
             } catch {
               // ignore
             }
+          }}
+        />
+
+        <MobileBottomNav
+          pathname={cleanPathname}
+          role={me?.role}
+          allowedModuleIds={allowedModuleIds}
+          taskCount={myTaskCount}
+          unreadCount={unread}
+          myDayOpen={myDayOpen}
+          navOpen={navOpen}
+          onOpenMyDay={() => {
+            setNavOpen(false);
+            setMyDayOpen(true);
+          }}
+          onOpenMenu={() => {
+            setMyDayOpen(false);
+            setNavOpen((prev) => !prev);
           }}
         />
       </MessengerProvider>

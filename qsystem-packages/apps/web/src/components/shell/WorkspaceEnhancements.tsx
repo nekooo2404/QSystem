@@ -6,19 +6,26 @@ import {
   AlertTriangle,
   ArrowRight,
   Bell,
+  Briefcase,
+  CalendarDays,
   CheckCircle2,
   Circle,
   ExternalLink,
+  FolderKanban,
   KeyRound,
   Lock,
+  Menu,
+  Newspaper,
   RefreshCw,
   Send,
   ShieldAlert,
   Sparkles,
+  SquareCheck,
   Sun,
+  Users,
   X,
 } from 'lucide-react';
-import { APP_MODULES, type ModuleId } from './AppLauncher';
+import { APP_MODULES, canAccessModule, type ModuleId } from './AppLauncher';
 import { listTasksPage } from '../../lib/adapters/tasks.adapter';
 import type { NotificationItem } from '../../lib/adapters/notifications.adapter';
 import { apiFetch } from '../../lib/api/client';
@@ -85,24 +92,9 @@ export function CommercialStatusBanner({
 
   if (commercial.commercialStatus === 'READ_ONLY') {
     return (
-      <div
-        role="alert"
-        style={{
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'space-between',
-          gap: '12px',
-          padding: '10px 18px',
-          background: '#fef2f2',
-          borderBottom: '1px solid #fecaca',
-          color: '#991b1b',
-          fontSize: '13px',
-          lineHeight: 1.45,
-          flexWrap: 'wrap',
-        }}
-      >
-        <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-          <ShieldAlert size={16} aria-hidden="true" style={{ flexShrink: 0 }} />
+      <div role="alert" className="qs-commercial-banner qs-commercial-banner--readonly">
+        <div className="qs-commercial-banner-text">
+          <ShieldAlert size={16} aria-hidden="true" style={{ flexShrink: 0, marginTop: '2px' }} />
           <span>
             <strong>Chế độ Chỉ đọc (Read-Only):</strong> Gói dịch vụ đã quá thời hạn gia hạn
             {commercial.graceEndsAt ? ` (${formatShortDate(commercial.graceEndsAt)})` : ''}. Bạn vẫn có thể xem
@@ -113,21 +105,9 @@ export function CommercialStatusBanner({
           href={`${SSO_PORTAL_URL}/#/governance`}
           target="_blank"
           rel="noopener noreferrer"
-          style={{
-            display: 'inline-flex',
-            alignItems: 'center',
-            gap: '6px',
-            padding: '5px 12px',
-            borderRadius: '8px',
-            background: '#991b1b',
-            color: '#ffffff',
-            fontWeight: 600,
-            fontSize: '12px',
-            textDecoration: 'none',
-            whiteSpace: 'nowrap',
-          }}
+          className="qs-commercial-banner-cta"
         >
-          Liên hệ gia hạn trên SSO <ExternalLink size={12} />
+          Liên hệ gia hạn trên SSO <ExternalLink size={12} aria-hidden="true" />
         </a>
       </div>
     );
@@ -135,24 +115,9 @@ export function CommercialStatusBanner({
 
   if (commercial.commercialStatus === 'GRACE_PERIOD') {
     return (
-      <div
-        role="status"
-        style={{
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'space-between',
-          gap: '12px',
-          padding: '10px 18px',
-          background: '#fffbeb',
-          borderBottom: '1px solid #fde68a',
-          color: '#92400e',
-          fontSize: '13px',
-          lineHeight: 1.45,
-          flexWrap: 'wrap',
-        }}
-      >
-        <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-          <AlertTriangle size={16} aria-hidden="true" style={{ flexShrink: 0 }} />
+      <div role="status" className="qs-commercial-banner qs-commercial-banner--grace">
+        <div className="qs-commercial-banner-text">
+          <AlertTriangle size={16} aria-hidden="true" style={{ flexShrink: 0, marginTop: '2px' }} />
           <span>
             <strong>Đang trong thời gian gia hạn (Grace Period):</strong> Gói dịch vụ đã hết hạn vào{' '}
             {formatShortDate(commercial.expiresAt)}. Hệ thống vẫn hoạt động đầy đủ đến{' '}
@@ -164,21 +129,9 @@ export function CommercialStatusBanner({
             href={`${SSO_PORTAL_URL}/#/governance`}
             target="_blank"
             rel="noopener noreferrer"
-            style={{
-              display: 'inline-flex',
-              alignItems: 'center',
-              gap: '6px',
-              padding: '5px 12px',
-              borderRadius: '8px',
-              background: '#b45309',
-              color: '#ffffff',
-              fontWeight: 600,
-              fontSize: '12px',
-              textDecoration: 'none',
-              whiteSpace: 'nowrap',
-            }}
+            className="qs-commercial-banner-cta"
           >
-            Xem gói trên SSO <ExternalLink size={12} />
+            Xem gói trên SSO <ExternalLink size={12} aria-hidden="true" />
           </a>
         ) : null}
       </div>
@@ -187,23 +140,9 @@ export function CommercialStatusBanner({
 
   if (isAdmin && commercial.seatWarning && commercial.seatLimit) {
     return (
-      <div
-        role="status"
-        style={{
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'space-between',
-          gap: '12px',
-          padding: '8px 18px',
-          background: '#f8fafc',
-          borderBottom: '1px solid #e2e8f0',
-          color: '#334155',
-          fontSize: '12.5px',
-          flexWrap: 'wrap',
-        }}
-      >
-        <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-          <AlertTriangle size={15} color="#d97706" aria-hidden="true" />
+      <div role="status" className="qs-commercial-banner qs-commercial-banner--seat">
+        <div className="qs-commercial-banner-text">
+          <AlertTriangle size={15} color="#d97706" aria-hidden="true" style={{ flexShrink: 0, marginTop: '2px' }} />
           <span>
             Sắp đạt giới hạn nhân sự: <strong>{commercial.activeSeats}/{commercial.seatLimit}</strong> chỗ ngồi đang hoạt động.
           </span>
@@ -212,7 +151,7 @@ export function CommercialStatusBanner({
           href={`${SSO_PORTAL_URL}/#/governance`}
           target="_blank"
           rel="noopener noreferrer"
-          style={{ color: '#2563eb', fontWeight: 600, textDecoration: 'none', fontSize: '12px' }}
+          className="qs-commercial-banner-cta"
         >
           Quản lý hạn mức →
         </a>
@@ -292,73 +231,33 @@ export function OwnerOnboardingChecklist({
   };
 
   return (
-    <section
-      aria-label="Hướng dẫn thiết lập doanh nghiệp"
-      style={{
-        margin: '14px 20px 4px',
-        padding: '16px 18px',
-        borderRadius: '14px',
-        border: '1px solid #e2e8f0',
-        background: 'linear-gradient(135deg, #ffffff 0%, #f8fafc 100%)',
-        boxShadow: '0 1px 2px rgba(15, 23, 42, 0.04)',
-      }}
-    >
-      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '12px' }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-          <Sparkles size={16} color="#2563eb" aria-hidden="true" />
-          <strong style={{ fontSize: '14px', color: '#0f172a' }}>
-            Thiết lập nhanh doanh nghiệp ({steps.filter((s) => s.done).length}/3 bước sẵn sàng)
-          </strong>
+    <section aria-label="Hướng dẫn thiết lập doanh nghiệp" className="qs-onboarding-card">
+      <div className="qs-onboarding-header">
+        <div className="qs-onboarding-title">
+          <Sparkles size={16} style={{ color: 'var(--color-accent)', flexShrink: 0 }} aria-hidden="true" />
+          <span>Thiết lập nhanh doanh nghiệp ({steps.filter((s) => s.done).length}/3 bước sẵn sàng)</span>
         </div>
         <button
           type="button"
           onClick={handleDismiss}
           aria-label="Ẩn hướng dẫn thiết lập"
-          style={{
-            border: 'none',
-            background: 'transparent',
-            color: '#64748b',
-            cursor: 'pointer',
-            padding: '4px',
-            borderRadius: '6px',
-            display: 'inline-flex',
-          }}
+          className="qs-onboarding-dismiss"
         >
-          <X size={16} />
+          <X size={16} aria-hidden="true" />
         </button>
       </div>
-      <div
-        style={{
-          display: 'grid',
-          gridTemplateColumns: 'repeat(auto-fit, minmax(230px, 1fr))',
-          gap: '10px',
-        }}
-      >
+      <div className="qs-onboarding-grid">
         {steps.map((step) => (
-          <div
-            key={step.id}
-            style={{
-              padding: '12px 14px',
-              borderRadius: '10px',
-              border: '1px solid #e2e8f0',
-              background: '#ffffff',
-              display: 'flex',
-              flexDirection: 'column',
-              justifyContent: 'space-between',
-              gap: '8px',
-            }}
-          >
-            <div style={{ display: 'flex', alignItems: 'flex-start', gap: '8px' }}>
+          <div key={step.id} className="qs-onboarding-step">
+            <div style={{ display: 'flex', alignItems: 'flex-start', gap: '8px', minWidth: 0 }}>
               {step.done ? (
-                <CheckCircle2 size={16} color="#16a34a" style={{ marginTop: '2px', flexShrink: 0 }} />
+                <CheckCircle2 size={16} color="#16a34a" style={{ marginTop: '2px', flexShrink: 0 }} aria-hidden="true" />
               ) : (
-                <Circle size={16} color="#94a3b8" style={{ marginTop: '2px', flexShrink: 0 }} />
+                <Circle size={16} style={{ marginTop: '2px', flexShrink: 0, color: 'var(--color-text-secondary)' }} aria-hidden="true" />
               )}
-              <div>
-                <div style={{ fontSize: '13px', fontWeight: 600, color: '#0f172a' }}>{step.title}</div>
-                <p style={{ margin: '4px 0 0', fontSize: '12px', color: '#475569', lineHeight: 1.45 }}>
-                  {step.desc}
-                </p>
+              <div style={{ minWidth: 0 }}>
+                <div className="qs-onboarding-step-title">{step.title}</div>
+                <p className="qs-onboarding-step-desc">{step.desc}</p>
               </div>
             </div>
             <div>
@@ -367,32 +266,13 @@ export function OwnerOnboardingChecklist({
                   href={step.href}
                   target="_blank"
                   rel="noopener noreferrer"
-                  style={{
-                    display: 'inline-flex',
-                    alignItems: 'center',
-                    gap: '4px',
-                    fontSize: '12px',
-                    fontWeight: 600,
-                    color: '#2563eb',
-                    textDecoration: 'none',
-                  }}
+                  className="qs-onboarding-cta"
                 >
-                  {step.cta} <ExternalLink size={12} />
+                  {step.cta} <ExternalLink size={12} aria-hidden="true" />
                 </a>
               ) : (
-                <Link
-                  href={step.href}
-                  style={{
-                    display: 'inline-flex',
-                    alignItems: 'center',
-                    gap: '4px',
-                    fontSize: '12px',
-                    fontWeight: 600,
-                    color: '#2563eb',
-                    textDecoration: 'none',
-                  }}
-                >
-                  {step.cta} <ArrowRight size={12} />
+                <Link href={step.href} className="qs-onboarding-cta">
+                  {step.cta} <ArrowRight size={12} aria-hidden="true" />
                 </Link>
               )}
             </div>
@@ -442,63 +322,31 @@ export function GuidedAccessGate({
   }
 
   return (
-    <div
-      style={{
-        maxWidth: '560px',
-        margin: '56px auto',
-        padding: '28px',
-        borderRadius: '16px',
-        border: '1px solid #e2e8f0',
-        background: '#ffffff',
-        boxShadow: '0 4px 16px rgba(15, 23, 42, 0.05)',
-      }}
-    >
-      <div style={{ display: 'flex', alignItems: 'center', gap: '12px', marginBottom: '14px' }}>
-        <div
-          style={{
-            width: '44px',
-            height: '44px',
-            borderRadius: '12px',
-            background: '#eff6ff',
-            color: '#1d4ed8',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            flexShrink: 0,
-          }}
-        >
-          <Lock size={20} />
+    <div className="qs-access-gate">
+      <div className="qs-access-gate-head">
+        <div className="qs-access-gate-icon">
+          <Lock size={20} aria-hidden="true" />
         </div>
-        <div>
-          <h2 style={{ margin: 0, fontSize: '18px', fontWeight: 700, color: '#0f172a' }}>
+        <div style={{ minWidth: 0 }}>
+          <h2 className="qs-access-gate-title">
             Phân hệ {modMeta?.name ?? moduleId.toUpperCase()} chưa được mở quyền
           </h2>
-          <p style={{ margin: '3px 0 0', fontSize: '13px', color: '#475569' }}>
+          <p className="qs-access-gate-subtitle">
             {modMeta?.description ?? 'Phân hệ doanh nghiệp trên QSystem'}
           </p>
         </div>
       </div>
 
-      <p style={{ margin: '0 0 18px', fontSize: '13.5px', color: '#334155', lineHeight: 1.55 }}>
+      <p className="qs-access-gate-desc">
         {isTenantUpgrade
           ? 'Gói dịch vụ hiện tại của doanh nghiệp chưa bao gồm phân hệ này. Yêu cầu của bạn sẽ được chuyển trực tiếp tới Quản trị hệ thống (Global Admin) để phê duyệt nâng cấp.'
           : 'Doanh nghiệp đã kích hoạt phân hệ này, nhưng tài khoản của bạn chưa được cấp quyền truy cập. Yêu cầu sẽ được gửi tới Chủ doanh nghiệp / Quản trị ứng dụng để duyệt 1-click.'}
       </p>
 
       {submitted ? (
-        <div
-          style={{
-            padding: '14px 16px',
-            borderRadius: '12px',
-            background: '#f0fdf4',
-            border: '1px solid #bbf7d0',
-            color: '#166534',
-            fontSize: '13px',
-            marginBottom: '16px',
-          }}
-        >
+        <div className="qs-access-gate-success">
           <div style={{ display: 'flex', alignItems: 'center', gap: '8px', fontWeight: 600 }}>
-            <CheckCircle2 size={16} /> Yêu cầu đã được ghi nhận trên SSO!
+            <CheckCircle2 size={16} aria-hidden="true" /> Yêu cầu đã được ghi nhận trên SSO!
           </div>
           <p style={{ margin: '6px 0 0', lineHeight: 1.45 }}>
             Quản trị viên sẽ nhận được yêu cầu trong hàng chờ <strong>Quản trị phân quyền</strong>. Ngay sau khi
@@ -506,64 +354,23 @@ export function GuidedAccessGate({
           </p>
         </div>
       ) : (
-        <form onSubmit={(e) => void handleSubmit(e)} style={{ display: 'grid', gap: '12px', marginBottom: '16px' }}>
-          <label style={{ display: 'grid', gap: '6px', fontSize: '13px', fontWeight: 500, color: '#334155' }}>
+        <form onSubmit={(e) => void handleSubmit(e)} style={{ display: 'grid', gap: '12px', marginBottom: '12px' }}>
+          <label className="qs-access-gate-label">
             Lý do cần truy cập (tùy chọn)
             <textarea
               rows={3}
               value={reason}
               onChange={(e) => setReason(e.target.value)}
               placeholder={`Ví dụ: Cần truy cập ${modMeta?.name ?? moduleId} để phối hợp công việc nhóm...`}
-              style={{
-                width: '100%',
-                borderRadius: '10px',
-                border: '1px solid #cbd5e1',
-                padding: '10px 12px',
-                fontSize: '13px',
-                fontFamily: 'inherit',
-                resize: 'vertical',
-                boxSizing: 'border-box',
-              }}
+              className="qs-access-gate-textarea"
             />
           </label>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
-            <button
-              type="submit"
-              disabled={submitting}
-              style={{
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: '8px',
-                padding: '9px 16px',
-                borderRadius: '10px',
-                border: 'none',
-                background: '#2563eb',
-                color: '#ffffff',
-                fontWeight: 600,
-                fontSize: '13px',
-                cursor: submitting ? 'not-allowed' : 'pointer',
-                opacity: submitting ? 0.7 : 1,
-              }}
-            >
-              <Send size={14} />
+          <div className="qs-access-gate-actions">
+            <button type="submit" disabled={submitting} className="qs-access-gate-primary">
+              <Send size={14} aria-hidden="true" />
               {submitting ? 'Đang gửi yêu cầu...' : 'Gửi yêu cầu mở quyền'}
             </button>
-            <Link
-              href={fallbackHref}
-              style={{
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: '6px',
-                padding: '9px 14px',
-                borderRadius: '10px',
-                border: '1px solid #cbd5e1',
-                background: '#ffffff',
-                color: '#334155',
-                fontWeight: 500,
-                fontSize: '13px',
-                textDecoration: 'none',
-              }}
-            >
+            <Link href={fallbackHref} className="qs-access-gate-secondary">
               Quay về không gian được phép
             </Link>
           </div>
@@ -611,6 +418,7 @@ export function MyDayDrawer({
       el.close();
     }
   }, [open]);
+
   const [tasks, setTasks] = React.useState<QuickTaskSummary[]>([]);
   const [loadingTasks, setLoadingTasks] = React.useState(false);
 
@@ -642,11 +450,14 @@ export function MyDayDrawer({
   if (!open) return null;
 
   const unreadNotifs = notifications.filter((n) => !n.readAt).slice(0, 6);
+  const lightDismissProps = { closedby: 'any' } as Record<string, string>;
 
   return (
     <dialog
       ref={dialogRef}
+      {...lightDismissProps}
       aria-labelledby={titleId}
+      className="qs-myday-dialog"
       onCancel={(e) => {
         e.preventDefault();
         onClose();
@@ -656,86 +467,41 @@ export function MyDayDrawer({
           onClose();
         }
       }}
-      style={{
-        inset: 0,
-        width: '100dvw',
-        height: '100svh',
-        maxWidth: 'none',
-        maxHeight: 'none',
-        margin: 0,
-        padding: 0,
-        border: 0,
-        background: 'rgba(15, 23, 42, 0.36)',
-        display: 'flex',
-        justifyContent: 'flex-end',
-        overscrollBehavior: 'contain',
-      }}
     >
-      <aside
-        ref={sheetRef}
-        style={{
-          width: 'min(420px, 92dvw)',
-          height: '100svh',
-          background: '#ffffff',
-          boxShadow: '-8px 0 32px rgba(15, 23, 42, 0.14)',
-          display: 'flex',
-          flexDirection: 'column',
-          overflow: 'hidden',
-        }}
-      >
-        <div
-          style={{
-            padding: '18px 20px',
-            borderBottom: '1px solid #e2e8f0',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-          }}
-        >
-          <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-            <Sun size={18} color="#d97706" />
-            <div>
-              <div id={titleId} style={{ fontSize: '15px', fontWeight: 700, color: '#0f172a' }}>Hôm nay của tôi</div>
-              <div style={{ fontSize: '12px', color: '#64748b' }}>Xin chào, {userName}</div>
+      <aside ref={sheetRef} className="qs-myday-sheet">
+        <div className="qs-myday-grabber" aria-hidden="true" />
+        <div className="qs-myday-header">
+          <div style={{ display: 'flex', alignItems: 'center', gap: '10px', minWidth: 0 }}>
+            <Sun size={18} color="#d97706" aria-hidden="true" style={{ flexShrink: 0 }} />
+            <div style={{ minWidth: 0 }}>
+              <div id={titleId} className="qs-myday-title">Hôm nay của tôi</div>
+              <div className="qs-myday-sub">Xin chào, {userName}</div>
             </div>
           </div>
           <button
             type="button"
             onClick={onClose}
             aria-label="Đóng bảng Hôm nay"
-            style={{
-              border: 'none',
-              background: '#f1f5f9',
-              color: '#334155',
-              width: '30px',
-              height: '30px',
-              borderRadius: '8px',
-              cursor: 'pointer',
-              display: 'inline-flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-            }}
+            className="qs-myday-close"
           >
-            <X size={16} />
+            <X size={16} aria-hidden="true" />
           </button>
         </div>
 
-        <div style={{ flex: 1, overflowY: 'auto', padding: '16px 20px', display: 'grid', gap: '18px', alignContent: 'start' }}>
+        <div className="qs-myday-body">
           <section>
-            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '8px' }}>
-              <h3 style={{ margin: 0, fontSize: '12.5px', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.04em', color: '#475569' }}>
-                Công việc được giao ({tasks.length})
-              </h3>
-              <Link href="/tasks" onClick={onClose} style={{ fontSize: '12px', fontWeight: 600, color: '#2563eb', textDecoration: 'none' }}>
+            <div className="qs-myday-sec-head">
+              <h3 className="qs-myday-sec-title">Công việc được giao ({tasks.length})</h3>
+              <Link href="/tasks" onClick={onClose} className="qs-myday-sec-link">
                 Xem tất cả →
               </Link>
             </div>
             {loadingTasks ? (
-              <p style={{ margin: 0, fontSize: '13px', color: '#64748b' }}>Đang tải công việc...</p>
+              <p style={{ margin: 0, fontSize: '13px', color: 'var(--color-text-secondary)' }}>
+                Đang tải công việc...
+              </p>
             ) : tasks.length === 0 ? (
-              <div style={{ padding: '14px', borderRadius: '10px', background: '#f8fafc', fontSize: '13px', color: '#64748b' }}>
-                Bạn chưa có công việc tồn đọng nào hôm nay.
-              </div>
+              <div className="qs-myday-empty">Bạn chưa có công việc tồn đọng nào hôm nay.</div>
             ) : (
               <div style={{ display: 'grid', gap: '8px' }}>
                 {tasks.map((t) => (
@@ -743,18 +509,18 @@ export function MyDayDrawer({
                     key={t.id}
                     href={`/tasks?task=${t.id}`}
                     onClick={onClose}
-                    style={{
-                      display: 'block',
-                      padding: '10px 12px',
-                      borderRadius: '10px',
-                      border: '1px solid #e2e8f0',
-                      textDecoration: 'none',
-                      color: '#0f172a',
-                      background: '#ffffff',
-                    }}
+                    className="qs-myday-item"
                   >
-                    <div style={{ fontSize: '13px', fontWeight: 600 }}>{t.title}</div>
-                    <div style={{ marginTop: '4px', fontSize: '11.5px', color: '#64748b', display: 'flex', gap: '8px' }}>
+                    <div style={{ fontSize: '13.5px', fontWeight: 600 }}>{t.title}</div>
+                    <div
+                      style={{
+                        marginTop: '4px',
+                        fontSize: '12px',
+                        color: 'var(--color-text-secondary)',
+                        display: 'flex',
+                        gap: '8px',
+                      }}
+                    >
                       {t.status ? <span>{t.status}</span> : null}
                       {t.dueDate ? <span>· Hạn: {formatShortDate(t.dueDate)}</span> : null}
                     </div>
@@ -765,46 +531,31 @@ export function MyDayDrawer({
           </section>
 
           <section>
-            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '8px' }}>
-              <h3 style={{ margin: 0, fontSize: '12.5px', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.04em', color: '#475569' }}>
-                Thông báo chưa đọc ({unreadNotifs.length})
-              </h3>
-              <Link href="/notifications" onClick={onClose} style={{ fontSize: '12px', fontWeight: 600, color: '#2563eb', textDecoration: 'none' }}>
+            <div className="qs-myday-sec-head">
+              <h3 className="qs-myday-sec-title">Thông báo chưa đọc ({unreadNotifs.length})</h3>
+              <Link href="/notifications" onClick={onClose} className="qs-myday-sec-link">
                 Trung tâm thông báo →
               </Link>
             </div>
             {unreadNotifs.length === 0 ? (
-              <div style={{ padding: '14px', borderRadius: '10px', background: '#f8fafc', fontSize: '13px', color: '#64748b' }}>
-                Không có thông báo mới chưa đọc.
-              </div>
+              <div className="qs-myday-empty">Không có thông báo mới chưa đọc.</div>
             ) : (
               <div style={{ display: 'grid', gap: '8px' }}>
                 {unreadNotifs.map((n) => (
-                  <div
-                    key={n.id}
-                    style={{
-                      padding: '10px 12px',
-                      borderRadius: '10px',
-                      border: '1px solid #e2e8f0',
-                      background: '#f8fafc',
-                      fontSize: '12.5px',
-                      color: '#1e293b',
-                      display: 'flex',
-                      gap: '8px',
-                      alignItems: 'flex-start',
-                    }}
-                  >
-                    <Bell size={14} color="#2563eb" style={{ marginTop: '2px', flexShrink: 0 }} />
-                    <span>{String(n.payload?.title || n.payload?.message || n.payload?.body || n.payload?.text || 'Thông báo hệ thống')}</span>
+                  <div key={n.id} className="qs-myday-notif">
+                    <Bell size={14} style={{ color: 'var(--color-accent)', marginTop: '2px', flexShrink: 0 }} aria-hidden="true" />
+                    <span>
+                      {String(n.payload?.title || n.payload?.message || n.payload?.body || n.payload?.text || 'Thông báo hệ thống')}
+                    </span>
                   </div>
                 ))}
               </div>
             )}
           </section>
 
-          <section style={{ padding: '14px', borderRadius: '12px', background: '#f8fafc', border: '1px solid #e2e8f0' }}>
-            <div style={{ fontSize: '13px', fontWeight: 600, color: '#0f172a', marginBottom: '8px' }}>
-              Cổng SSO & Bảo mật tài khoản
+          <section className="qs-myday-sso-box">
+            <div style={{ fontSize: '13px', fontWeight: 600, color: 'var(--color-text-primary)', marginBottom: '10px' }}>
+              Cổng SSO &amp; Bảo mật tài khoản
             </div>
             <div style={{ display: 'grid', gap: '8px' }}>
               {onRefreshEntitlements ? (
@@ -820,22 +571,10 @@ export function MyDayDrawer({
                       setSyncingPerms(false);
                     }
                   }}
-                  style={{
-                    display: 'inline-flex',
-                    alignItems: 'center',
-                    justifyContent: 'space-between',
-                    padding: '8px 10px',
-                    borderRadius: '8px',
-                    background: '#eff6ff',
-                    border: '1px solid #bfdbfe',
-                    fontSize: '12.5px',
-                    fontWeight: 600,
-                    color: '#1d4ed8',
-                    cursor: syncingPerms ? 'wait' : 'pointer',
-                  }}
+                  className="qs-myday-action qs-myday-action--accent"
                 >
-                  <span style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
-                    <RefreshCw size={13} />
+                  <span style={{ display: 'inline-flex', alignItems: 'center', gap: '8px' }}>
+                    <RefreshCw size={14} aria-hidden="true" />
                     {syncingPerms ? 'Đang đồng bộ quyền...' : 'Làm mới quyền từ SSO ngay'}
                   </span>
                 </button>
@@ -844,50 +583,144 @@ export function MyDayDrawer({
                 href={SSO_PORTAL_URL}
                 target="_blank"
                 rel="noopener noreferrer"
-                style={{
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  justifyContent: 'space-between',
-                  padding: '8px 10px',
-                  borderRadius: '8px',
-                  background: '#ffffff',
-                  border: '1px solid #e2e8f0',
-                  fontSize: '12.5px',
-                  fontWeight: 500,
-                  color: '#0f172a',
-                  textDecoration: 'none',
-                }}
+                className="qs-myday-action"
               >
                 <span>Chuyển ứng dụng trên SSO Hub</span>
-                <ExternalLink size={13} color="#64748b" />
+                <ExternalLink size={14} style={{ color: 'var(--color-text-secondary)', flexShrink: 0 }} aria-hidden="true" />
               </a>
               <a
                 href={`${SSO_PORTAL_URL}/#/workspace`}
                 target="_blank"
                 rel="noopener noreferrer"
-                style={{
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  justifyContent: 'space-between',
-                  padding: '8px 10px',
-                  borderRadius: '8px',
-                  background: '#ffffff',
-                  border: '1px solid #e2e8f0',
-                  fontSize: '12.5px',
-                  fontWeight: 500,
-                  color: '#0f172a',
-                  textDecoration: 'none',
-                }}
+                className="qs-myday-action"
               >
-                <span style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
-                  <KeyRound size={13} color="#2563eb" /> Cài đặt Passkey / MFA & Phiên đăng nhập
+                <span style={{ display: 'inline-flex', alignItems: 'center', gap: '8px' }}>
+                  <KeyRound size={14} style={{ color: 'var(--color-accent)', flexShrink: 0 }} aria-hidden="true" />
+                  Cài đặt Passkey / MFA &amp; Phiên đăng nhập
                 </span>
-                <ExternalLink size={13} color="#64748b" />
+                <ExternalLink size={14} style={{ color: 'var(--color-text-secondary)', flexShrink: 0 }} aria-hidden="true" />
               </a>
             </div>
           </section>
         </div>
       </aside>
     </dialog>
+  );
+}
+
+export function MobileBottomNav({
+  pathname,
+  role,
+  allowedModuleIds,
+  taskCount,
+  unreadCount,
+  myDayOpen,
+  navOpen,
+  onOpenMyDay,
+  onOpenMenu,
+}: {
+  pathname: string;
+  role?: string;
+  allowedModuleIds?: readonly string[];
+  taskCount?: number | null;
+  unreadCount: number;
+  myDayOpen: boolean;
+  navOpen: boolean;
+  onOpenMyDay: () => void;
+  onOpenMenu: () => void;
+}) {
+  const canHrm = canAccessModule('qhrm', role, allowedModuleIds);
+  const canSocial = canAccessModule('qsocial', role, allowedModuleIds);
+  const canCrm = canAccessModule('qcrm', role, allowedModuleIds);
+
+  const slot3 = canHrm
+    ? { href: '/org', label: 'Nhân sự', matchPrefix: '/org', icon: Users }
+    : { href: '/projects', label: 'Dự án', matchPrefix: '/projects', icon: FolderKanban };
+
+  const slot4 = canSocial
+    ? { href: '/social', label: 'Bảng tin', matchPrefix: '/social', icon: Newspaper }
+    : canCrm
+      ? { href: '/crm', label: 'Khách hàng', matchPrefix: '/crm', icon: Briefcase }
+      : { href: '/calendar', label: 'Lịch', matchPrefix: '/calendar', icon: CalendarDays };
+
+  const Slot3Icon = slot3.icon;
+  const Slot4Icon = slot4.icon;
+
+  const isTasksActive = !myDayOpen && !navOpen && (pathname === '/' || pathname.startsWith('/tasks'));
+  const isSlot3Active = !myDayOpen && !navOpen && pathname.startsWith(slot3.matchPrefix);
+  const isSlot4Active = !myDayOpen && !navOpen && pathname.startsWith(slot4.matchPrefix);
+
+  return (
+    <nav aria-label="Điều hướng nhanh di động" className="qs-mobile-tabbar" data-testid="qsystem-mobile-tabbar">
+      <Link
+        href="/tasks"
+        className="qs-mobile-tab"
+        aria-current={isTasksActive ? 'page' : undefined}
+      >
+        <span className="qs-mobile-tab-pill">
+          <SquareCheck size={20} strokeWidth={1.75} aria-hidden="true" />
+          {taskCount && taskCount > 0 ? (
+            <span className="qs-mobile-tab-badge" aria-label={`${taskCount} công việc`}>
+              {taskCount > 99 ? '99+' : taskCount}
+            </span>
+          ) : null}
+        </span>
+        <span className="qs-mobile-tab-label">Công việc</span>
+      </Link>
+
+      <button
+        type="button"
+        className="qs-mobile-tab"
+        data-active={myDayOpen ? 'true' : undefined}
+        aria-expanded={myDayOpen}
+        onClick={onOpenMyDay}
+      >
+        <span className="qs-mobile-tab-pill">
+          <Sun size={20} strokeWidth={1.75} aria-hidden="true" />
+          {unreadCount > 0 ? (
+            <span className="qs-mobile-tab-badge" aria-label={`${unreadCount} thông báo mới`}>
+              {unreadCount > 99 ? '99+' : unreadCount}
+            </span>
+          ) : null}
+        </span>
+        <span className="qs-mobile-tab-label">Hôm nay</span>
+      </button>
+
+      <Link
+        href={slot3.href}
+        className="qs-mobile-tab"
+        aria-current={isSlot3Active ? 'page' : undefined}
+      >
+        <span className="qs-mobile-tab-pill">
+          <Slot3Icon size={20} strokeWidth={1.75} aria-hidden="true" />
+        </span>
+        <span className="qs-mobile-tab-label">{slot3.label}</span>
+      </Link>
+
+      <Link
+        href={slot4.href}
+        className="qs-mobile-tab"
+        aria-current={isSlot4Active ? 'page' : undefined}
+      >
+        <span className="qs-mobile-tab-pill">
+          <Slot4Icon size={20} strokeWidth={1.75} aria-hidden="true" />
+        </span>
+        <span className="qs-mobile-tab-label">{slot4.label}</span>
+      </Link>
+
+      <button
+        type="button"
+        className="qs-mobile-tab"
+        data-active={navOpen ? 'true' : undefined}
+        aria-expanded={navOpen}
+        aria-label="Mở menu điều hướng"
+        onClick={onOpenMenu}
+      >
+        <span className="qs-mobile-tab-pill">
+          <Menu size={20} strokeWidth={1.75} aria-hidden="true" />
+        </span>
+        <span className="qs-mobile-tab-label">Menu</span>
+      </button>
+    </nav>
   );
 }
