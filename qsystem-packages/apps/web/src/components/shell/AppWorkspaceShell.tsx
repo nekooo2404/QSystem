@@ -31,6 +31,7 @@ import {
   Plus,
   Search,
   Settings,
+  ShieldCheck,
   SquareCheck,
   Sun,
   Target,
@@ -173,12 +174,17 @@ export function AppWorkspaceShell({ children, me: propMe, allowedModuleIds: prop
   const isEntitlementAdmin = Boolean(
     entitlements?.viewer?.companyOwner || entitlements?.viewer?.appAdmin || me?.role === 'DIRECTOR',
   );
-  const brandLogoSrc = isSafeLogoUrl(entitlements?.commercial?.logoUrl)
+  // QTS-First Co-branding: QTS logo always stays anchored first; tenant logo appears beside it as a lockup
+  const tenantLogoSrc = isSafeLogoUrl(entitlements?.commercial?.logoUrl)
     ? entitlements!.commercial!.logoUrl!
-    : '/qts-logo.png';
+    : null;
+  const [tenantLogoError, setTenantLogoError] = React.useState(false);
   React.useEffect(() => {
-    setLogoError(false);
-  }, [brandLogoSrc]);
+    setTenantLogoError(false);
+  }, [tenantLogoSrc]);
+  const ssoPortalBaseUrl = (
+    process.env.NEXT_PUBLIC_SSO_PORTAL_URL || 'https://sso.qtsgroup.vn'
+  ).replace(/\/+$/, '');
 
   const cleanPathname = normalizePathname(pathname);
   const module = activeModule(cleanPathname);
@@ -427,7 +433,7 @@ export function AppWorkspaceShell({ children, me: propMe, allowedModuleIds: prop
           'Q'
         ) : (
           <img
-            src={brandLogoSrc}
+            src="/qts-logo.png"
             alt=""
             width={32}
             height={32}
@@ -437,6 +443,30 @@ export function AppWorkspaceShell({ children, me: propMe, allowedModuleIds: prop
           />
         )}
       </span>
+      {tenantLogoSrc && !tenantLogoError ? (
+        <>
+          <span aria-hidden="true" style={{ fontSize: 12, opacity: 0.5, fontWeight: 600 }}>
+            ×
+          </span>
+          <img
+            src={tenantLogoSrc}
+            alt="Logo doanh nghiệp"
+            width={26}
+            height={26}
+            decoding="async"
+            style={{
+              width: 26,
+              height: 26,
+              objectFit: 'contain',
+              borderRadius: 6,
+              backgroundColor: '#ffffff',
+              padding: 2,
+              flexShrink: 0,
+            }}
+            onError={() => setTenantLogoError(true)}
+          />
+        </>
+      ) : null}
       <span {...stylex.props(shellStyles.brandName)}>QSystem</span>
     </div>
   );
@@ -644,6 +674,16 @@ export function AppWorkspaceShell({ children, me: propMe, allowedModuleIds: prop
                 href="/setting"
                 label="Cài đặt"
                 icon={<Settings size={16} strokeWidth={1.5} aria-hidden="true" />}
+              />
+              <DropdownMenuItem
+                label="Trung tâm Bảo mật QTS"
+                icon={<KeyRound size={16} strokeWidth={1.5} aria-hidden="true" />}
+                onClick={() => window.open(`${ssoPortalBaseUrl}/#/security`, '_blank', 'noopener,noreferrer')}
+              />
+              <DropdownMenuItem
+                label="Trạng thái & Tin cậy QTS"
+                icon={<ShieldCheck size={16} strokeWidth={1.5} aria-hidden="true" />}
+                onClick={() => window.open(`${ssoPortalBaseUrl}/trust`, '_blank', 'noopener,noreferrer')}
               />
               <DropdownMenuItem
                 label="Đăng xuất"

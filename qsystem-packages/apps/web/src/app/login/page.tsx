@@ -384,6 +384,14 @@ export default function LoginPage() {
               <Text as="p" type="supporting" color="secondary" justify="center">
                 Cần hỗ trợ đăng nhập? Liên hệ{' '}
                 <Link href="mailto:hotro@qsystem.vn">Quản trị hệ thống</Link>
+                {' · '}
+                <Link
+                  href={`${(process.env.NEXT_PUBLIC_SSO_PORTAL_URL || 'https://sso.qtsgroup.vn').replace(/\/+$/, '')}/trust`}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                >
+                  Trạng thái &amp; Bảo mật QTS
+                </Link>
               </Text>
             </VStack>
           </Card>
