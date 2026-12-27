@@ -130,6 +130,16 @@
     textarea {
       font-size: max(1rem, 1em);
     }
+
+    /* Keep attached password-reveal toggle flush with its TextInput wrapper height */
+    .astryx-input-group {
+      align-items: stretch;
+    }
+
+    .astryx-input-group > button {
+      min-block-size: 0;
+      align-self: stretch;
+    }
   }
 
   h1,

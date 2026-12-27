@@ -11,9 +11,13 @@ import { Eye, EyeOff } from 'lucide-react';
 const passwordStyles = stylex.create({
   group: {
     display: 'flex',
+    alignItems: 'stretch',
     width: '100%',
   },
   revealButton: {
+    alignSelf: 'stretch',
+    height: 'auto',
+    minHeight: 0,
     backgroundColor: colorVars['--color-background-surface'],
     borderWidth: borderVars['--border-width'],
     borderStyle: 'solid',
