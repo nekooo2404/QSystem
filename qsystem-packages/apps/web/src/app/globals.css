@@ -2755,7 +2755,7 @@ dialog[open]::backdrop {
 }
 
 /* Thumb-Zone Mobile Bottom Tab Bar (hidden on desktop >= 1024px) */
-.qs-mobile-tabbar {
+.qts-mobile-tabbar {
   position: fixed;
   inset-inline: 0;
   bottom: 0;
@@ -2778,20 +2778,20 @@ dialog[open]::backdrop {
 }
 
 @media (min-width: 1024px) {
-  .qs-mobile-tabbar {
+  .qts-mobile-tabbar {
     display: none;
   }
 }
 
 @media (prefers-reduced-transparency: reduce) {
-  .qs-mobile-tabbar {
+  .qts-mobile-tabbar {
     background: var(--color-background-card);
     backdrop-filter: none;
     -webkit-backdrop-filter: none;
   }
 }
 
-.qs-mobile-tab {
+.qts-mobile-tab {
   appearance: none;
   border: 0;
   background: transparent;
@@ -2812,18 +2812,18 @@ dialog[open]::backdrop {
   transition: color 140ms var(--qs-spring-ease), transform 110ms var(--qs-spring-ease);
 }
 
-.qs-mobile-tab:focus-visible {
+.qts-mobile-tab:focus-visible {
   outline: 2px solid var(--color-accent);
   outline-offset: -2px;
 }
 
 @media (prefers-reduced-motion: no-preference) {
-  .qs-mobile-tab:active {
+  .qts-mobile-tab:active {
     transform: scale(0.95);
   }
 }
 
-.qs-mobile-tab-pill {
+.qts-mobile-tab-pill {
   position: relative;
   display: inline-flex;
   align-items: center;
@@ -2834,18 +2834,18 @@ dialog[open]::backdrop {
   transition: background-color 160ms var(--qs-spring-ease), color 160ms var(--qs-spring-ease);
 }
 
-.qs-mobile-tab[aria-current='page'],
-.qs-mobile-tab[data-active='true'] {
+.qts-mobile-tab[aria-current='page'],
+.qts-mobile-tab[data-active='true'] {
   color: var(--color-accent);
 }
 
-.qs-mobile-tab[aria-current='page'] .qs-mobile-tab-pill,
-.qs-mobile-tab[data-active='true'] .qs-mobile-tab-pill {
+.qts-mobile-tab[aria-current='page'] .qts-mobile-tab-pill,
+.qts-mobile-tab[data-active='true'] .qts-mobile-tab-pill {
   background: color-mix(in oklab, var(--color-accent) 14%, transparent);
   color: var(--color-accent);
 }
 
-.qs-mobile-tab-badge {
+.qts-mobile-tab-badge {
   position: absolute;
   top: 0;
   right: 4px;
@@ -2863,7 +2863,7 @@ dialog[open]::backdrop {
   box-shadow: 0 0 0 2px var(--color-background-card);
 }
 
-.qs-mobile-tab-label {
+.qts-mobile-tab-label {
   font-size: 11px;
   font-weight: 500;
   line-height: 1.15;
@@ -2873,13 +2873,13 @@ dialog[open]::backdrop {
   white-space: nowrap;
 }
 
-.qs-mobile-tab[aria-current='page'] .qs-mobile-tab-label,
-.qs-mobile-tab[data-active='true'] .qs-mobile-tab-label {
+.qts-mobile-tab[aria-current='page'] .qts-mobile-tab-label,
+.qts-mobile-tab[data-active='true'] .qts-mobile-tab-label {
   font-weight: 600;
 }
 
 /* Commercial Status Banners (Light + Dark mode safe) */
-.qs-commercial-banner {
+.qts-commercial-banner {
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -2892,7 +2892,7 @@ dialog[open]::backdrop {
   flex-wrap: wrap;
 }
 
-.qs-commercial-banner-text {
+.qts-commercial-banner-text {
   display: flex;
   align-items: flex-start;
   gap: 10px;
@@ -2900,25 +2900,25 @@ dialog[open]::backdrop {
   flex: 1 1 240px;
 }
 
-.qs-commercial-banner--readonly {
+.qts-commercial-banner--readonly {
   background: light-dark(#fef2f2, rgb(127 29 29 / 0.28));
   border: 1px solid light-dark(#fecaca, rgb(248 113 113 / 0.35));
   color: light-dark(#991b1b, #fecaca);
 }
 
-.qs-commercial-banner--grace {
+.qts-commercial-banner--grace {
   background: light-dark(#fffbeb, rgb(120 53 15 / 0.28));
   border: 1px solid light-dark(#fde68a, rgb(251 191 36 / 0.35));
   color: light-dark(#92400e, #fde68a);
 }
 
-.qs-commercial-banner--seat {
+.qts-commercial-banner--seat {
   background: var(--color-background-muted);
   border: 1px solid var(--color-border);
   color: var(--color-text-primary);
 }
 
-.qs-commercial-banner-cta {
+.qts-commercial-banner-cta {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -2933,23 +2933,23 @@ dialog[open]::backdrop {
   flex-shrink: 0;
 }
 
-.qs-commercial-banner--readonly .qs-commercial-banner-cta {
+.qts-commercial-banner--readonly .qts-commercial-banner-cta {
   background: light-dark(#991b1b, #dc2626);
   color: #ffffff;
 }
 
-.qs-commercial-banner--grace .qs-commercial-banner-cta {
+.qts-commercial-banner--grace .qts-commercial-banner-cta {
   background: light-dark(#b45309, #d97706);
   color: #ffffff;
 }
 
-.qs-commercial-banner--seat .qs-commercial-banner-cta {
+.qts-commercial-banner--seat .qts-commercial-banner-cta {
   color: var(--color-accent);
   padding-inline: 4px;
 }
 
 /* Owner Onboarding Checklist (Light + Dark mode safe) */
-.qs-onboarding-card {
+.qts-onboarding-card {
   margin: 0 0 14px;
   padding: 16px;
   border-radius: 14px;
@@ -2958,7 +2958,7 @@ dialog[open]::backdrop {
   box-shadow: var(--qs-shadow-hover);
 }
 
-.qs-onboarding-header {
+.qts-onboarding-header {
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -2966,7 +2966,7 @@ dialog[open]::backdrop {
   margin-bottom: 12px;
 }
 
-.qs-onboarding-title {
+.qts-onboarding-title {
   display: flex;
   align-items: center;
   gap: 8px;
@@ -2976,7 +2976,7 @@ dialog[open]::backdrop {
   color: var(--color-text-primary);
 }
 
-.qs-onboarding-dismiss {
+.qts-onboarding-dismiss {
   border: 0;
   background: transparent;
   color: var(--color-text-secondary);
@@ -2990,18 +2990,18 @@ dialog[open]::backdrop {
   flex-shrink: 0;
 }
 
-.qs-onboarding-dismiss:hover {
+.qts-onboarding-dismiss:hover {
   background: var(--color-overlay-hover);
   color: var(--color-text-primary);
 }
 
-.qs-onboarding-grid {
+.qts-onboarding-grid {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 230px), 1fr));
   gap: 10px;
 }
 
-.qs-onboarding-step {
+.qts-onboarding-step {
   padding: 12px 14px;
   border-radius: 10px;
   border: 1px solid var(--color-border);
@@ -3013,20 +3013,20 @@ dialog[open]::backdrop {
   min-width: 0;
 }
 
-.qs-onboarding-step-title {
+.qts-onboarding-step-title {
   font-size: 13px;
   font-weight: 600;
   color: var(--color-text-primary);
 }
 
-.qs-onboarding-step-desc {
+.qts-onboarding-step-desc {
   margin: 4px 0 0;
   font-size: 12px;
   color: var(--color-text-secondary);
   line-height: 1.45;
 }
 
-.qs-onboarding-cta {
+.qts-onboarding-cta {
   display: inline-flex;
   align-items: center;
   gap: 4px;
@@ -3038,7 +3038,7 @@ dialog[open]::backdrop {
 }
 
 /* Guided Access Gate (Light + Dark mode + Mobile full-width actions) */
-.qs-access-gate {
+.qts-access-gate {
   max-width: 560px;
   margin: clamp(16px, 5vw, 56px) auto;
   padding: clamp(18px, 4vw, 28px);
@@ -3048,14 +3048,14 @@ dialog[open]::backdrop {
   box-shadow: var(--qs-shadow-popover);
 }
 
-.qs-access-gate-head {
+.qts-access-gate-head {
   display: flex;
   align-items: center;
   gap: 12px;
   margin-bottom: 14px;
 }
 
-.qs-access-gate-icon {
+.qts-access-gate-icon {
   width: 44px;
   height: 44px;
   border-radius: 12px;
@@ -3067,27 +3067,27 @@ dialog[open]::backdrop {
   flex-shrink: 0;
 }
 
-.qs-access-gate-title {
+.qts-access-gate-title {
   margin: 0;
   font-size: clamp(1rem, 0.95rem + 0.5vw, 1.15rem);
   font-weight: 700;
   color: var(--color-text-primary);
 }
 
-.qs-access-gate-subtitle {
+.qts-access-gate-subtitle {
   margin: 3px 0 0;
   font-size: 13px;
   color: var(--color-text-secondary);
 }
 
-.qs-access-gate-desc {
+.qts-access-gate-desc {
   margin: 0 0 18px;
   font-size: 13.5px;
   color: var(--color-text-secondary);
   line-height: 1.55;
 }
 
-.qs-access-gate-success {
+.qts-access-gate-success {
   padding: 14px 16px;
   border-radius: 12px;
   background: light-dark(#f0fdf4, rgb(20 83 45 / 0.28));
@@ -3097,7 +3097,7 @@ dialog[open]::backdrop {
   margin-bottom: 16px;
 }
 
-.qs-access-gate-label {
+.qts-access-gate-label {
   display: grid;
   gap: 6px;
   font-size: 13px;
@@ -3105,7 +3105,7 @@ dialog[open]::backdrop {
   color: var(--color-text-primary);
 }
 
-.qs-access-gate-textarea {
+.qts-access-gate-textarea {
   width: 100%;
   border-radius: 10px;
   border: 1px solid var(--color-border);
@@ -3118,15 +3118,15 @@ dialog[open]::backdrop {
   box-sizing: border-box;
 }
 
-.qs-access-gate-actions {
+.qts-access-gate-actions {
   display: flex;
   align-items: center;
   gap: 10px;
   flex-wrap: wrap;
 }
 
-.qs-access-gate-primary,
-.qs-access-gate-secondary {
+.qts-access-gate-primary,
+.qts-access-gate-secondary {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -3139,19 +3139,19 @@ dialog[open]::backdrop {
   cursor: pointer;
 }
 
-.qs-access-gate-primary {
+.qts-access-gate-primary {
   border: 0;
   background: var(--color-accent);
   color: var(--color-on-accent, #ffffff);
   font-weight: 600;
 }
 
-.qs-access-gate-primary:disabled {
+.qts-access-gate-primary:disabled {
   cursor: not-allowed;
   opacity: 0.65;
 }
 
-.qs-access-gate-secondary {
+.qts-access-gate-secondary {
   border: 1px solid var(--color-border);
   background: var(--color-background-muted);
   color: var(--color-text-primary);
@@ -3159,14 +3159,14 @@ dialog[open]::backdrop {
 }
 
 @media (max-width: 639px) {
-  .qs-access-gate-primary,
-  .qs-access-gate-secondary {
+  .qts-access-gate-primary,
+  .qts-access-gate-secondary {
     width: 100%;
   }
 }
 
 /* MyDay Drawer (Desktop right slide-over -> Mobile native iOS/Android Bottom Sheet) */
-.qs-myday-dialog {
+.qts-myday-dialog {
   inset: 0;
   width: 100dvw;
   height: 100dvh;
@@ -3182,11 +3182,11 @@ dialog[open]::backdrop {
   overscroll-behavior: contain;
 }
 
-.qs-myday-dialog:not([open]) {
+.qts-myday-dialog:not([open]) {
   display: none;
 }
 
-.qs-myday-sheet {
+.qts-myday-sheet {
   width: min(420px, 92dvw);
   height: 100dvh;
   background: var(--color-background-card);
@@ -3200,17 +3200,17 @@ dialog[open]::backdrop {
   padding-bottom: env(safe-area-inset-bottom, 0px);
 }
 
-.qs-myday-grabber {
+.qts-myday-grabber {
   display: none;
 }
 
 @media (max-width: 639px) {
-  .qs-myday-dialog {
+  .qts-myday-dialog {
     align-items: flex-end;
     justify-content: stretch;
   }
 
-  .qs-myday-sheet {
+  .qts-myday-sheet {
     width: 100%;
     height: auto;
     max-height: 90dvh;
@@ -3221,7 +3221,7 @@ dialog[open]::backdrop {
     box-shadow: 0 -12px 36px rgb(0 0 0 / 0.28);
   }
 
-  .qs-myday-grabber {
+  .qts-myday-grabber {
     display: block;
     width: 36px;
     height: 4px;
@@ -3232,7 +3232,7 @@ dialog[open]::backdrop {
   }
 }
 
-.qs-myday-header {
+.qts-myday-header {
   padding: 14px 18px;
   border-bottom: 1px solid var(--color-border);
   display: flex;
@@ -3241,18 +3241,18 @@ dialog[open]::backdrop {
   gap: 10px;
 }
 
-.qs-myday-title {
+.qts-myday-title {
   font-size: 15px;
   font-weight: 700;
   color: var(--color-text-primary);
 }
 
-.qs-myday-sub {
+.qts-myday-sub {
   font-size: 12px;
   color: var(--color-text-secondary);
 }
 
-.qs-myday-close {
+.qts-myday-close {
   border: 1px solid var(--color-border);
   background: var(--color-background-muted);
   color: var(--color-text-primary);
@@ -3266,7 +3266,7 @@ dialog[open]::backdrop {
   flex-shrink: 0;
 }
 
-.qs-myday-body {
+.qts-myday-body {
   flex: 1;
   overflow-y: auto;
   overscroll-behavior: contain;
@@ -3276,7 +3276,7 @@ dialog[open]::backdrop {
   align-content: start;
 }
 
-.qs-myday-sec-head {
+.qts-myday-sec-head {
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -3284,7 +3284,7 @@ dialog[open]::backdrop {
   margin-bottom: 8px;
 }
 
-.qs-myday-sec-title {
+.qts-myday-sec-title {
   margin: 0;
   font-size: 12px;
   font-weight: 700;
@@ -3293,14 +3293,14 @@ dialog[open]::backdrop {
   color: var(--color-text-secondary);
 }
 
-.qs-myday-sec-link {
+.qts-myday-sec-link {
   font-size: 12.5px;
   font-weight: 600;
   color: var(--color-accent);
   text-decoration: none;
 }
 
-.qs-myday-empty {
+.qts-myday-empty {
   padding: 14px;
   border-radius: 10px;
   background: var(--color-background-muted);
@@ -3308,7 +3308,7 @@ dialog[open]::backdrop {
   color: var(--color-text-secondary);
 }
 
-.qs-myday-item {
+.qts-myday-item {
   display: block;
   padding: 11px 13px;
   border-radius: 10px;
@@ -3318,12 +3318,12 @@ dialog[open]::backdrop {
   background: var(--color-background-body);
 }
 
-.qs-myday-item:hover {
+.qts-myday-item:hover {
   border-color: var(--color-border-emphasized);
   background: var(--color-background-muted);
 }
 
-.qs-myday-notif {
+.qts-myday-notif {
   padding: 10px 12px;
   border-radius: 10px;
   border: 1px solid var(--color-border);
@@ -3335,14 +3335,14 @@ dialog[open]::backdrop {
   align-items: flex-start;
 }
 
-.qs-myday-sso-box {
+.qts-myday-sso-box {
   padding: 14px;
   border-radius: 12px;
   background: var(--color-background-muted);
   border: 1px solid var(--color-border);
 }
 
-.qs-myday-action {
+.qts-myday-action {
   display: inline-flex;
   align-items: center;
   justify-content: space-between;
@@ -3361,7 +3361,7 @@ dialog[open]::backdrop {
   box-sizing: border-box;
 }
 
-.qs-myday-action--accent {
+.qts-myday-action--accent {
   background: color-mix(in oklab, var(--color-accent) 12%, transparent);
   border-color: color-mix(in oklab, var(--color-accent) 32%, transparent);
   color: var(--color-accent);

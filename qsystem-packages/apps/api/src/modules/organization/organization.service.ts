@@ -5,7 +5,7 @@ import { CreateUserSchema } from '@qsystem/contracts';
 import { AuditService } from '../../common/audit.service';
 import { AbilitiesFactory } from '../../common/abilities.factory';
 import { PrismaService, type ScopeViewer } from '../../prisma/prisma.service';
-import { SsoHrmSyncService } from '../../iam/sso-hrm-sync.service';
+import { SsoHrmSyncService } from '../../iam';
 
 function error(code: string, message: string, status: HttpStatus): HttpException {
   return new HttpException({ code, message }, status);

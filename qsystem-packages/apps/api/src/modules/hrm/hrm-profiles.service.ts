@@ -10,7 +10,7 @@ import {
 } from '@qsystem/contracts';
 import { AuditService } from '../../common/audit.service';
 import { DEFAULT_TENANT_ID, PrismaService, type ScopeViewer } from '../../prisma/prisma.service';
-import { SsoHrmSyncService } from '../../iam/sso-hrm-sync.service';
+import { SsoHrmSyncService } from '../../iam';
 
 interface SafeParseSchema<T> {
   safeParse(

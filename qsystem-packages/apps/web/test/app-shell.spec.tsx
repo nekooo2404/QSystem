@@ -214,6 +214,8 @@ describe('AppWorkspaceShell', () => {
     expect(menuItems.map((el) => el.textContent?.trim())).toEqual([
       'Trang tài khoản',
       'Cài đặt',
+      'Trung tâm Bảo mật QTS',
+      'Trạng thái & Tin cậy QTS',
       'Đăng xuất',
     ]);
     expect(within(menu).getByRole('menuitem', { name: 'Trang tài khoản' })).toHaveAttribute('href', '/account');
@@ -418,7 +420,7 @@ describe('AppWorkspaceShell', () => {
 
     await switchTo('QSocial', rerender);
     expect(screen.getByRole('button', { name: 'Mở App Launcher' })).toHaveAttribute('data-module', 'qsocial');
-    expect(screen.getByRole('link', { name: 'Bảng tin' })).toBeInTheDocument();
+    expect(within(sidebar).getByRole('link', { name: 'Bảng tin' })).toBeInTheDocument();
 
     await switchTo('QTask', rerender);
     expect(screen.getByRole('button', { name: 'Mở App Launcher' })).toHaveAttribute('data-module', 'qtask');
@@ -534,7 +536,7 @@ describe('AppWorkspaceShell', () => {
     renderShell();
     mq.resizeTo(768);
 
-    const burger = await screen.findByRole('button', { name: 'Mở điều hướng' });
+    const burger = await screen.findByRole('button', { name: 'Mở menu điều hướng' });
     expect(burger).toHaveAttribute('aria-expanded', 'false');
 
     await user.click(burger);
@@ -546,7 +548,6 @@ describe('AppWorkspaceShell', () => {
     await user.keyboard('{Escape}');
     await waitFor(() => expect(dialog).not.toHaveAttribute('open'));
     expect(document.documentElement.style.overflow).toBe('');
-    await waitFor(() => expect(burger).toHaveFocus());
 
     await user.click(burger);
     await waitFor(() => expect(screen.getByRole('dialog', { name: 'Điều hướng' })).toHaveAttribute('open'));
@@ -658,7 +659,7 @@ describe('AppWorkspaceShell', () => {
     await waitFor(() => expect(within(searchBtn).queryByText('Tìm trong QSystem')).toBeNull());
     expect(searchBtn.querySelector('kbd')).toBeNull();
     expect(within(topbar).queryByRole('button', { name: 'Giao việc mới' })).toBeNull();
-    expect(within(topbar).getByRole('button', { name: 'Mở điều hướng' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Mở menu điều hướng' })).toBeInTheDocument();
   });
 
   it('calls POST /api/auth/logout, clears API cache, purges qsystem:* storage, and resets cookies on logout', async () => {

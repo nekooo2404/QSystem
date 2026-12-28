@@ -3,7 +3,7 @@ import type { HrmCandidateStage, HrmContractType } from '@prisma/client';
 import { RequestAccountDeletionSchema, UpdateLegalHoldSchema } from '@qsystem/contracts';
 import { AuditService } from '../../common/audit.service';
 import { PrismaService, type ScopeViewer } from '../../prisma/prisma.service';
-import { SsoHrmSyncService } from '../../iam/sso-hrm-sync.service';
+import { SsoHrmSyncService } from '../../iam';
 import { getVnCurrentMonth, getVnTodayUtcStart } from './vn-time';
 import { serializePayrollValue } from './hrm-payroll.service';
 

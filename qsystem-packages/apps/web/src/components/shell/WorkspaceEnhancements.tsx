@@ -92,8 +92,8 @@ export function CommercialStatusBanner({
 
   if (commercial.commercialStatus === 'READ_ONLY') {
     return (
-      <div role="alert" className="qs-commercial-banner qs-commercial-banner--readonly">
-        <div className="qs-commercial-banner-text">
+      <div role="alert" className="qts-commercial-banner qts-commercial-banner--readonly">
+        <div className="qts-commercial-banner-text">
           <ShieldAlert size={16} aria-hidden="true" style={{ flexShrink: 0, marginTop: '2px' }} />
           <span>
             <strong>Chế độ Chỉ đọc (Read-Only):</strong> Gói dịch vụ đã quá thời hạn gia hạn
@@ -105,7 +105,7 @@ export function CommercialStatusBanner({
           href={`${SSO_PORTAL_URL}/#/governance`}
           target="_blank"
           rel="noopener noreferrer"
-          className="qs-commercial-banner-cta"
+          className="qts-commercial-banner-cta"
         >
           Liên hệ gia hạn trên SSO <ExternalLink size={12} aria-hidden="true" />
         </a>
@@ -115,8 +115,8 @@ export function CommercialStatusBanner({
 
   if (commercial.commercialStatus === 'GRACE_PERIOD') {
     return (
-      <div role="status" className="qs-commercial-banner qs-commercial-banner--grace">
-        <div className="qs-commercial-banner-text">
+      <div role="status" className="qts-commercial-banner qts-commercial-banner--grace">
+        <div className="qts-commercial-banner-text">
           <AlertTriangle size={16} aria-hidden="true" style={{ flexShrink: 0, marginTop: '2px' }} />
           <span>
             <strong>Đang trong thời gian gia hạn (Grace Period):</strong> Gói dịch vụ đã hết hạn vào{' '}
@@ -129,7 +129,7 @@ export function CommercialStatusBanner({
             href={`${SSO_PORTAL_URL}/#/governance`}
             target="_blank"
             rel="noopener noreferrer"
-            className="qs-commercial-banner-cta"
+            className="qts-commercial-banner-cta"
           >
             Xem gói trên SSO <ExternalLink size={12} aria-hidden="true" />
           </a>
@@ -140,8 +140,8 @@ export function CommercialStatusBanner({
 
   if (isAdmin && commercial.seatWarning && commercial.seatLimit) {
     return (
-      <div role="status" className="qs-commercial-banner qs-commercial-banner--seat">
-        <div className="qs-commercial-banner-text">
+      <div role="status" className="qts-commercial-banner qts-commercial-banner--seat">
+        <div className="qts-commercial-banner-text">
           <AlertTriangle size={15} color="#d97706" aria-hidden="true" style={{ flexShrink: 0, marginTop: '2px' }} />
           <span>
             Sắp đạt giới hạn nhân sự: <strong>{commercial.activeSeats}/{commercial.seatLimit}</strong> chỗ ngồi đang hoạt động.
@@ -151,7 +151,7 @@ export function CommercialStatusBanner({
           href={`${SSO_PORTAL_URL}/#/governance`}
           target="_blank"
           rel="noopener noreferrer"
-          className="qs-commercial-banner-cta"
+          className="qts-commercial-banner-cta"
         >
           Quản lý hạn mức →
         </a>
@@ -231,9 +231,9 @@ export function OwnerOnboardingChecklist({
   };
 
   return (
-    <section aria-label="Hướng dẫn thiết lập doanh nghiệp" className="qs-onboarding-card">
-      <div className="qs-onboarding-header">
-        <div className="qs-onboarding-title">
+    <section aria-label="Hướng dẫn thiết lập doanh nghiệp" className="qts-onboarding-card">
+      <div className="qts-onboarding-header">
+        <div className="qts-onboarding-title">
           <Sparkles size={16} style={{ color: 'var(--color-accent)', flexShrink: 0 }} aria-hidden="true" />
           <span>Thiết lập nhanh doanh nghiệp ({steps.filter((s) => s.done).length}/3 bước sẵn sàng)</span>
         </div>
@@ -241,14 +241,14 @@ export function OwnerOnboardingChecklist({
           type="button"
           onClick={handleDismiss}
           aria-label="Ẩn hướng dẫn thiết lập"
-          className="qs-onboarding-dismiss"
+          className="qts-onboarding-dismiss"
         >
           <X size={16} aria-hidden="true" />
         </button>
       </div>
-      <div className="qs-onboarding-grid">
+      <div className="qts-onboarding-grid">
         {steps.map((step) => (
-          <div key={step.id} className="qs-onboarding-step">
+          <div key={step.id} className="qts-onboarding-step">
             <div style={{ display: 'flex', alignItems: 'flex-start', gap: '8px', minWidth: 0 }}>
               {step.done ? (
                 <CheckCircle2 size={16} color="#16a34a" style={{ marginTop: '2px', flexShrink: 0 }} aria-hidden="true" />
@@ -256,8 +256,8 @@ export function OwnerOnboardingChecklist({
                 <Circle size={16} style={{ marginTop: '2px', flexShrink: 0, color: 'var(--color-text-secondary)' }} aria-hidden="true" />
               )}
               <div style={{ minWidth: 0 }}>
-                <div className="qs-onboarding-step-title">{step.title}</div>
-                <p className="qs-onboarding-step-desc">{step.desc}</p>
+                <div className="qts-onboarding-step-title">{step.title}</div>
+                <p className="qts-onboarding-step-desc">{step.desc}</p>
               </div>
             </div>
             <div>
@@ -266,12 +266,12 @@ export function OwnerOnboardingChecklist({
                   href={step.href}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="qs-onboarding-cta"
+                  className="qts-onboarding-cta"
                 >
                   {step.cta} <ExternalLink size={12} aria-hidden="true" />
                 </a>
               ) : (
-                <Link href={step.href} className="qs-onboarding-cta">
+                <Link href={step.href} className="qts-onboarding-cta">
                   {step.cta} <ArrowRight size={12} aria-hidden="true" />
                 </Link>
               )}
@@ -322,29 +322,29 @@ export function GuidedAccessGate({
   }
 
   return (
-    <div className="qs-access-gate">
-      <div className="qs-access-gate-head">
-        <div className="qs-access-gate-icon">
+    <div className="qts-access-gate">
+      <div className="qts-access-gate-head">
+        <div className="qts-access-gate-icon">
           <Lock size={20} aria-hidden="true" />
         </div>
         <div style={{ minWidth: 0 }}>
-          <h2 className="qs-access-gate-title">
+          <h2 className="qts-access-gate-title">
             Phân hệ {modMeta?.name ?? moduleId.toUpperCase()} chưa được mở quyền
           </h2>
-          <p className="qs-access-gate-subtitle">
+          <p className="qts-access-gate-subtitle">
             {modMeta?.description ?? 'Phân hệ doanh nghiệp trên QSystem'}
           </p>
         </div>
       </div>
 
-      <p className="qs-access-gate-desc">
+      <p className="qts-access-gate-desc">
         {isTenantUpgrade
           ? 'Gói dịch vụ hiện tại của doanh nghiệp chưa bao gồm phân hệ này. Yêu cầu của bạn sẽ được chuyển trực tiếp tới Quản trị hệ thống (Global Admin) để phê duyệt nâng cấp.'
           : 'Doanh nghiệp đã kích hoạt phân hệ này, nhưng tài khoản của bạn chưa được cấp quyền truy cập. Yêu cầu sẽ được gửi tới Chủ doanh nghiệp / Quản trị ứng dụng để duyệt 1-click.'}
       </p>
 
       {submitted ? (
-        <div className="qs-access-gate-success">
+        <div className="qts-access-gate-success">
           <div style={{ display: 'flex', alignItems: 'center', gap: '8px', fontWeight: 600 }}>
             <CheckCircle2 size={16} aria-hidden="true" /> Yêu cầu đã được ghi nhận trên SSO!
           </div>
@@ -355,22 +355,22 @@ export function GuidedAccessGate({
         </div>
       ) : (
         <form onSubmit={(e) => void handleSubmit(e)} style={{ display: 'grid', gap: '12px', marginBottom: '12px' }}>
-          <label className="qs-access-gate-label">
+          <label className="qts-access-gate-label">
             Lý do cần truy cập (tùy chọn)
             <textarea
               rows={3}
               value={reason}
               onChange={(e) => setReason(e.target.value)}
               placeholder={`Ví dụ: Cần truy cập ${modMeta?.name ?? moduleId} để phối hợp công việc nhóm...`}
-              className="qs-access-gate-textarea"
+              className="qts-access-gate-textarea"
             />
           </label>
-          <div className="qs-access-gate-actions">
-            <button type="submit" disabled={submitting} className="qs-access-gate-primary">
+          <div className="qts-access-gate-actions">
+            <button type="submit" disabled={submitting} className="qts-access-gate-primary">
               <Send size={14} aria-hidden="true" />
               {submitting ? 'Đang gửi yêu cầu...' : 'Gửi yêu cầu mở quyền'}
             </button>
-            <Link href={fallbackHref} className="qs-access-gate-secondary">
+            <Link href={fallbackHref} className="qts-access-gate-secondary">
               Quay về không gian được phép
             </Link>
           </div>
@@ -457,7 +457,7 @@ export function MyDayDrawer({
       ref={dialogRef}
       {...lightDismissProps}
       aria-labelledby={titleId}
-      className="qs-myday-dialog"
+      className="qts-myday-dialog"
       onCancel={(e) => {
         e.preventDefault();
         onClose();
@@ -468,31 +468,31 @@ export function MyDayDrawer({
         }
       }}
     >
-      <aside ref={sheetRef} className="qs-myday-sheet">
-        <div className="qs-myday-grabber" aria-hidden="true" />
-        <div className="qs-myday-header">
+      <aside ref={sheetRef} className="qts-myday-sheet">
+        <div className="qts-myday-grabber" aria-hidden="true" />
+        <div className="qts-myday-header">
           <div style={{ display: 'flex', alignItems: 'center', gap: '10px', minWidth: 0 }}>
             <Sun size={18} color="#d97706" aria-hidden="true" style={{ flexShrink: 0 }} />
             <div style={{ minWidth: 0 }}>
-              <div id={titleId} className="qs-myday-title">Hôm nay của tôi</div>
-              <div className="qs-myday-sub">Xin chào, {userName}</div>
+              <div id={titleId} className="qts-myday-title">Hôm nay của tôi</div>
+              <div className="qts-myday-sub">Xin chào, {userName}</div>
             </div>
           </div>
           <button
             type="button"
             onClick={onClose}
             aria-label="Đóng bảng Hôm nay"
-            className="qs-myday-close"
+            className="qts-myday-close"
           >
             <X size={16} aria-hidden="true" />
           </button>
         </div>
 
-        <div className="qs-myday-body">
+        <div className="qts-myday-body">
           <section>
-            <div className="qs-myday-sec-head">
-              <h3 className="qs-myday-sec-title">Công việc được giao ({tasks.length})</h3>
-              <Link href="/tasks" onClick={onClose} className="qs-myday-sec-link">
+            <div className="qts-myday-sec-head">
+              <h3 className="qts-myday-sec-title">Công việc được giao ({tasks.length})</h3>
+              <Link href="/tasks" onClick={onClose} className="qts-myday-sec-link">
                 Xem tất cả →
               </Link>
             </div>
@@ -501,7 +501,7 @@ export function MyDayDrawer({
                 Đang tải công việc...
               </p>
             ) : tasks.length === 0 ? (
-              <div className="qs-myday-empty">Bạn chưa có công việc tồn đọng nào hôm nay.</div>
+              <div className="qts-myday-empty">Bạn chưa có công việc tồn đọng nào hôm nay.</div>
             ) : (
               <div style={{ display: 'grid', gap: '8px' }}>
                 {tasks.map((t) => (
@@ -509,7 +509,7 @@ export function MyDayDrawer({
                     key={t.id}
                     href={`/tasks?task=${t.id}`}
                     onClick={onClose}
-                    className="qs-myday-item"
+                    className="qts-myday-item"
                   >
                     <div style={{ fontSize: '13.5px', fontWeight: 600 }}>{t.title}</div>
                     <div
@@ -531,18 +531,18 @@ export function MyDayDrawer({
           </section>
 
           <section>
-            <div className="qs-myday-sec-head">
-              <h3 className="qs-myday-sec-title">Thông báo chưa đọc ({unreadNotifs.length})</h3>
-              <Link href="/notifications" onClick={onClose} className="qs-myday-sec-link">
+            <div className="qts-myday-sec-head">
+              <h3 className="qts-myday-sec-title">Thông báo chưa đọc ({unreadNotifs.length})</h3>
+              <Link href="/notifications" onClick={onClose} className="qts-myday-sec-link">
                 Trung tâm thông báo →
               </Link>
             </div>
             {unreadNotifs.length === 0 ? (
-              <div className="qs-myday-empty">Không có thông báo mới chưa đọc.</div>
+              <div className="qts-myday-empty">Không có thông báo mới chưa đọc.</div>
             ) : (
               <div style={{ display: 'grid', gap: '8px' }}>
                 {unreadNotifs.map((n) => (
-                  <div key={n.id} className="qs-myday-notif">
+                  <div key={n.id} className="qts-myday-notif">
                     <Bell size={14} style={{ color: 'var(--color-accent)', marginTop: '2px', flexShrink: 0 }} aria-hidden="true" />
                     <span>
                       {String(n.payload?.title || n.payload?.message || n.payload?.body || n.payload?.text || 'Thông báo hệ thống')}
@@ -553,7 +553,7 @@ export function MyDayDrawer({
             )}
           </section>
 
-          <section className="qs-myday-sso-box">
+          <section className="qts-myday-sso-box">
             <div style={{ fontSize: '13px', fontWeight: 600, color: 'var(--color-text-primary)', marginBottom: '10px' }}>
               Cổng SSO &amp; Bảo mật tài khoản
             </div>
@@ -571,7 +571,7 @@ export function MyDayDrawer({
                       setSyncingPerms(false);
                     }
                   }}
-                  className="qs-myday-action qs-myday-action--accent"
+                  className="qts-myday-action qts-myday-action--accent"
                 >
                   <span style={{ display: 'inline-flex', alignItems: 'center', gap: '8px' }}>
                     <RefreshCw size={14} aria-hidden="true" />
@@ -583,7 +583,7 @@ export function MyDayDrawer({
                 href={SSO_PORTAL_URL}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="qs-myday-action"
+                className="qts-myday-action"
               >
                 <span>Chuyển ứng dụng trên SSO Hub</span>
                 <ExternalLink size={14} style={{ color: 'var(--color-text-secondary)', flexShrink: 0 }} aria-hidden="true" />
@@ -592,7 +592,7 @@ export function MyDayDrawer({
                 href={`${SSO_PORTAL_URL}/#/workspace`}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="qs-myday-action"
+                className="qts-myday-action"
               >
                 <span style={{ display: 'inline-flex', alignItems: 'center', gap: '8px' }}>
                   <KeyRound size={14} style={{ color: 'var(--color-accent)', flexShrink: 0 }} aria-hidden="true" />
@@ -651,75 +651,75 @@ export function MobileBottomNav({
   const isSlot4Active = !myDayOpen && !navOpen && pathname.startsWith(slot4.matchPrefix);
 
   return (
-    <nav aria-label="Điều hướng nhanh di động" className="qs-mobile-tabbar" data-testid="qsystem-mobile-tabbar">
+    <nav aria-label="Điều hướng nhanh di động" className="qts-mobile-tabbar" data-testid="qsystem-mobile-tabbar">
       <Link
         href="/tasks"
-        className="qs-mobile-tab"
+        className="qts-mobile-tab"
         aria-current={isTasksActive ? 'page' : undefined}
       >
-        <span className="qs-mobile-tab-pill">
+        <span className="qts-mobile-tab-pill">
           <SquareCheck size={20} strokeWidth={1.75} aria-hidden="true" />
           {taskCount && taskCount > 0 ? (
-            <span className="qs-mobile-tab-badge" aria-label={`${taskCount} công việc`}>
+            <span className="qts-mobile-tab-badge" aria-label={`${taskCount} công việc`}>
               {taskCount > 99 ? '99+' : taskCount}
             </span>
           ) : null}
         </span>
-        <span className="qs-mobile-tab-label">Công việc</span>
+        <span className="qts-mobile-tab-label">Công việc</span>
       </Link>
 
       <button
         type="button"
-        className="qs-mobile-tab"
+        className="qts-mobile-tab"
         data-active={myDayOpen ? 'true' : undefined}
         aria-expanded={myDayOpen}
         onClick={onOpenMyDay}
       >
-        <span className="qs-mobile-tab-pill">
+        <span className="qts-mobile-tab-pill">
           <Sun size={20} strokeWidth={1.75} aria-hidden="true" />
           {unreadCount > 0 ? (
-            <span className="qs-mobile-tab-badge" aria-label={`${unreadCount} thông báo mới`}>
+            <span className="qts-mobile-tab-badge" aria-label={`${unreadCount} thông báo mới`}>
               {unreadCount > 99 ? '99+' : unreadCount}
             </span>
           ) : null}
         </span>
-        <span className="qs-mobile-tab-label">Hôm nay</span>
+        <span className="qts-mobile-tab-label">Hôm nay</span>
       </button>
 
       <Link
         href={slot3.href}
-        className="qs-mobile-tab"
+        className="qts-mobile-tab"
         aria-current={isSlot3Active ? 'page' : undefined}
       >
-        <span className="qs-mobile-tab-pill">
+        <span className="qts-mobile-tab-pill">
           <Slot3Icon size={20} strokeWidth={1.75} aria-hidden="true" />
         </span>
-        <span className="qs-mobile-tab-label">{slot3.label}</span>
+        <span className="qts-mobile-tab-label">{slot3.label}</span>
       </Link>
 
       <Link
         href={slot4.href}
-        className="qs-mobile-tab"
+        className="qts-mobile-tab"
         aria-current={isSlot4Active ? 'page' : undefined}
       >
-        <span className="qs-mobile-tab-pill">
+        <span className="qts-mobile-tab-pill">
           <Slot4Icon size={20} strokeWidth={1.75} aria-hidden="true" />
         </span>
-        <span className="qs-mobile-tab-label">{slot4.label}</span>
+        <span className="qts-mobile-tab-label">{slot4.label}</span>
       </Link>
 
       <button
         type="button"
-        className="qs-mobile-tab"
+        className="qts-mobile-tab"
         data-active={navOpen ? 'true' : undefined}
         aria-expanded={navOpen}
         aria-label="Mở menu điều hướng"
         onClick={onOpenMenu}
       >
-        <span className="qs-mobile-tab-pill">
+        <span className="qts-mobile-tab-pill">
           <Menu size={20} strokeWidth={1.75} aria-hidden="true" />
         </span>
-        <span className="qs-mobile-tab-label">Menu</span>
+        <span className="qts-mobile-tab-label">Menu</span>
       </button>
     </nav>
   );
