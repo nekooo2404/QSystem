@@ -86,27 +86,37 @@ const ROUTE_ENTITLEMENT_RULES: Array<{
   moduleCode: string;
   featureCode: string;
 }> = [
-  { pattern: /^\/(?:api\/v1\/)?hrm\/payroll(?:\/|$)/i, moduleCode: 'qhrm', featureCode: 'qhrm.payroll' },
-  { pattern: /^\/(?:api\/v1\/)?hrm\/attendance(?:\/|$)/i, moduleCode: 'qhrm', featureCode: 'qhrm.attendance' },
-  { pattern: /^\/(?:api\/v1\/)?hrm\/leave(?:\/|$)/i, moduleCode: 'qhrm', featureCode: 'qhrm.leave' },
-  { pattern: /^\/(?:api\/v1\/)?hrm\/contracts(?:\/|$)/i, moduleCode: 'qhrm', featureCode: 'qhrm.contracts' },
-  { pattern: /^\/(?:api\/v1\/)?hrm\/recruitment(?:\/|$)/i, moduleCode: 'qhrm', featureCode: 'qhrm.recruitment' },
-  { pattern: /^\/(?:api\/v1\/)?hrm\/performance(?:\/|$)/i, moduleCode: 'qhrm', featureCode: 'qhrm.performance' },
-  { pattern: /^\/(?:api\/v1\/)?(?:hrm|org|organization)(?:\/|$)/i, moduleCode: 'qhrm', featureCode: 'qhrm.directory' },
-  { pattern: /^\/(?:api\/v1\/)?tasks(?:\/|$)/i, moduleCode: 'qtask', featureCode: 'qtask.tasks' },
-  { pattern: /^\/(?:api\/v1\/)?projects(?:\/|$)/i, moduleCode: 'qtask', featureCode: 'qtask.projects' },
-  { pattern: /^\/(?:api\/v1\/)?calendar(?:\/|$)/i, moduleCode: 'qtask', featureCode: 'qtask.calendar' },
-  { pattern: /^\/(?:api\/v1\/)?files(?:\/|$)/i, moduleCode: 'qtask', featureCode: 'qtask.files' },
-  { pattern: /^\/(?:api\/v1\/)?crm\/contacts(?:\/|$)/i, moduleCode: 'qcrm', featureCode: 'qcrm.contacts' },
-  { pattern: /^\/(?:api\/v1\/)?crm\/deals(?:\/|$)/i, moduleCode: 'qcrm', featureCode: 'qcrm.deals' },
-  { pattern: /^\/(?:api\/v1\/)?crm(?:\/|$)/i, moduleCode: 'qcrm', featureCode: 'qcrm.pipeline' },
-  { pattern: /^\/(?:api\/v1\/)?social\/groups(?:\/|$)/i, moduleCode: 'qsocial', featureCode: 'qsocial.groups' },
-  { pattern: /^\/(?:api\/v1\/)?social\/chat(?:\/|$)/i, moduleCode: 'qsocial', featureCode: 'qsocial.chat' },
-  { pattern: /^\/(?:api\/v1\/)?social(?:\/|$)/i, moduleCode: 'qsocial', featureCode: 'qsocial.feed' },
-  { pattern: /^\/(?:api\/v1\/)?(?:workflows|flows)(?:\/|$)/i, moduleCode: 'qflow', featureCode: 'qflow.requests' },
-  { pattern: /^\/(?:api\/v1\/)?supply(?:\/|$)/i, moduleCode: 'qsupply', featureCode: 'qsupply.inventory' },
-  { pattern: /^\/(?:api\/v1\/)?assets?(?:\/|$)/i, moduleCode: 'qasset', featureCode: 'qasset.registry' },
-  { pattern: /^\/(?:api\/v1\/)?finance(?:\/|$)/i, moduleCode: 'qfinance', featureCode: 'qfinance.expenses' },
+  // Specific sub-routes MUST precede broad /org/ or /crm/ rules!
+  // QCRM (/api/v1/crm/*, /org/crm/*, /crm/*)
+  { pattern: /^\/(?:api\/v1\/|org\/)?crm\/contacts(?:\/|$)/i, moduleCode: 'qcrm', featureCode: 'qcrm.contacts' },
+  { pattern: /^\/(?:api\/v1\/|org\/)?crm\/(?:deals|opportunities)(?:\/|$)/i, moduleCode: 'qcrm', featureCode: 'qcrm.deals' },
+  { pattern: /^\/(?:api\/v1\/|org\/)?crm(?:\/|$)/i, moduleCode: 'qcrm', featureCode: 'qcrm.pipeline' },
+  { pattern: /^\/(?:api\/v1\/)?reports\/crm(?:\/|$)/i, moduleCode: 'qcrm', featureCode: 'qcrm.pipeline' },
+  // QTask (/api/v1/tasks*, /org/tasks*, /api/v1/projects*, /org/projects*, /files*, /calendar*)
+  { pattern: /^\/(?:api\/v1\/|org\/)?(?:tasks|work-packages|workload|tags)(?:\/|$)/i, moduleCode: 'qtask', featureCode: 'qtask.tasks' },
+  { pattern: /^\/(?:api\/v1\/|org\/)?projects(?:\/|$)/i, moduleCode: 'qtask', featureCode: 'qtask.projects' },
+  { pattern: /^\/(?:api\/v1\/|org\/)?calendar(?:\/|$)/i, moduleCode: 'qtask', featureCode: 'qtask.calendar' },
+  { pattern: /^\/(?:api\/v1\/|org\/)?files(?:\/|$)/i, moduleCode: 'qtask', featureCode: 'qtask.files' },
+  { pattern: /^\/(?:api\/v1\/)?reports\/tasks(?:\/|$)/i, moduleCode: 'qtask', featureCode: 'qtask.tasks' },
+  // QFlow (/api/v1/workflow/*, /api/v1/flow/*, /workflows/*, /flows/*)
+  { pattern: /^\/(?:api\/v1\/|org\/)?(?:workflows?|flows?)(?:\/|$)/i, moduleCode: 'qflow', featureCode: 'qflow.requests' },
+  // QSupply, QAsset, QFinance
+  { pattern: /^\/(?:api\/v1\/|org\/)?supply(?:\/|$)/i, moduleCode: 'qsupply', featureCode: 'qsupply.inventory' },
+  { pattern: /^\/(?:api\/v1\/|org\/)?assets?(?:\/|$)/i, moduleCode: 'qasset', featureCode: 'qasset.registry' },
+  { pattern: /^\/(?:api\/v1\/|org\/)?finance(?:\/|$)/i, moduleCode: 'qfinance', featureCode: 'qfinance.expenses' },
+  // QSocial
+  { pattern: /^\/(?:api\/v1\/|org\/)?social\/groups(?:\/|$)/i, moduleCode: 'qsocial', featureCode: 'qsocial.groups' },
+  { pattern: /^\/(?:api\/v1\/|org\/)?social\/chat(?:\/|$)/i, moduleCode: 'qsocial', featureCode: 'qsocial.chat' },
+  { pattern: /^\/(?:api\/v1\/|org\/)?social(?:\/|$)/i, moduleCode: 'qsocial', featureCode: 'qsocial.feed' },
+  // QHRM (/api/v1/hrm/*, /org/hrm/*, /org/users, /org/departments, /org/attendance, /org/leaves, /api/v1/users, /api/v1/departments)
+  { pattern: /^\/(?:api\/v1\/|org\/)?hrm\/payroll(?:\/|$)/i, moduleCode: 'qhrm', featureCode: 'qhrm.payroll' },
+  { pattern: /^\/(?:api\/v1\/|org\/)?(?:hrm\/)?(?:attendance|shifts|overtime|timesheet)(?:\/|$)/i, moduleCode: 'qhrm', featureCode: 'qhrm.attendance' },
+  { pattern: /^\/(?:api\/v1\/|org\/)?(?:hrm\/)?(?:leaves?|holidays)(?:\/|$)/i, moduleCode: 'qhrm', featureCode: 'qhrm.leave' },
+  { pattern: /^\/(?:api\/v1\/|org\/)?hrm\/contracts(?:\/|$)/i, moduleCode: 'qhrm', featureCode: 'qhrm.contracts' },
+  { pattern: /^\/(?:api\/v1\/|org\/)?hrm\/(?:recruitment|jobs|candidates|interviews|onboarding)(?:\/|$)/i, moduleCode: 'qhrm', featureCode: 'qhrm.recruitment' },
+  { pattern: /^\/(?:api\/v1\/|org\/)?hrm\/(?:performance|training)(?:\/|$)/i, moduleCode: 'qhrm', featureCode: 'qhrm.performance' },
+  { pattern: /^\/(?:api\/v1\/|org\/)?(?:hrm|users|departments|organization)(?:\/|$)/i, moduleCode: 'qhrm', featureCode: 'qhrm.directory' },
+  { pattern: /^\/(?:api\/v1\/)?reports\/hrm(?:\/|$)/i, moduleCode: 'qhrm', featureCode: 'qhrm.directory' },
 ];
 
 function readSecret(directKey: string, fileKey: string): string | null {

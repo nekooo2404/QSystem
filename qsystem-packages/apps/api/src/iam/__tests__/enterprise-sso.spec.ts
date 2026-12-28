@@ -1748,14 +1748,20 @@ describe('Enterprise SSO Proposal v2.3 Compliance (H08, H13, H15, H16, H19, H20)
         expect((err as HttpException).getResponse()).toMatchObject({ code: 'SUBSCRIPTION_READ_ONLY' });
       }
 
-      // Layer 1: Disabled module qcrm blocked with 403 MODULE_NOT_ENTITLED
-      try {
-        restartedService.assertRequestAllowed('/crm/customers', { id: 'local-emp-1', role: 'EMPLOYEE' }, 'GET');
-        throw new Error('Expected MODULE_NOT_ENTITLED block');
-      } catch (err) {
-        expect((err as HttpException).getStatus()).toBe(HttpStatus.FORBIDDEN);
-        expect((err as HttpException).getResponse()).toMatchObject({ code: 'MODULE_NOT_ENTITLED' });
+      // Layer 1: Disabled module qcrm (both /api/v1/crm/* AND /org/crm/*) & qflow (/api/v1/workflow/*) blocked with 403 MODULE_NOT_ENTITLED
+      for (const blockedPath of ['/api/v1/crm/customers', '/org/crm/customers', '/api/v1/workflow/requests']) {
+        try {
+          restartedService.assertRequestAllowed(blockedPath, { id: 'local-emp-1', role: 'EMPLOYEE' }, 'GET');
+          throw new Error(`Expected MODULE_NOT_ENTITLED block for ${blockedPath}`);
+        } catch (err) {
+          expect((err as HttpException).getStatus()).toBe(HttpStatus.FORBIDDEN);
+          expect((err as HttpException).getResponse()).toMatchObject({ code: 'MODULE_NOT_ENTITLED' });
+        }
       }
+      // /org/tasks maps to qtask (NOT qhrm!) so qtask-only employee can access /org/tasks
+      expect(() =>
+        restartedService.assertRequestAllowed('/org/tasks', { id: 'local-emp-1', role: 'EMPLOYEE' }, 'GET'),
+      ).not.toThrow();
 
       // Layer 2: Unmatched non-DIRECTOR user (not in snapshot.users) MUST fail-closed with 403 USER_ENTITLEMENT_PENDING!
       try {
