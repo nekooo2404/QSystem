@@ -5,9 +5,11 @@ import {
   Injectable,
   OnModuleDestroy,
   OnModuleInit,
+  Optional,
 } from '@nestjs/common';
 import * as crypto from 'node:crypto';
 import * as fs from 'node:fs';
+import { CacheService } from '../infrastructure/cache/cache.service';
 import { PrismaService } from '../prisma/prisma.service';
 import type { RequestViewer } from './iam.service';
 import { getSsoTenantSlug } from './sso-oidc';
@@ -141,6 +143,14 @@ function parseCommercialProfile(raw: unknown): CommercialProfileSummary | null {
   };
 }
 
+const SNAPSHOT_CACHE_PREFIX = 'iam:entitlement-snapshot:';
+const SNAPSHOT_CACHE_TTL_SECONDS = 7 * 24 * 3600;
+
+interface PersistedEntitlementPayload {
+  snapshot: SiloEntitlementSnapshot;
+  localIdToSubject: Record<string, string>;
+}
+
 @Injectable()
 export class SsoEntitlementService implements OnModuleInit, OnModuleDestroy {
   private snapshot: SiloEntitlementSnapshot | null = null;
@@ -149,14 +159,28 @@ export class SsoEntitlementService implements OnModuleInit, OnModuleDestroy {
   private cachedToken: string | null = null;
   private tokenExpiresAtMs = 0;
 
-  constructor(@Inject(PrismaService) private readonly prisma: PrismaService) {}
+  constructor(
+    @Inject(PrismaService) private readonly prisma: PrismaService,
+    @Optional() @Inject(CacheService) private readonly cache?: CacheService,
+  ) {}
 
   getProductCode(): string {
     return (process.env.SSO_PRODUCT_CODE || 'qsystem').trim().toLowerCase();
   }
 
+  private snapshotCacheKey(tenantSlug: string, productCode: string): string {
+    return `${SNAPSHOT_CACHE_PREFIX}${tenantSlug.toLowerCase()}:${productCode.toLowerCase()}`;
+  }
+
   async onModuleInit(): Promise<void> {
     if (!this.isPullConfigured()) return;
+    // Hydrate last durable snapshot from Redis/PostgreSQL BEFORE accepting traffic (eliminates cold-start fail-open)
+    await this.loadPersistedSnapshot().catch((err: unknown) => {
+      console.warn(
+        '[SsoEntitlementService] Could not hydrate persisted snapshot on startup:',
+        err instanceof Error ? err.message : String(err),
+      );
+    });
     void this.refreshFromSso().catch((err: unknown) => {
       console.warn(
         '[SsoEntitlementService] Initial snapshot pull deferred:',
@@ -167,6 +191,103 @@ export class SsoEntitlementService implements OnModuleInit, OnModuleDestroy {
       void this.refreshFromSso().catch(() => {});
     }, 60_000);
     this.refreshTimer.unref?.();
+  }
+
+  async loadPersistedSnapshot(): Promise<boolean> {
+    const tenantSlug = getSsoTenantSlug();
+    const productCode = this.getProductCode();
+    const cacheKey = this.snapshotCacheKey(tenantSlug, productCode);
+    let persisted: PersistedEntitlementPayload | null = null;
+
+    if (this.cache) {
+      try {
+        const cached = await this.cache.get<PersistedEntitlementPayload>(cacheKey);
+        if (cached && cached.snapshot) {
+          persisted = cached;
+        }
+      } catch {
+        // Fallback to PostgreSQL below
+      }
+    }
+
+    if (!persisted && typeof this.prisma?.$queryRaw === 'function') {
+      try {
+        const rows = await this.prisma.$queryRaw<
+          Array<{ sso_entitlement_load_snapshot: PersistedEntitlementPayload | null }>
+        >`
+          SELECT sso_entitlement_load_snapshot(${tenantSlug}::text, ${productCode}::text)
+        `;
+        const dbVal = rows?.[0]?.sso_entitlement_load_snapshot;
+        if (dbVal && dbVal.snapshot) {
+          persisted = dbVal;
+        }
+      } catch {
+        // Table/function may not exist in isolated unit tests
+      }
+    }
+
+    if (!persisted?.snapshot) {
+      return false;
+    }
+
+    this.snapshot = persisted.snapshot;
+    const nextMap = new Map<string, SiloUserEntitlement>();
+    const bySub = new Map<string, SiloUserEntitlement>();
+    for (const u of persisted.snapshot.users ?? []) {
+      if (u.subject) bySub.set(u.subject, u);
+    }
+    for (const [localId, sub] of Object.entries(persisted.localIdToSubject ?? {})) {
+      const matched = bySub.get(sub);
+      if (matched) nextMap.set(localId, matched);
+    }
+    this.userByLocalId = nextMap;
+    return true;
+  }
+
+  private async persistSnapshot(
+    snap: SiloEntitlementSnapshot,
+    localIdMap: Map<string, SiloUserEntitlement>,
+  ): Promise<void> {
+    const localIdToSubject: Record<string, string> = {};
+    for (const [localId, user] of localIdMap.entries()) {
+      if (user.subject) {
+        localIdToSubject[localId] = user.subject;
+      }
+    }
+    const payload: PersistedEntitlementPayload = {
+      snapshot: snap,
+      localIdToSubject,
+    };
+
+    if (this.cache) {
+      try {
+        await this.cache.set(
+          this.snapshotCacheKey(snap.tenantSlug, snap.productCode),
+          payload,
+          SNAPSHOT_CACHE_TTL_SECONDS,
+        );
+      } catch {
+        // Best-effort Redis cache; PostgreSQL below is authoritative durable store
+      }
+    }
+
+    if (typeof this.prisma?.$executeRaw === 'function') {
+      try {
+        const serialized = JSON.stringify(payload);
+        await this.prisma.$executeRaw`
+          SELECT sso_entitlement_save_snapshot(
+            ${snap.tenantSlug}::text,
+            ${snap.productCode}::text,
+            ${serialized}::jsonb
+          )
+        `;
+      } catch (err: unknown) {
+        console.warn(
+          '[SsoEntitlementService] Failed persisting entitlement snapshot to PostgreSQL:',
+          err instanceof Error ? err.message : String(err),
+        );
+      }
+    }
   }
 
   onModuleDestroy(): void {
@@ -238,6 +359,7 @@ export class SsoEntitlementService implements OnModuleInit, OnModuleDestroy {
     };
 
     this.snapshot = snap;
+    const nextUserByLocalId = new Map<string, SiloUserEntitlement>();
 
     // Sync Core HRM employees & App Admin (DIRECTOR) roles into local Silo Postgres
     if (snap.productEnabled && snap.users.length > 0) {
@@ -259,7 +381,7 @@ export class SsoEntitlementService implements OnModuleInit, OnModuleDestroy {
           `;
           const localId = rows?.[0]?.sso_entitlement_sync_user;
           if (localId) {
-            this.userByLocalId.set(localId, u);
+            nextUserByLocalId.set(localId, u);
           }
         } catch (err: unknown) {
           console.warn(
@@ -269,6 +391,8 @@ export class SsoEntitlementService implements OnModuleInit, OnModuleDestroy {
         }
       }
     }
+    this.userByLocalId = nextUserByLocalId;
+    await this.persistSnapshot(snap, nextUserByLocalId);
     return true;
   }
 
@@ -291,13 +415,30 @@ export class SsoEntitlementService implements OnModuleInit, OnModuleDestroy {
       );
     }
 
-    // Only enforce entitlements once SSO has active entitlements configured for this tenant
-    if (!this.snapshot) return;
+    const rule = ROUTE_ENTITLEMENT_RULES.find((r) => r.pattern.test(requestPath));
+
+    // Cold-start Fail-Closed: if Enterprise SSO is configured on this Silo but no snapshot has
+    // ever been hydrated yet (DB/Redis empty + SSO unreachable), never fail-open on module routes.
+    if (!this.snapshot) {
+      if (this.isPullConfigured() && rule) {
+        throw new HttpException(
+          {
+            code: 'ENTITLEMENT_SYNC_PENDING',
+            message:
+              'Hệ thống đang đồng bộ bản quyền phân hệ từ QTS SSO. Vui lòng thử lại sau giây lát.',
+            moduleCode: rule.moduleCode,
+            featureCode: rule.featureCode,
+          },
+          HttpStatus.SERVICE_UNAVAILABLE,
+        );
+      }
+      return;
+    }
+
     if (this.snapshot.governanceMode === 'NO_APPS' && this.snapshot.enabledModules.length === 0) {
       return;
     }
 
-    const rule = ROUTE_ENTITLEMENT_RULES.find((r) => r.pattern.test(requestPath));
     if (!rule) return;
 
     // Layer 1: Tenant Entitlement Ceiling (Global Admin decision)
@@ -339,7 +480,31 @@ export class SsoEntitlementService implements OnModuleInit, OnModuleDestroy {
 
     // Layer 2: User Effective Grant inside Tenant Ceiling (Company Owner decision)
     const matchedUser = this.findViewerEntitlement(viewer);
-    if (!matchedUser) return;
+    if (!matchedUser) {
+      // Fail-Closed for non-DIRECTOR users once SSO has user grants provisioned for this enterprise
+      // (prevents 60s fail-open bypass for newly added or ungranted employees).
+      if (this.snapshot.users.length > 0 && viewer?.role !== 'DIRECTOR') {
+        throw new HttpException(
+          {
+            code: 'USER_ENTITLEMENT_PENDING',
+            message: `Tài khoản chưa được cấp quyền sử dụng phân hệ '${rule.moduleCode}' trên QTS SSO.`,
+            moduleCode: rule.moduleCode,
+            featureCode: rule.featureCode,
+          },
+          HttpStatus.FORBIDDEN,
+        );
+      }
+      return;
+    }
+    if (matchedUser.status && matchedUser.status.toUpperCase() !== 'ACTIVE') {
+      throw new HttpException(
+        {
+          code: 'USER_DISABLED',
+          message: `Tài khoản '${matchedUser.email}' đã bị vô hiệu hóa trên QTS SSO.`,
+        },
+        HttpStatus.FORBIDDEN,
+      );
+    }
     if (matchedUser.appAdmin) {
       return; // App Admins & Single-App Company Owners have full access up to the Tenant Ceiling
     }

@@ -14,6 +14,7 @@ import { IamService } from '../iam.service';
 import { IamController } from '../iam.controller';
 import { LoginRateLimiter } from '../login-rate-limit';
 import { SessionStoreService } from '../session-store.service';
+import { SsoEntitlementService } from '../sso-entitlement.service';
 import { SsoLifecycleConsumer, SSO_ACK_QUEUE } from '../sso-lifecycle.consumer';
 import { createSsoClientFromEnv, resetSsoClientCache } from '../sso-oidc';
 
@@ -1637,5 +1638,138 @@ describe('Enterprise SSO Proposal v2.3 Compliance (H08, H13, H15, H16, H19, H20)
     expect(await lazySessions.isSsoSidRevoked('sid-lazy-ok')).toBe(false);
     expect(lazyRedis.connect).toHaveBeenCalledTimes(1);
     expect(await lazySessions.tryConsumeLogoutJti('jti-lazy-ok')).toBe(true);
+  });
+
+  it('SsoEntitlementService persists snapshots durably across cold-start and fails closed on unmatched users, READ_ONLY, and missing cold-start cache', async () => {
+    const prevEnv = {
+      SSO_MANAGEMENT_API_URL: process.env.SSO_MANAGEMENT_API_URL,
+      SSO_HRM_TOKEN_URL: process.env.SSO_HRM_TOKEN_URL,
+      SSO_HRM_CLIENT_SECRET: process.env.SSO_HRM_CLIENT_SECRET,
+      SSO_HRM_HMAC_SECRET: process.env.SSO_HRM_HMAC_SECRET,
+      SSO_TENANT_SLUG: process.env.SSO_TENANT_SLUG,
+    };
+    process.env.SSO_MANAGEMENT_API_URL = 'http://sso-management-api:8081';
+    process.env.SSO_HRM_TOKEN_URL = 'http://sso-keycloak:8080/realms/platform/protocol/openid-connect/token';
+    process.env.SSO_HRM_CLIENT_SECRET = 'test-client-secret';
+    process.env.SSO_HRM_HMAC_SECRET = 'test-hmac-secret';
+    process.env.SSO_TENANT_SLUG = 'cty-b';
+
+    try {
+      let persistedJson: unknown = null;
+      const mockPrisma = {
+        $queryRaw: vi.fn(async (strings: TemplateStringsArray) => {
+          const sql = strings.join(' ');
+          if (sql.includes('sso_entitlement_sync_user')) {
+            return [{ sso_entitlement_sync_user: 'local-emp-1' }];
+          }
+          if (sql.includes('sso_entitlement_load_snapshot')) {
+            return [{ sso_entitlement_load_snapshot: persistedJson }];
+          }
+          return [];
+        }),
+        $executeRaw: vi.fn(async (strings: TemplateStringsArray, ...values: unknown[]) => {
+          const sql = strings.join(' ');
+          if (sql.includes('sso_entitlement_save_snapshot')) {
+            persistedJson = JSON.parse(String(values[2]));
+          }
+          return 1;
+        }),
+      };
+
+      // 1. Cold-start with NO persisted snapshot and SSO configured -> MUST fail-closed 503 on module routes!
+      const coldService = new SsoEntitlementService(mockPrisma as never);
+      expect(() =>
+        coldService.assertRequestAllowed('/crm/customers', { id: 'local-emp-1', role: 'EMPLOYEE' }, 'GET'),
+      ).toThrowError(HttpException);
+      try {
+        coldService.assertRequestAllowed('/crm/customers', { id: 'local-emp-1', role: 'EMPLOYEE' }, 'GET');
+      } catch (err) {
+        expect((err as HttpException).getStatus()).toBe(HttpStatus.SERVICE_UNAVAILABLE);
+        expect((err as HttpException).getResponse()).toMatchObject({ code: 'ENTITLEMENT_SYNC_PENDING' });
+      }
+      // Exempt /me route still works during sync
+      expect(() =>
+        coldService.assertRequestAllowed('/me', { id: 'local-emp-1', role: 'EMPLOYEE' }, 'GET'),
+      ).not.toThrow();
+
+      // 2. Apply snapshot (qtask enabled, qcrm disabled, READ_ONLY active, user local-emp-1 granted qtask only)
+      await coldService.applySnapshot({
+        tenantId: 't-1',
+        tenantSlug: 'cty-b',
+        productCode: 'qsystem',
+        governanceMode: 'SINGLE_APP_OWNER',
+        activeProductCount: 1,
+        productEnabled: true,
+        enabledModules: ['qtask'],
+        enabledFeatures: ['qtask.tasks'],
+        commercial: {
+          commercialStatus: 'READ_ONLY',
+          seatLimit: 50,
+          activeSeats: 10,
+          seatWarning: false,
+          expiresAt: '2026-01-01T00:00:00Z',
+          gracePeriodDays: 7,
+          graceEndsAt: '2026-01-08T00:00:00Z',
+        },
+        users: [
+          {
+            issuer: 'https://sso.qtsgroup.vn/realms/cty-b',
+            subject: 'sub-emp-1',
+            employeeCode: 'NV-01',
+            email: 'emp1@cty-b.vn',
+            fullName: 'Emp 1',
+            status: 'ACTIVE',
+            companyOwner: false,
+            appAdmin: false,
+            appRole: 'EMPLOYEE',
+            effectiveModules: ['qtask'],
+            effectiveFeatures: ['qtask.tasks'],
+          },
+        ],
+      });
+      expect(persistedJson).not.toBeNull();
+
+      // 3. Simulate full process restart (brand-new instance) while SSO is offline -> hydrates from PostgreSQL!
+      const restartedService = new SsoEntitlementService(mockPrisma as never);
+      expect(await restartedService.loadPersistedSnapshot()).toBe(true);
+
+      // Layer 0: READ_ONLY blocks POST /tasks with 403 SUBSCRIPTION_READ_ONLY, allows GET /tasks, exempts access-requests
+      expect(() =>
+        restartedService.assertRequestAllowed('/tasks', { id: 'local-emp-1', role: 'EMPLOYEE' }, 'GET'),
+      ).not.toThrow();
+      expect(() =>
+        restartedService.assertRequestAllowed('/registry/access-requests', { id: 'local-emp-1', role: 'EMPLOYEE' }, 'POST'),
+      ).not.toThrow();
+      try {
+        restartedService.assertRequestAllowed('/tasks', { id: 'local-emp-1', role: 'EMPLOYEE' }, 'POST');
+        throw new Error('Expected READ_ONLY block');
+      } catch (err) {
+        expect((err as HttpException).getStatus()).toBe(HttpStatus.FORBIDDEN);
+        expect((err as HttpException).getResponse()).toMatchObject({ code: 'SUBSCRIPTION_READ_ONLY' });
+      }
+
+      // Layer 1: Disabled module qcrm blocked with 403 MODULE_NOT_ENTITLED
+      try {
+        restartedService.assertRequestAllowed('/crm/customers', { id: 'local-emp-1', role: 'EMPLOYEE' }, 'GET');
+        throw new Error('Expected MODULE_NOT_ENTITLED block');
+      } catch (err) {
+        expect((err as HttpException).getStatus()).toBe(HttpStatus.FORBIDDEN);
+        expect((err as HttpException).getResponse()).toMatchObject({ code: 'MODULE_NOT_ENTITLED' });
+      }
+
+      // Layer 2: Unmatched non-DIRECTOR user (not in snapshot.users) MUST fail-closed with 403 USER_ENTITLEMENT_PENDING!
+      try {
+        restartedService.assertRequestAllowed('/tasks', { id: 'brand-new-unmatched-emp', role: 'EMPLOYEE' }, 'GET');
+        throw new Error('Expected USER_ENTITLEMENT_PENDING block');
+      } catch (err) {
+        expect((err as HttpException).getStatus()).toBe(HttpStatus.FORBIDDEN);
+        expect((err as HttpException).getResponse()).toMatchObject({ code: 'USER_ENTITLEMENT_PENDING' });
+      }
+    } finally {
+      for (const [k, v] of Object.entries(prevEnv)) {
+        if (v === undefined) delete process.env[k];
+        else process.env[k] = v;
+      }
+    }
   });
 });
