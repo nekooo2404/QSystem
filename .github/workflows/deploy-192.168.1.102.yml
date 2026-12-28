@@ -93,3 +93,38 @@ jobs:
             run --rm --no-deps sso-migrate
           docker compose "${COMPOSE_ARGS[@]}" \
             up -d --no-deps sso-api sso-web web api worker
+
+      - name: Post-deploy Enterprise SSO & Health Smoke Gate
+        working-directory: /home/dev/QSystem/qsystem-packages/infra/deploy-192.168.1.102
+        run: |
+          set -euo pipefail
+          for svc in infra-api-1 infra-web-1; do
+            ok=0
+            for i in $(seq 1 30); do
+              if docker ps --filter "name=^/${svc}$" --format '{{.Status}}' | grep -q 'healthy'; then
+                echo "${svc} is healthy"
+                ok=1
+                break
+              fi
+              sleep 2
+            done
+            if [ "$ok" -ne 1 ]; then
+              echo "FATAL: ${svc} did not become healthy after deploy!" >&2
+              docker logs --tail 40 "$svc" || true
+              exit 1
+            fi
+          done
+
+          if [ -f docker-compose.enterprise-sso.yml ]; then
+            PROVIDERS_JSON="$(docker exec infra-web-1 node -e "fetch('http://127.0.0.1:3000/api/auth/sso/providers').then(r=>r.text()).then(t=>console.log(t))")"
+            echo "Live SSO providers: $PROVIDERS_JSON"
+            echo "$PROVIDERS_JSON" | grep -q '"ssoEnforced":true' || {
+              echo "FATAL: ssoEnforced is NOT true after deploy!" >&2
+              exit 1
+            }
+            echo "$PROVIDERS_JSON" | grep -q 'https://sso.qtsgroup.vn/realms/' || {
+              echo "FATAL: Enterprise SSO issuer was overwritten or missing after deploy!" >&2
+              exit 1
+            }
+            echo "Enterprise SSO Smoke Gate PASSED."
+          fi
