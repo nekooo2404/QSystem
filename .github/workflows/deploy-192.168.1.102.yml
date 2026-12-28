@@ -76,23 +76,20 @@ jobs:
       - name: Rebuild, migrate, and restart web, api, worker, sso-api, sso-web
         working-directory: /home/dev/QSystem/qsystem-packages/infra/deploy-192.168.1.102
         run: |
-          docker compose -p infra \
-            --env-file .env.192.168.1.102 \
-            -f ../docker-compose.prod.yml \
-            -f docker-compose.192.168.1.102.yml \
+          COMPOSE_ARGS=(
+            -p infra
+            --env-file .env.192.168.1.102
+            -f ../docker-compose.prod.yml
+            -f docker-compose.192.168.1.102.yml
+          )
+          if [ -f docker-compose.enterprise-sso.yml ]; then
+            COMPOSE_ARGS+=(-f docker-compose.enterprise-sso.yml)
+          fi
+          docker compose "${COMPOSE_ARGS[@]}" \
             build migrate web api worker sso-migrate sso-api sso-web
-          docker compose -p infra \
-            --env-file .env.192.168.1.102 \
-            -f ../docker-compose.prod.yml \
-            -f docker-compose.192.168.1.102.yml \
+          docker compose "${COMPOSE_ARGS[@]}" \
             run --rm --no-deps migrate
-          docker compose -p infra \
-            --env-file .env.192.168.1.102 \
-            -f ../docker-compose.prod.yml \
-            -f docker-compose.192.168.1.102.yml \
+          docker compose "${COMPOSE_ARGS[@]}" \
             run --rm --no-deps sso-migrate
-          docker compose -p infra \
-            --env-file .env.192.168.1.102 \
-            -f ../docker-compose.prod.yml \
-            -f docker-compose.192.168.1.102.yml \
+          docker compose "${COMPOSE_ARGS[@]}" \
             up -d --no-deps sso-api sso-web web api worker
