@@ -94,6 +94,13 @@ services:
       BREAK_GLASS_EMAILS: ${BREAK_GLASS_EMAILS:-admin@qsystem.vn,director@qsystem.vn}
       OTEL_SERVICE_NAME: qsystem-api
       OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT:-}
+      SMTP_HOST: ${SMTP_HOST:-}
+      SMTP_PORT: ${SMTP_PORT:-587}
+      SMTP_SECURE: ${SMTP_SECURE:-false}
+      SMTP_USER: ${SMTP_USER:-}
+      SMTP_PASS: ${SMTP_PASS:-}
+      SMTP_FROM: ${SMTP_FROM:-no-reply@qtsgroup.vn}
+      SMTP_FROM_NAME: ${SMTP_FROM_NAME:-QSystem}
     secrets:
       - database_url
       - jwt_secret
@@ -144,6 +151,13 @@ services:
       WORKER_LEASE_MS: ${WORKER_LEASE_MS:-30000}
       OTEL_SERVICE_NAME: qsystem-worker
       OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT:-}
+      SMTP_HOST: ${SMTP_HOST:-}
+      SMTP_PORT: ${SMTP_PORT:-587}
+      SMTP_SECURE: ${SMTP_SECURE:-false}
+      SMTP_USER: ${SMTP_USER:-}
+      SMTP_PASS: ${SMTP_PASS:-}
+      SMTP_FROM: ${SMTP_FROM:-no-reply@qtsgroup.vn}
+      SMTP_FROM_NAME: ${SMTP_FROM_NAME:-QSystem}
     secrets:
       - worker_database_url
       - jwt_secret

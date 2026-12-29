@@ -6,6 +6,7 @@ import { NotifyController } from './notify.controller';
 import { NotifyService } from './notify.service';
 import { NotifyWorker } from './notify.worker';
 import { LocalEmailProvider } from './providers/local-email.provider';
+import { SmtpEmailProvider } from './providers/smtp-email.provider';
 import { LocalViberFallbackProvider } from './providers/local-viber-fallback.provider';
 import { RedisSocketGateway } from './providers/redis-socket.gateway';
 import { LocalVideoProviderMock } from './providers/local-video.provider-mock';
@@ -38,16 +39,31 @@ const consoleLog = (message: string): void => {
     // token keeps providers test-friendly without positional confusion.
     { provide: 'NOTIFY_LOGGER', useValue: consoleLog },
     LocalEmailProvider,
+    SmtpEmailProvider,
     LocalViberFallbackProvider,
     RedisSocketGateway,
     LocalVideoProviderMock,
     LocalAiProviderMock,
     {
       provide: 'NOTIFY_PROVIDERS',
-      useFactory(email: LocalEmailProvider, viber: LocalViberFallbackProvider, socket: RedisSocketGateway): NotificationProvider[] {
-        return [email, viber, socket];
+      useFactory(
+        localEmail: LocalEmailProvider,
+        smtpEmail: SmtpEmailProvider,
+        viber: LocalViberFallbackProvider,
+        socket: RedisSocketGateway,
+      ): NotificationProvider[] {
+        const useSmtp =
+          smtpEmail.isConfigured() &&
+          (process.env.NODE_ENV !== 'test' || process.env.SMTP_ENABLED === 'true');
+        const activeEmail: NotificationProvider = useSmtp ? smtpEmail : localEmail;
+        return [activeEmail, viber, socket];
       },
-      inject: [LocalEmailProvider, LocalViberFallbackProvider, RedisSocketGateway],
+      inject: [
+        LocalEmailProvider,
+        SmtpEmailProvider,
+        LocalViberFallbackProvider,
+        RedisSocketGateway,
+      ],
     },
   ] satisfies Provider[],
   exports: [NotifyService, NotifyWorker],
