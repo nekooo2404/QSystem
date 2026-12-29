@@ -4,3 +4,7 @@ export * from './hrm-directory';
 export * from './crm-pipeline';
 export * from './social-feed';
 export * from './flow-approvals';
+export * from './supply-inventory';
+export * from './asset-lifecycle';
+export * from './finance-ledger';
+export * from './system-preferences';

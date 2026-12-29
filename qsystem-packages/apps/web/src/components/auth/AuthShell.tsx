@@ -76,7 +76,11 @@ export function AuthShell({ children }: AuthShellProps) {
 
       <div {...stylex.props(loginStyles.formPane)}>
         <div {...stylex.props(loginStyles.themeBar)}>
-          <div role="group" aria-label="Chuyển giao diện" {...stylex.props(loginStyles.themeGroup)}>
+          <div
+            role="group"
+            aria-label="Chuyển giao diện"
+            className={`qts-glass-chrome ${stylex.props(loginStyles.themeGroup).className ?? ''}`.trim()}
+          >
             <Button
               type="button"
               size="sm"

@@ -69,3 +69,14 @@ export type { ActionMenuItem, ActionMenuProps } from './ActionMenu';
 
 export { Sheet } from './Sheet';
 export type { SheetProps } from './Sheet';
+
+export {
+  AccountAppleHeader,
+  NotificationsAppleFilter,
+  SettingAppleHeader,
+} from './SystemAppleHeaders';
+export type {
+  AccountAppleHeaderProps,
+  NotificationsAppleFilterProps,
+  SettingAppleHeaderProps,
+} from './SystemAppleHeaders';

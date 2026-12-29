@@ -2,7 +2,7 @@
 
 import * as React from 'react';
 import NextLink from 'next/link';
-import { useSearchParams } from 'next/navigation';
+import { useRouter, useSearchParams } from 'next/navigation';
 import { KeyRound, ShieldCheck } from 'lucide-react';
 import { Badge } from '@astryxdesign/core/Badge';
 import { Button } from '@astryxdesign/core/Button';
@@ -15,7 +15,7 @@ import { VStack } from '@astryxdesign/core/VStack';
 import * as stylex from '@stylexjs/stylex';
 import type { MeResponse } from '@qsystem/contracts';
 import { NotificationsView } from '../../../components/notifications/NotificationsView';
-import { LoadingSkeleton, PageHeader } from '../../../components/ui';
+import { LoadingSkeleton, PageHeader, SettingAppleHeader } from '../../../components/ui';
 import { apiFetch } from '../../../lib/api/client';
 import { useSession } from '../../../lib/auth/session-context';
 import {
@@ -60,7 +60,7 @@ const PRESET_OPTIONS: ReadonlyArray<{
   {
     id: 'qsystem',
     label: 'QSystem',
-    description: 'Sapphire-Navy mặc định của không gian làm việc',
+    description: 'Apple Warm Editorial mặc định của không gian làm việc',
     darkThumbClass: 'sapphire-theme-thumb sapphire-theme-thumb-dark',
     lightThumbClass: 'sapphire-theme-thumb sapphire-theme-thumb-light',
   },
@@ -160,10 +160,30 @@ function SettingPageContent() {
           subtitle: 'Cá nhân hóa chế độ màu và chủ đề cho không gian làm việc.',
         };
 
+  const router = useRouter();
+  const activeSettingSegment = showNotifications
+    ? 'notifications'
+    : showSecurity
+      ? 'workspace'
+      : 'appearance';
+
   return (
     <section aria-label={pageHeaderCopy.title} {...stylex.props(settingStyles.page)}>
       <PageHeader
         title={pageHeaderCopy.title}
+      />
+
+      <SettingAppleHeader
+        activeSegment={activeSettingSegment}
+        onSegmentChange={(segment) => {
+          if (segment === 'appearance') {
+            router?.push('/setting?muc=giao-dien');
+          } else if (segment === 'notifications') {
+            router?.push('/setting?muc=thong-bao');
+          } else {
+            router?.push('/setting?muc=bao-mat');
+          }
+        }}
       />
 
       <div {...stylex.props(settingStyles.stack)}>
