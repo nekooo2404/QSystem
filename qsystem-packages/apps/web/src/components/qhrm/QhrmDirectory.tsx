@@ -45,7 +45,7 @@ import { formatRole } from '../../lib/adapters/notifications.adapter';
 import { getLocalDateIso } from '../../lib/date';
 import { EmptyState, ErrorState, KpiGrid, LoadingSkeleton, PageHeader, toast } from '../ui';
 import { CreateUserModal } from './CreateUserModal';
-import { RecordsPanel } from '../../features/hrm';
+import { QHrmScopeHeader, RecordsPanel } from '../../features/hrm';
 import { HrmEmployeeProfileDrawer } from './HrmEmployeeProfileDrawer';
 
 const QhrmDepartments = dynamic(
@@ -1509,6 +1509,27 @@ export function QhrmDirectory({ me }: { me: MeResponse }) {
             ) : null}
           </>
         }
+      />
+
+      <QHrmScopeHeader
+        activeSegment="directory"
+        unitName={selectedDept?.name ?? null}
+        memberCount={filteredRows.length}
+        onSegmentChange={(segment) => {
+          if (segment === 'directory') {
+            router?.push('/org');
+          } else if (segment === 'orgchart') {
+            router?.push('/org?muc=phong-ban');
+          } else if (segment === 'attendance') {
+            router?.push('/org?muc=cham-cong');
+          } else if (segment === 'leave') {
+            router?.push('/org?muc=nghi-phep');
+          } else if (segment === 'contracts') {
+            router?.push('/org?muc=ho-so');
+          } else if (segment === 'payroll') {
+            router?.push('/org?muc=luong');
+          }
+        }}
       />
 
       <div {...stylex.props(qhrmStyles.directoryGrid)}>

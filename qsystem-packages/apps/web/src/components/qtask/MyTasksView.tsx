@@ -66,6 +66,7 @@ import {
 } from '../../lib/date';
 import { humanizeApiError } from '../../lib/errors/humanize';
 import { ConfirmDialog, EmptyState, ErrorState, PageHeader, toast } from '../ui';
+import { QTaskAppleToolbar } from '../../features/task';
 import { TaskSummaryStrip } from './TaskSummaryStrip';
 import { CreateTaskModal, type AssigneeOption } from './CreateTaskModal';
 import { QTaskKanbanBoard } from './QTaskKanbanBoard';
@@ -862,6 +863,21 @@ export function MyTasksView() {
             ) : null}
           </>
         }
+      />
+
+      <QTaskAppleToolbar
+        activeTab="mine"
+        totalCount={tasks.length}
+        overdueCount={overdueCount}
+        onTabChange={(nextTab) => {
+          if (nextTab === 'projects') {
+            router.push('/projects');
+          } else if (nextTab === 'calendar') {
+            router.push('/calendar');
+          } else if (nextTab === 'all') {
+            router.push('/');
+          }
+        }}
       />
 
       {loadError ? (
