@@ -651,12 +651,13 @@ export function MobileBottomNav({
   const isSlot4Active = !myDayOpen && !navOpen && pathname.startsWith(slot4.matchPrefix);
 
   return (
-    <nav aria-label="Điều hướng nhanh di động" className="qts-mobile-tabbar" data-testid="qsystem-mobile-tabbar">
+    <nav aria-label="Điều hướng nhanh di động" className="qts-mobile-tabbar qts-glass-chrome" data-testid="qsystem-mobile-tabbar">
       <Link
         href="/tasks"
         className="qts-mobile-tab"
         aria-current={isTasksActive ? 'page' : undefined}
       >
+        {isTasksActive ? <span className="qts-mobile-tab-active-dot" aria-hidden="true" /> : null}
         <span className="qts-mobile-tab-pill">
           <SquareCheck size={20} strokeWidth={1.75} aria-hidden="true" />
           {taskCount && taskCount > 0 ? (
@@ -675,6 +676,7 @@ export function MobileBottomNav({
         aria-expanded={myDayOpen}
         onClick={onOpenMyDay}
       >
+        {myDayOpen ? <span className="qts-mobile-tab-active-dot" aria-hidden="true" /> : null}
         <span className="qts-mobile-tab-pill">
           <Sun size={20} strokeWidth={1.75} aria-hidden="true" />
           {unreadCount > 0 ? (
@@ -691,6 +693,7 @@ export function MobileBottomNav({
         className="qts-mobile-tab"
         aria-current={isSlot3Active ? 'page' : undefined}
       >
+        {isSlot3Active ? <span className="qts-mobile-tab-active-dot" aria-hidden="true" /> : null}
         <span className="qts-mobile-tab-pill">
           <Slot3Icon size={20} strokeWidth={1.75} aria-hidden="true" />
         </span>
@@ -702,6 +705,7 @@ export function MobileBottomNav({
         className="qts-mobile-tab"
         aria-current={isSlot4Active ? 'page' : undefined}
       >
+        {isSlot4Active ? <span className="qts-mobile-tab-active-dot" aria-hidden="true" /> : null}
         <span className="qts-mobile-tab-pill">
           <Slot4Icon size={20} strokeWidth={1.75} aria-hidden="true" />
         </span>
@@ -716,6 +720,7 @@ export function MobileBottomNav({
         aria-label="Mở menu điều hướng"
         onClick={onOpenMenu}
       >
+        {navOpen ? <span className="qts-mobile-tab-active-dot" aria-hidden="true" /> : null}
         <span className="qts-mobile-tab-pill">
           <Menu size={20} strokeWidth={1.75} aria-hidden="true" />
         </span>

@@ -46,3 +46,26 @@ export type { DetailDrawerProps } from './DetailDrawer';
 
 export { PasswordInput } from './PasswordInput';
 export type { PasswordInputProps } from './PasswordInput';
+
+export {
+  MotionProvider,
+  APPLE_SPRING_DEFAULT,
+  APPLE_SPRING_SHEET,
+  APPLE_TAP_SCALE,
+} from './MotionProvider';
+export type { MotionProviderProps } from './MotionProvider';
+
+export { StatusBadge } from './StatusBadge';
+export type { StatusBadgeProps } from './StatusBadge';
+
+export { ScopeBanner } from './ScopeBanner';
+export type { ScopeBannerProps } from './ScopeBanner';
+
+export { SegmentedControl } from './SegmentedControl';
+export type { SegmentedControlProps, SegmentedOption } from './SegmentedControl';
+
+export { ActionMenu } from './ActionMenu';
+export type { ActionMenuItem, ActionMenuProps } from './ActionMenu';
+
+export { Sheet } from './Sheet';
+export type { SheetProps } from './Sheet';

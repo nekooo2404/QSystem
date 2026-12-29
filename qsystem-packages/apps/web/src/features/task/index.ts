@@ -8,3 +8,5 @@ export { useTaskWorkspace } from './hooks/useTaskWorkspace';
 export * from './types/task-workspace.types';
 export { ProjectOperationsPanel } from './components/ProjectOperationsPanel';
 export { WorkloadPanel } from './components/WorkloadPanel';
+export { QTaskAppleToolbar } from './components/QTaskAppleToolbar';
+export type { QTaskAppleToolbarProps } from './components/QTaskAppleToolbar';

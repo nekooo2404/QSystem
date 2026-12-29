@@ -5,6 +5,7 @@ import type { Metadata, Viewport } from 'next';
 import { cookies, headers } from 'next/headers';
 import { Be_Vietnam_Pro, IBM_Plex_Mono, IBM_Plex_Sans } from 'next/font/google';
 import { ToastRegion } from '../components/ToastHost';
+import { MotionProvider } from '../components/ui/MotionProvider';
 import { ThemeProvider } from '../lib/theme';
 import {
   TEXT_SCALE_STORAGE_KEY,
@@ -121,8 +122,10 @@ export default async function RootLayout({ children }: { children: React.ReactNo
           initialPreset={initialPreset}
           initialTextScale={initialTextScale}
         >
-          {children}
-          <ToastRegion position="bottom-right" />
+          <MotionProvider>
+            {children}
+            <ToastRegion position="bottom-right" />
+          </MotionProvider>
         </ThemeProvider>
       </body>
     </html>
