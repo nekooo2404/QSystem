@@ -13,6 +13,10 @@ let searchParams = new URLSearchParams();
 
 vi.mock('next/navigation', () => ({
   useSearchParams: () => searchParams,
+  useRouter: () => ({
+    push: vi.fn(),
+    replace: vi.fn(),
+  }),
 }));
 
 vi.mock('next/link', () => ({
