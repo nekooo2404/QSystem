@@ -6,3 +6,6 @@ export type {
   WorkflowDefinitionDto,
   WorkflowDefinitionStepDto,
 } from './api/flow.api';
+
+export { QFlowAppleToolbar } from './components/QFlowAppleToolbar';
+export type { QFlowAppleToolbarProps } from './components/QFlowAppleToolbar';

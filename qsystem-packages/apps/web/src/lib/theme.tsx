@@ -119,10 +119,22 @@ function applyTheme(
   preset: ThemePresetSlug = 'qsystem',
   textScale: TextScalePreference = 'normal',
 ) {
-  document.documentElement.dataset.theme = theme;
-  document.documentElement.dataset.astryxTheme = preset;
-  document.documentElement.dataset.textScale = textScale;
+  const root = document.documentElement;
+  const themeChanged = root.dataset.theme && root.dataset.theme !== theme;
+  if (themeChanged) {
+    root.classList.add('theme-switching');
+  }
+  root.dataset.theme = theme;
+  root.dataset.astryxTheme = preset;
+  root.dataset.textScale = textScale;
   syncColorSchemeMeta(preference, theme);
+  if (themeChanged && typeof window !== 'undefined' && typeof window.requestAnimationFrame === 'function') {
+    window.requestAnimationFrame(() => {
+      root.classList.remove('theme-switching');
+    });
+  } else if (themeChanged) {
+    root.classList.remove('theme-switching');
+  }
 }
 
 interface ThemeContextValue {

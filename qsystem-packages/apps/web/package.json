@@ -19,6 +19,7 @@
     "@qsystem/contracts": "file:../../packages/contracts",
     "@stylexjs/stylex": "^0.19.2",
     "lucide-react": "^1.72.0",
+    "motion": "^15.0.3",
     "next": "^15.5.29",
     "react": "^19.0.0",
     "react-dom": "^19.0.0",
