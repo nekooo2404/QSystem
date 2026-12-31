@@ -371,11 +371,13 @@ export class SsoEntitlementService implements OnModuleInit, OnModuleDestroy {
     this.snapshot = snap;
     const nextUserByLocalId = new Map<string, SiloUserEntitlement>();
 
-    // Sync Core HRM employees & App Admin (DIRECTOR) roles into local Silo Postgres
+    // Sync Core HRM directory identities into local Silo Postgres.
+    // Only SSO App Admins / Company Owners are elevated to DIRECTOR; regular employees pass NULL role
+    // so QSystem's own internal RBAC/permissions remain the sole source of truth for business roles.
     if (snap.productEnabled && snap.users.length > 0) {
       for (const u of snap.users) {
         if (!u.issuer || !u.subject || !u.email) continue;
-        const targetRole = u.appAdmin ? 'DIRECTOR' : (u.appRole || 'EMPLOYEE');
+        const targetRole = u.appAdmin ? 'DIRECTOR' : null;
         try {
           const rows = await this.prisma.$queryRaw<Array<{ sso_entitlement_sync_user: string | null }>>`
             SELECT sso_entitlement_sync_user(
@@ -488,46 +490,14 @@ export class SsoEntitlementService implements OnModuleInit, OnModuleDestroy {
       );
     }
 
-    // Layer 2: User Effective Grant inside Tenant Ceiling (Company Owner decision)
+    // Account status check: if this identity was explicitly disabled/offboarded in SSO, block immediately.
+    // Per-user business roles and module/feature permissions are owned 100% by QSystem's internal RBAC (policy-engine).
     const matchedUser = this.findViewerEntitlement(viewer);
-    if (!matchedUser) {
-      // Fail-Closed for non-DIRECTOR users once SSO has user grants provisioned for this enterprise
-      // (prevents 60s fail-open bypass for newly added or ungranted employees).
-      if (this.snapshot.users.length > 0 && viewer?.role !== 'DIRECTOR') {
-        throw new HttpException(
-          {
-            code: 'USER_ENTITLEMENT_PENDING',
-            message: `Tài khoản chưa được cấp quyền sử dụng phân hệ '${rule.moduleCode}' trên QTS SSO.`,
-            moduleCode: rule.moduleCode,
-            featureCode: rule.featureCode,
-          },
-          HttpStatus.FORBIDDEN,
-        );
-      }
-      return;
-    }
-    if (matchedUser.status && matchedUser.status.toUpperCase() !== 'ACTIVE') {
+    if (matchedUser && matchedUser.status && matchedUser.status.toUpperCase() !== 'ACTIVE') {
       throw new HttpException(
         {
           code: 'USER_DISABLED',
           message: `Tài khoản '${matchedUser.email}' đã bị vô hiệu hóa trên QTS SSO.`,
-        },
-        HttpStatus.FORBIDDEN,
-      );
-    }
-    if (matchedUser.appAdmin) {
-      return; // App Admins & Single-App Company Owners have full access up to the Tenant Ceiling
-    }
-
-    const userMods = new Set(matchedUser.effectiveModules.map((m) => m.toLowerCase()));
-    const userFeats = new Set(matchedUser.effectiveFeatures.map((f) => f.toLowerCase()));
-    if (!userMods.has(rule.moduleCode) || (userFeats.size > 0 && !userFeats.has(rule.featureCode))) {
-      throw new HttpException(
-        {
-          code: 'USER_FEATURE_NOT_GRANTED',
-          message: `User '${matchedUser.email}' is not granted '${rule.featureCode}'`,
-          moduleCode: rule.moduleCode,
-          featureCode: rule.featureCode,
         },
         HttpStatus.FORBIDDEN,
       );

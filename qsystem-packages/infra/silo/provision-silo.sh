@@ -253,7 +253,7 @@ DECLARE
   v_user_id text;
   v_email text := LOWER(BTRIM(COALESCE(p_email, '')));
   v_name text := COALESCE(NULLIF(BTRIM(p_full_name), ''), v_email);
-  v_role text := CASE UPPER(BTRIM(COALESCE(p_role, 'EMPLOYEE')))
+  v_role text := CASE UPPER(BTRIM(COALESCE(p_role, '')))
     WHEN 'DIRECTOR' THEN 'DIRECTOR'
     WHEN 'MANAGER' THEN 'MANAGER'
     WHEN 'HR' THEN 'HR'
@@ -262,8 +262,10 @@ DECLARE
     WHEN 'BUYER' THEN 'BUYER'
     WHEN 'ASSET_MANAGER' THEN 'ASSET_MANAGER'
     WHEN 'MARKETER' THEN 'MARKETER'
-    ELSE 'EMPLOYEE'
+    WHEN 'EMPLOYEE' THEN 'EMPLOYEE'
+    ELSE NULL
   END;
+  v_insert_role text := COALESCE(v_role, 'EMPLOYEE');
   v_status text := CASE WHEN UPPER(BTRIM(COALESCE(p_status, 'ACTIVE'))) = 'ACTIVE' THEN 'ACTIVE' ELSE 'INACTIVE' END;
 BEGIN
   IF v_email = '' OR p_issuer IS NULL OR p_subject IS NULL THEN
@@ -286,10 +288,10 @@ BEGIN
 
     v_user_id := 'sso-u-' || md5(p_issuer || '|' || p_subject);
     INSERT INTO users (id, email, name, password_hash, role, status, tenant_id, created_at, updated_at, legal_hold)
-    VALUES (v_user_id, v_email, v_name, 'sso-only-managed', v_role::"Role", v_status, 'qsystem-default', NOW(), NOW(), false)
+    VALUES (v_user_id, v_email, v_name, 'sso-only-managed', v_insert_role::"Role", v_status, 'qsystem-default', NOW(), NOW(), false)
     ON CONFLICT (email) DO UPDATE SET
       name = EXCLUDED.name,
-      role = EXCLUDED.role,
+      role = CASE WHEN v_role = 'DIRECTOR' THEN 'DIRECTOR'::"Role" ELSE users.role END,
       status = EXCLUDED.status,
       updated_at = NOW()
     RETURNING id INTO v_user_id;
@@ -297,7 +299,7 @@ BEGIN
     UPDATE users
     SET name = v_name,
         email = v_email,
-        role = v_role::"Role",
+        role = CASE WHEN v_role = 'DIRECTOR' THEN 'DIRECTOR'::"Role" ELSE users.role END,
         status = v_status,
         updated_at = NOW()
     WHERE id = v_user_id;

@@ -1763,13 +1763,49 @@ describe('Enterprise SSO Proposal v2.3 Compliance (H08, H13, H15, H16, H19, H20)
         restartedService.assertRequestAllowed('/org/tasks', { id: 'local-emp-1', role: 'EMPLOYEE' }, 'GET'),
       ).not.toThrow();
 
-      // Layer 2: Unmatched non-DIRECTOR user (not in snapshot.users) MUST fail-closed with 403 USER_ENTITLEMENT_PENDING!
+      // App-owned RBAC: active employees (even without per-user SSO grants) are NOT blocked by SSO;
+      // QSystem's own internal policy engine governs per-user roles & permissions inside the tenant ceiling.
+      expect(() =>
+        restartedService.assertRequestAllowed('/tasks', { id: 'brand-new-unmatched-emp', role: 'EMPLOYEE' }, 'GET'),
+      ).not.toThrow();
+
+      // Account status enforcement: disabled users in SSO snapshot MUST still be blocked with 403 USER_DISABLED!
+      await restartedService.applySnapshot({
+        tenantId: 't-1',
+        tenantSlug: 'cty-b',
+        productCode: 'qsystem',
+        governanceMode: 'SINGLE_APP_OWNER',
+        activeProductCount: 1,
+        productEnabled: true,
+        enabledModules: ['qtask'],
+        enabledFeatures: ['qtask.tasks'],
+        commercial: null,
+        users: [
+          {
+            issuer: 'https://sso.qtsgroup.vn/realms/cty-b',
+            subject: 'sub-disabled-1',
+            employeeCode: 'NV-99',
+            email: 'disabled@cty-b.vn',
+            fullName: 'Disabled User',
+            status: 'DISABLED',
+            companyOwner: false,
+            appAdmin: false,
+            appRole: 'EMPLOYEE',
+            effectiveModules: [],
+            effectiveFeatures: [],
+          },
+        ],
+      });
       try {
-        restartedService.assertRequestAllowed('/tasks', { id: 'brand-new-unmatched-emp', role: 'EMPLOYEE' }, 'GET');
-        throw new Error('Expected USER_ENTITLEMENT_PENDING block');
+        restartedService.assertRequestAllowed(
+          '/tasks',
+          { id: 'other-id', email: 'disabled@cty-b.vn', role: 'EMPLOYEE' } as never,
+          'GET',
+        );
+        throw new Error('Expected USER_DISABLED block');
       } catch (err) {
         expect((err as HttpException).getStatus()).toBe(HttpStatus.FORBIDDEN);
-        expect((err as HttpException).getResponse()).toMatchObject({ code: 'USER_ENTITLEMENT_PENDING' });
+        expect((err as HttpException).getResponse()).toMatchObject({ code: 'USER_DISABLED' });
       }
     } finally {
       for (const [k, v] of Object.entries(prevEnv)) {

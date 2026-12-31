@@ -124,11 +124,8 @@ export class RegistryController {
     const base = this.entitlementsSummary();
     const matched = this.entitlements?.findViewerEntitlement(viewer) ?? null;
     const tenantModules = base.enabledModules ?? [];
-    const effectiveModules = matched
-      ? matched.appAdmin
-        ? tenantModules
-        : matched.effectiveModules
-      : tenantModules;
+    const tenantFeatures = base.enabledFeatures ?? [];
+    const localRole = (viewer as unknown as { role?: string })?.role;
 
     return {
       ...base,
@@ -137,18 +134,18 @@ export class RegistryController {
             email: matched.email,
             fullName: matched.fullName,
             companyOwner: matched.companyOwner,
-            appAdmin: matched.appAdmin,
-            appRole: matched.appRole,
-            effectiveModules,
-            effectiveFeatures: matched.appAdmin ? (base.enabledFeatures ?? []) : matched.effectiveFeatures,
+            appAdmin: matched.appAdmin || localRole === 'DIRECTOR',
+            appRole: localRole ?? (matched.appAdmin ? 'DIRECTOR' : 'EMPLOYEE'),
+            effectiveModules: tenantModules,
+            effectiveFeatures: tenantFeatures,
           }
         : {
             email: (viewer as unknown as { email?: string })?.email ?? null,
             companyOwner: false,
-            appAdmin: (viewer as unknown as { role?: string })?.role === 'DIRECTOR',
-            appRole: (viewer as unknown as { role?: string })?.role ?? 'EMPLOYEE',
+            appAdmin: localRole === 'DIRECTOR',
+            appRole: localRole ?? 'EMPLOYEE',
             effectiveModules: tenantModules,
-            effectiveFeatures: base.enabledFeatures ?? [],
+            effectiveFeatures: tenantFeatures,
           },
     };
   }
